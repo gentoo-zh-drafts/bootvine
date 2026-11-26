@@ -17,6 +17,7 @@ let
     failures = "units that fail in every way systemd reports, each with journal messages";
     hibernate-resume = "a swap disk to hibernate to, showing the kernel's image loading progress on resume";
     plasma-session = "the slow units behind SDDM, logging in to a Plasma Wayland session";
+    plasma-login = "the slow units behind the Plasma Login Manager greeter";
   };
 
   machines = lib.mapAttrs (machineName: _: machineModule machineName) machineDescriptions;
@@ -46,6 +47,12 @@ in
       crash-recovery = pkgs.testers.runNixOSTest (
         import ./crash-recovery/check.nix {
           machine = machines.encrypted-volume;
+          inherit pkgs;
+        }
+      );
+      early-greeter-switch = pkgs.testers.runNixOSTest (
+        import ./early-greeter-switch/check.nix {
+          machine = machines.text-console;
           inherit pkgs;
         }
       );
