@@ -93,6 +93,11 @@ const NERD_FONT_SPINNER: [char; 6] = [
     '\u{ee06}', '\u{ee07}', '\u{ee08}', '\u{ee09}', '\u{ee0a}', '\u{ee0b}',
 ];
 const PLAIN_SPINNER: [char; 4] = ['|', '/', '-', '\\'];
+const ROUNDED_TREE: TreeLines = TreeLines {
+    branch: "├─ ",
+    last_branch: "╰─ ",
+    passing_trunk: "│  ",
+};
 const HEAVY_TREE: TreeLines = TreeLines {
     branch: "┣━ ",
     last_branch: "┗━ ",
@@ -305,11 +310,10 @@ impl Glyphs {
             } else {
                 NerdIcons::Missing
             },
-            tree: if tree_covered(&HEAVY_TREE) {
-                HEAVY_TREE
-            } else {
-                LIGHT_TREE
-            },
+            tree: [ROUNDED_TREE, HEAVY_TREE]
+                .into_iter()
+                .find(tree_covered)
+                .unwrap_or(LIGHT_TREE),
             unit_markers: BARE_WAITING_MARKS
                 .iter()
                 .copied()
@@ -426,9 +430,9 @@ mod tests {
     }
 
     #[test]
-    fn a_rich_font_gets_heavy_lines_bare_marks_and_progress_bars() {
+    fn a_rich_font_gets_rounded_corners_bare_marks_and_progress_bars() {
         let glyphs = Glyphs::fitting(|_| true);
-        assert_eq!(glyphs.tree, HEAVY_TREE);
+        assert_eq!(glyphs.tree, ROUNDED_TREE);
         assert_eq!(
             glyphs.unit_markers,
             UnitMarkers::Bare {
@@ -445,6 +449,12 @@ mod tests {
         assert_eq!(unicode.unit_markers, UnitMarkers::Bare { waiting: '⏸' });
         assert_eq!(unicode.powerline_arrow, PowerlineArrow::Missing);
         assert_eq!(unicode.elapsed_mark, "⏱ ");
+    }
+
+    #[test]
+    fn a_font_without_arcs_keeps_heavy_lines() {
+        let glyphs = Glyphs::fitting(|symbol| symbol != '╰');
+        assert_eq!(glyphs.tree, HEAVY_TREE);
     }
 
     #[test]

@@ -56,7 +56,7 @@ fn a_nerd_font_on_a_truecolor_terminal_gets_the_rich_look() {
         buffer[(1, 0)].bg,
         Colors::tokyo_night().header.host_background
     );
-    assert!(lines.iter().any(|line| line.contains("┣━ ")), "{screen}");
+    assert!(lines.iter().any(|line| line.contains("╰─ ")), "{screen}");
     assert!(
         lines.iter().any(|line| line.contains("\u{f04c} web")),
         "{screen}"

@@ -23,7 +23,7 @@ pub(super) fn draw_in_font(
     draw_screen(state, now, size, None, glyphs, colors)
 }
 
-const RICH_ONLY_GLYPHS: &str = "┣┗┃━╸╭⏸∑⏱";
+const RICH_ONLY_GLYPHS: &str = "┣┗┃━╸╭╰⏸∑⏱";
 
 const BASIC_PRIVATE_USE: RangeInclusive<char> = '\u{e000}'..='\u{f8ff}';
 const FIRST_SUPPLEMENTARY_PRIVATE_USE: char = '\u{f0000}';

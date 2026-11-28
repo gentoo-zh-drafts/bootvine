@@ -118,7 +118,8 @@ theme, with the defaults above for the keys it leaves out. The header's
 `*-background` keys draw its parts as segments; they are `reset`, which turns
 segments off, on the virtual terminal.
 
-With a font that has them, bootvine also draws heavy tree lines (`┣━ ┗━ ┃`),
+With a font that has them, bootvine also draws tree lines with rounded
+corners (`├─ ╰─ │`),
 bare state icons instead of `[ ]` brackets, progress bars (`━━━╸`), rounded
 panel titles and a `∑` summary footer, in the style of
 [nix-output-monitor](https://github.com/maralorn/nix-output-monitor). Console

@@ -104,7 +104,7 @@ console = {
 
 [kmscon](../configuration.md#console-font) draws bootvine in an anti-aliased
 TrueType font with truecolor, so bootvine shows its
-[rich look](../configuration.md#colours): a Tokyo Night theme, heavy tree
+[rich look](../configuration.md#colours): a Tokyo Night theme, rounded tree
 lines and, with a Nerd Font, icons. bootvine follows NixOS's own
 `services.kmscon` options into the initrd, stage 2 and shutdown, so you
 configure kmscon in one place.
