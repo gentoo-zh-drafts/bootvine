@@ -14,12 +14,15 @@ use ratatui_widgets::table::{Row, Table};
 use unicode_width::UnicodeWidthStr;
 
 use super::{
-    BRANCH, ENDED_TRUNK, LAST_BRANCH, PASSING_TRUNK, RUNNING_ELAPSED, WHOLE_UNITS, fit_width,
+    ENDED_TRUNK, RUNNING_ELAPSED, WHOLE_UNITS, fit_width,
     screen_spacing::{ANNOTATION_COLUMN_WIDTH, COLUMN_GAP_WIDTH, TEXT_ROW_HEIGHT},
 };
 use crate::{
     boot_model::{RowStatus, TreeRow, UnitKind},
-    screen_settings::{color_scheme::TreeColors, font_glyphs::Glyphs},
+    screen_settings::{
+        color_scheme::TreeColors,
+        font_glyphs::{Glyphs, TreeLines, UnitMarkers},
+    },
 };
 
 const SPINNER_STEP: Duration = Duration::from_millis(100);
@@ -225,17 +228,23 @@ impl UnitTree<'_> {
     }
 
     fn unit_marker(&self, row: &TreeRow) -> Span<'static> {
+        let framed = |mark: char| match self.glyphs.unit_markers {
+            UnitMarkers::Bare { .. } => format!("{mark} "),
+            UnitMarkers::Bracketed => format!("[{mark}] "),
+        };
         match row.status {
-            RowStatus::Failed(_) => {
-                format!("[{}] ", self.glyphs.failed).fg(self.colors.failed_unit)
-            }
+            RowStatus::Failed(_) => framed(self.glyphs.failed).fg(self.colors.failed_unit),
             _ if row.kind == UnitKind::Target => Span::default(),
             RowStatus::Running { .. } => {
-                format!("[{}] ", spinner_at(self.now, self.glyphs.spinner))
-                    .fg(self.colors.running_marker)
+                framed(spinner_at(self.now, self.glyphs.spinner)).fg(self.colors.running_marker)
             }
-            RowStatus::Waiting => "[ ] ".fg(self.colors.waiting_unit),
-            RowStatus::Done => format!("[{}] ", self.glyphs.done).fg(self.colors.finished_marker),
+            RowStatus::Waiting => match self.glyphs.unit_markers {
+                UnitMarkers::Bare { waiting } => {
+                    format!("{waiting} ").fg(self.colors.waiting_marker)
+                }
+                UnitMarkers::Bracketed => "[ ] ".fg(self.colors.waiting_marker),
+            },
+            RowStatus::Done => framed(self.glyphs.done).fg(self.colors.finished_marker),
         }
     }
 
@@ -364,7 +373,7 @@ impl Widget for UnitTree<'_> {
             self.rows
                 .iter()
                 .zip(self.stages())
-                .zip(tree_prefixes(self.rows))
+                .zip(tree_prefixes(self.rows, &self.glyphs.tree))
                 .take(shown)
                 .map(|((row, stage), prefix)| self.row(row, stage, prefix, &columns)),
             columns.constraints.clone(),
@@ -383,7 +392,7 @@ impl Widget for UnitTree<'_> {
     }
 }
 
-fn tree_prefixes(rows: &[TreeRow]) -> Vec<String> {
+fn tree_prefixes(rows: &[TreeRow], tree: &TreeLines) -> Vec<String> {
     let is_last = rows
         .iter()
         .rev()
@@ -400,12 +409,16 @@ fn tree_prefixes(rows: &[TreeRow]) -> Vec<String> {
         .zip(is_last)
         .scan(Vec::<&str>::new(), |trunks, (row, last)| {
             trunks.truncate(row.depth);
-            let connector = if last { LAST_BRANCH } else { BRANCH };
+            let connector = if last { tree.last_branch } else { tree.branch };
             let prefix = once(ENDED_TRUNK)
                 .chain(trunks.iter().copied())
                 .chain(once(connector))
                 .collect();
-            trunks.push(if last { ENDED_TRUNK } else { PASSING_TRUNK });
+            trunks.push(if last {
+                ENDED_TRUNK
+            } else {
+                tree.passing_trunk
+            });
             Some(prefix)
         })
         .collect()
@@ -448,7 +461,7 @@ mod tests {
     fn prefixes_close_each_branch_at_its_last_sibling() {
         let rows: Vec<TreeRow> = [0, 0, 1, 1, 2, 0].into_iter().map(at_depth).collect();
         assert_eq!(
-            tree_prefixes(&rows),
+            tree_prefixes(&rows, &Glyphs::fitting(|_| false).tree),
             [
                 "   ├─ ",
                 "   ├─ ",

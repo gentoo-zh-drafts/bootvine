@@ -142,7 +142,8 @@ impl Widget for FailurePanel<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let block = rule(
             self.colors.rule,
-            Line::from(" Failures ".fg(self.colors.title)),
+            self.glyphs.rule_corner,
+            Line::from(" Failures ".fg(self.colors.title).bold()),
         );
         let inner = block.inner(area);
         block.render(area, buf);

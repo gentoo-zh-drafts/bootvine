@@ -3,7 +3,7 @@ use std::time::Duration;
 use super::{
     PasswordPrompt,
     screen_render_fixtures::{
-        boot_in_progress, render, render_in_font, render_prompted, screen_lines,
+        boot_in_progress, draw_in_font, render, render_prompted, screen_lines,
     },
 };
 use crate::{
@@ -36,22 +36,37 @@ fn the_stage_says_when_the_manager_has_not_answered_yet() {
 }
 
 #[test]
-fn a_nerd_font_puts_icons_in_the_header_and_footer() {
-    let lines = render_in_font(
+fn a_nerd_font_on_a_truecolor_terminal_gets_the_rich_look() {
+    let buffer = draw_in_font(
         &boot_in_progress(),
         12_400 * MS,
-        110,
-        24,
+        (110, 24),
         &Glyphs::fitting(|_| true),
+        Colors::tokyo_night(),
     );
+    let lines = screen_lines(&buffer);
     let screen = lines.join("\n");
     assert!(
-        lines[0].starts_with("\u{f108} ryzen  \u{f313} NixOS 26.11  \u{f417} generation 2771"),
+        lines[0].starts_with(" \u{f108} ryzen \u{e0b0} \u{f313} NixOS 26.11 \u{e0b0}"),
         "{screen}"
     );
+    assert_eq!(
+        buffer[(1, 0)].bg,
+        Colors::tokyo_night().header.host_background
+    );
+    assert!(lines.iter().any(|line| line.contains("┣━ ")), "{screen}");
+    assert!(
+        lines.iter().any(|line| line.contains("\u{f04c} web")),
+        "{screen}"
+    );
+    assert!(
+        lines.iter().any(|line| line.starts_with("╭─ Timeline")),
+        "{screen}"
+    );
+    assert!(lines.iter().any(|line| line.contains("━━━")), "{screen}");
     let footer = lines.last().expect("the screen has a footer");
     assert!(
-        footer.contains("\u{f04b} 2 running") && footer.contains("\u{f252} 3 waiting"),
+        footer.starts_with("∑ \u{f04b} 2 running \u{e0b1} \u{f00c} 2 done"),
         "{screen}"
     );
     assert!(lines.iter().all(|line| !line.contains(" · ")), "{screen}");

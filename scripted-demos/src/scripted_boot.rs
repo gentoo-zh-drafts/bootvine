@@ -20,7 +20,7 @@ use bootvine_screen::{
         ActiveState, Activity, BootChange, BootState, FailureCause, JobKind, JobResult, Phase,
         Scope, UnitFacts, UnitTimeouts, boot_origin::BootOrigin,
     },
-    boot_view::console_palette::ConsoleLook,
+    boot_view::console_palette::{ConsoleLook, ConsolePalette},
     screen_components::{
         console_claim::{ConsoleClaim, Foreground, MarkerPresence, OwnConsole},
         handover::{Handover, WatchEnding},
@@ -28,7 +28,7 @@ use bootvine_screen::{
         prompt::Prompt,
         screen_application::{Command, Message, Model, Subscription},
     },
-    screen_settings::{color_scheme::Colors, config_file::Timing, font_glyphs::Glyphs},
+    screen_settings::{color_scheme::ColorChoice, config_file::Timing, font_glyphs::Glyphs},
 };
 use bootvine_systemd_link::{systemd_unit_facts, systemd_vocabulary};
 use futures::{FutureExt, StreamExt, stream, stream::LocalBoxStream};
@@ -540,7 +540,7 @@ impl DemoFont {
         match self {
             Self::NerdFont => ConsoleLook {
                 glyphs: Glyphs::fitting(|_| true),
-                ..ConsoleLook::default()
+                palette: ConsolePalette::TrueColorTerminal,
             },
             Self::Plain => ConsoleLook::default(),
         }
@@ -557,7 +557,7 @@ async fn play_scenario(terminal: &mut DefaultTerminal, scenario: &Scenario) -> i
     let mut model = Model {
         boot,
         origin: demo_origin(),
-        colors: Colors::default(),
+        colors: ColorChoice::Automatic,
         timing: Timing {
             keep_final_frame_for: FINAL_FRAME,
             ..Timing::default()

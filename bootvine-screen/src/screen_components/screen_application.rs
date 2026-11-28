@@ -18,13 +18,13 @@ use crate::{
         password_request::{PasswordAnswer, PasswordRequest, PromptAsker, PromptDeadline},
         prompt::{AnswerState, Prompt, TypedKey},
     },
-    screen_settings::{color_scheme::Colors, config_file::Timing},
+    screen_settings::{color_scheme::ColorChoice, config_file::Timing},
 };
 
 pub struct Model {
     pub boot: BootState,
     pub origin: BootOrigin,
-    pub colors: Colors,
+    pub colors: ColorChoice,
     pub timing: Timing,
     pub scope: Scope,
     pub prompt: Prompt,
@@ -337,11 +337,12 @@ fn terminate(model: &mut Model) -> Vec<Command> {
 #[must_use]
 pub fn view<'a>(model: &'a Model, projection: &'a BootProjection, now: Duration) -> ScreenView<'a> {
     let glyphs = &model.console.look.glyphs;
+    let colors = model.colors.resolved(model.console.look.palette);
     match &model.handover {
         Handover::Ended(WatchEnding::ShellTookOver) => {
             ScreenView::ShellSummary(ShellHandoverSummary {
                 state: &model.boot,
-                colors: &model.colors,
+                colors,
                 glyphs,
                 now,
                 origin: &model.origin,
@@ -351,7 +352,7 @@ pub fn view<'a>(model: &'a Model, projection: &'a BootProjection, now: Duration)
             ScreenView::Boot(BootView {
                 state: &model.boot,
                 projection,
-                colors: &model.colors,
+                colors,
                 timing: &model.timing,
                 glyphs,
                 now,
@@ -416,7 +417,7 @@ mod tests {
         Model {
             boot: BootState::new(Phase::Host, &test_vocabulary()),
             origin: BootOrigin::default(),
-            colors: Colors::default(),
+            colors: ColorChoice::Automatic,
             timing: Timing::default(),
             scope: Scope::System,
             prompt: Prompt::default(),

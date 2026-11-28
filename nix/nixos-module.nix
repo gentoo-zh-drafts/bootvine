@@ -64,6 +64,7 @@ let
     unitConfig.SurviveFinalKillSignal = true;
     environment = {
       BOOTVINE_TERMINAL_FONT = kmsconFontName;
+      COLORTERM = "truecolor";
       DBUS_SYSTEM_BUS_ADDRESS = "null";
       FONTCONFIG_FILE = "${kmsconFontsConf}";
       LD_LIBRARY_PATH = "${lib.getLib pkgs.fontconfig}/lib";

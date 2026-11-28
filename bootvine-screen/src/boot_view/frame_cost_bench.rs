@@ -83,7 +83,7 @@ fn draw_boot_frame(
                 BootView {
                     state,
                     projection,
-                    colors: &Colors::default(),
+                    colors: Colors::default(),
                     timing: &Timing::default(),
                     glyphs: &Glyphs::default(),
                     now,

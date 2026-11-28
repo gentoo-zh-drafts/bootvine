@@ -1,0 +1,10 @@
+recording = ScreenRecording(machine)
+machine.start()
+recording.start()
+
+machine.wait_for_unit("scripted-demo-in-kmscon.service")
+machine.sleep(6)
+machine.screenshot("kmscon-demo-running")
+machine.sleep(6)
+machine.screenshot("kmscon-demo-settled")
+recording.stop()

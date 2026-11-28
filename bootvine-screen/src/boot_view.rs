@@ -15,7 +15,7 @@ mod tree_height_fitting;
 mod tree_render_tests;
 mod unit_tree;
 
-use std::time::Duration;
+use std::{iter::once, time::Duration};
 
 use jiff::fmt::friendly::{Designator, FractionalUnit, Spacing, SpanPrinter};
 use ratatui_core::{
@@ -24,8 +24,8 @@ use ratatui_core::{
         Constraint::{Fill, Length},
         Layout, Rect,
     },
-    style::Color,
-    text::Line,
+    style::{Color, Style},
+    text::{Line, Span},
     widgets::Widget,
 };
 use ratatui_widgets::{block::Block, borders::Borders};
@@ -51,9 +51,6 @@ use crate::{
 };
 
 const MIN_TIMELINE_HEIGHT: u16 = RULED_ROW_HEIGHT + PANEL_MINIMUM_HEIGHT;
-const BRANCH: &str = "├─ ";
-const LAST_BRANCH: &str = "└─ ";
-const PASSING_TRUNK: &str = "│  ";
 const ENDED_TRUNK: &str = "   ";
 
 const ELAPSED: SpanPrinter = SpanPrinter::new()
@@ -71,7 +68,7 @@ const WHOLE_UNITS: SpanPrinter = SpanPrinter::new()
 pub struct BootView<'a> {
     pub state: &'a BootState,
     pub projection: &'a BootProjection,
-    pub colors: &'a Colors,
+    pub colors: Colors,
     pub timing: &'a Timing,
     pub glyphs: &'a Glyphs,
     pub now: Duration,
@@ -169,7 +166,7 @@ impl Widget for BootView<'_> {
             glyphs: self.glyphs,
         };
         let timeline = self.timeline(&all_rows);
-        let failure_panel = failures_with_own_cause(self.state, self.colors, self.glyphs);
+        let failure_panel = failures_with_own_cause(self.state, &self.colors, self.glyphs);
         let footer = Footer {
             tally: self.state.tally(),
             colors: &self.colors.footer,
@@ -292,11 +289,14 @@ pub fn project_boot(state: &BootState, timing: &Timing, now: Duration) -> BootPr
     }
 }
 
-fn rule(color: Color, left: Line<'static>) -> Block<'static> {
+fn rule(color: Color, corner: &'static str, title: Line<'static>) -> Block<'static> {
+    let corner = Span::styled(corner, Style::new().fg(color));
     Block::new()
         .borders(Borders::TOP)
         .border_style(color)
-        .title(left)
+        .title(Line::from(
+            once(corner).chain(title.spans).collect::<Vec<_>>(),
+        ))
 }
 
 fn shown_units(rows: &[TreeRow]) -> usize {

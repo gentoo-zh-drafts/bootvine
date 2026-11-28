@@ -149,12 +149,9 @@ enum ConsoleFont {
     Unmapped,
 }
 
-pub(super) fn console_look(terminal: StdinTerminal, hosted_glyphs: Glyphs) -> ConsoleLook {
+pub(super) fn console_look(terminal: StdinTerminal, hosted_look: ConsoleLook) -> ConsoleLook {
     let StdinTerminal::VirtualConsole(_) = terminal else {
-        return ConsoleLook {
-            glyphs: hosted_glyphs,
-            palette: ConsolePalette::Terminal,
-        };
+        return hosted_look;
     };
     match loaded_font().expect("the font of bootvine's own virtual console is readable") {
         ConsoleFont::Mapped(font) => ConsoleLook {

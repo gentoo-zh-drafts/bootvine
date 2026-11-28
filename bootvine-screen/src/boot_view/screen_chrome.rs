@@ -6,7 +6,7 @@ use ratatui_core::{
         Constraint::{self, Fill, Length},
         Layout, Rect,
     },
-    style::{Style, Stylize},
+    style::{Color, Style, Stylize},
     text::{Line, Span},
     widgets::Widget,
 };
@@ -21,10 +21,13 @@ use super::{
     screen_spacing::{ANNOTATION_COLUMN_WIDTH, TEXT_GAP},
 };
 use crate::{
-    boot_model::{Tally, boot_origin::BootOrigin},
+    boot_model::{
+        Tally,
+        boot_origin::{BootOrigin, OriginPart, OriginRole},
+    },
     screen_settings::{
         color_scheme::{FooterColors, HeaderColors, PasswordColors},
-        font_glyphs::{Glyphs, NerdIcons},
+        font_glyphs::{Glyphs, NerdIcons, PowerlineArrow, UnitMarkers},
     },
 };
 
@@ -46,11 +49,57 @@ impl Header<'_> {
         }
     }
 
+    fn segment_background(&self, role: OriginRole) -> Color {
+        match role {
+            OriginRole::Host => self.colors.host_background,
+            OriginRole::System => self.colors.system_background,
+            OriginRole::Generation => self.colors.generation_background,
+            OriginRole::Kernel => self.colors.kernel_background,
+        }
+    }
+
+    fn powerline_origin(&self, arrow: char, parts: Vec<OriginPart>) -> Line<'static> {
+        let backgrounds: Vec<Color> = parts
+            .iter()
+            .map(|part| self.segment_background(part.role))
+            .collect();
+        let next_backgrounds = backgrounds
+            .iter()
+            .skip(1)
+            .copied()
+            .chain(once(Color::Reset));
+        Line::from(
+            parts
+                .into_iter()
+                .zip(backgrounds.iter().copied())
+                .zip(next_backgrounds)
+                .enumerate()
+                .flat_map(|(index, ((part, background), next_background))| {
+                    let icon = self.glyphs.icons.origin_icon(part.role, &part.text);
+                    let segment = Span::from(format!(" {icon}{} ", part.text))
+                        .fg(self.colors.segment_text)
+                        .bg(background);
+                    let segment = if index == 0 { segment.bold() } else { segment };
+                    let joint = Span::from(arrow.to_string())
+                        .fg(background)
+                        .bg(next_background);
+                    [segment, joint]
+                })
+                .collect::<Vec<_>>(),
+        )
+    }
+
     fn origin(&self) -> Line<'static> {
+        let parts = self.origin.parts();
+        let segmented = parts
+            .iter()
+            .all(|part| self.segment_background(part.role) != Color::Reset);
+        if let (PowerlineArrow::Covered(arrow), true) = (self.glyphs.powerline_arrow, segmented) {
+            return self.powerline_origin(arrow, parts);
+        }
         let divider = self.part_divider();
         Line::from(
-            self.origin
-                .parts()
+            parts
                 .into_iter()
                 .enumerate()
                 .flat_map(|(index, part)| {
@@ -92,18 +141,62 @@ pub(super) struct Footer<'a> {
     pub glyphs: &'a Glyphs,
 }
 
-impl Widget for Footer<'_> {
-    fn render(self, area: Rect, buf: &mut Buffer) {
-        let failed = format!(
-            "{TEXT_GAP}{} {} failed",
-            self.glyphs.failed, self.tally.failed
-        );
-        let failed = if self.tally.failed > 0 {
-            failed.fg(self.colors.failed).bold()
+impl Footer<'_> {
+    fn failed_style(&self) -> Style {
+        if self.tally.failed > 0 {
+            Style::new().fg(self.colors.failed).bold()
         } else {
-            failed.fg(self.colors.no_failures)
-        };
-        Paragraph::new(Line::from(vec![
+            Style::new().fg(self.colors.no_failures)
+        }
+    }
+
+    fn waiting_mark(&self) -> String {
+        match self.glyphs.unit_markers {
+            UnitMarkers::Bare { waiting } => format!("{waiting} "),
+            UnitMarkers::Bracketed => self.glyphs.icons.waiting_icon().to_owned(),
+        }
+    }
+
+    fn summary_line(&self) -> Line<'static> {
+        let divider = Span::from(self.glyphs.separator).fg(self.colors.rule);
+        let counts = [
+            Span::from(format!(
+                "{} {} running",
+                self.glyphs.running_mark, self.tally.running
+            ))
+            .fg(self.colors.running),
+            Span::from(format!("{} {} done", self.glyphs.done, self.tally.done))
+                .fg(self.colors.done),
+            Span::from(format!(
+                "{}{} waiting",
+                self.waiting_mark(),
+                self.tally.waiting
+            ))
+            .fg(self.colors.waiting),
+            Span::styled(
+                format!("{} {} failed", self.glyphs.failed, self.tally.failed),
+                self.failed_style(),
+            ),
+        ];
+        let separated = counts.into_iter().enumerate().flat_map(|(index, count)| {
+            (index > 0)
+                .then(|| divider.clone())
+                .into_iter()
+                .chain(once(count))
+        });
+        Line::from(
+            once(
+                Span::from(self.glyphs.sum_mark)
+                    .fg(self.colors.no_failures)
+                    .bold(),
+            )
+            .chain(separated)
+            .collect::<Vec<_>>(),
+        )
+    }
+
+    fn tally_line(&self) -> Line<'static> {
+        Line::from(vec![
             format!("{} {} done", self.glyphs.done, self.tally.done).fg(self.colors.done),
             format!(
                 "{TEXT_GAP}{}{} running",
@@ -117,10 +210,27 @@ impl Widget for Footer<'_> {
                 self.tally.waiting
             )
             .fg(self.colors.waiting),
-            failed,
-        ]))
-        .block(rule(self.colors.rule, Line::default()))
-        .render(area, buf);
+            Span::styled(
+                format!(
+                    "{TEXT_GAP}{} {} failed",
+                    self.glyphs.failed, self.tally.failed
+                ),
+                self.failed_style(),
+            ),
+        ])
+    }
+}
+
+impl Widget for Footer<'_> {
+    fn render(self, area: Rect, buf: &mut Buffer) {
+        let line = if self.glyphs.sum_mark.is_empty() {
+            self.tally_line()
+        } else {
+            self.summary_line()
+        };
+        Paragraph::new(line)
+            .block(rule(self.colors.rule, "", Line::default()))
+            .render(area, buf);
     }
 }
 

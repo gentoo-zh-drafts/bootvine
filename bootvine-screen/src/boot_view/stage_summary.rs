@@ -9,7 +9,7 @@ use ratatui_core::{
 };
 use ratatui_widgets::paragraph::Paragraph;
 
-use super::{BRANCH, ELAPSED, LAST_BRANCH, screen_spacing::ANNOTATION_COLUMN_WIDTH, unit_count};
+use super::{ELAPSED, screen_spacing::ANNOTATION_COLUMN_WIDTH, unit_count};
 use crate::{
     boot_model::BootState,
     screen_settings::{color_scheme::StageColors, font_glyphs::Glyphs},
@@ -74,11 +74,11 @@ impl Stages<'_> {
     fn finished_phases(&self) -> impl Iterator<Item = Line<'static>> + '_ {
         self.state.finished_stages.iter().map(|stage| {
             Line::from(vec![
-                BRANCH.fg(self.colors.branches),
+                self.glyphs.tree.branch.fg(self.colors.branches),
                 padded_phase_label(stage.label).fg(self.colors.finished_label),
                 format!(
                     "{} done in {}",
-                    self.glyphs.bead,
+                    self.glyphs.stage_done_mark,
                     ELAPSED.unsigned_duration_to_string(
                         &stage.reached_at.saturating_sub(stage.started_at)
                     )
@@ -106,10 +106,10 @@ impl Stages<'_> {
 
     fn concluded_phase(&self, conclusion: &Conclusion) -> Line<'static> {
         Line::from(vec![
-            LAST_BRANCH.fg(self.colors.branches),
+            self.glyphs.tree.last_branch.fg(self.colors.branches),
             format!(
                 "{} {} finished in {}",
-                self.glyphs.bead,
+                self.glyphs.stage_done_mark,
                 conclusion.finished,
                 ELAPSED.unsigned_duration_to_string(&conclusion.took)
             )
@@ -140,7 +140,7 @@ impl Stages<'_> {
         )]
         let elapsed = ELAPSED.unsigned_duration_to_string(&self.now.saturating_sub(started_at));
         Line::from(vec![
-            LAST_BRANCH.fg(self.colors.branches),
+            self.glyphs.tree.last_branch.fg(self.colors.branches),
             padded_phase_label(self.state.phase.label())
                 .fg(self.colors.current)
                 .bold(),

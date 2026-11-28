@@ -2,13 +2,14 @@ use std::{future::ready, io, path::Path, rc::Rc, time::Duration};
 
 use bootvine_screen::{
     boot_model::{BootState, ConsolePrompt, Phase, RootRequest, Scope},
+    boot_view::console_palette::ConsoleLook,
     screen_components::{
         console_claim::{ConsoleClaim, Foreground, ForegroundOutcome, MarkerPresence, OwnConsole},
         handover::Handover,
         prompt::Prompt,
         screen_application::{Command, Message, Model, Subscription},
     },
-    screen_settings::{color_scheme::Colors, config_file::Timing, font_glyphs::Glyphs},
+    screen_settings::{color_scheme::ColorChoice, config_file::Timing},
     service_manager::ServiceManager,
 };
 use futures::{FutureExt, StreamExt, stream, stream::LocalBoxStream};
@@ -27,7 +28,7 @@ use crate::console_session::{
         ConsoleContentWatch, console_overwrite_inputs, frame_inputs, key_inputs,
         resume_marker_inputs, terminal_switch_inputs, termination_inputs,
     },
-    terminal_font_coverage::probe_hosted_terminal_glyphs,
+    terminal_font_coverage::probe_hosted_terminal_look,
 };
 
 #[derive(Clone)]
@@ -53,7 +54,7 @@ pub struct LiveSettings {
     pub scope: Scope,
     pub phase: Phase,
     pub target: RootRequest,
-    pub colors: Colors,
+    pub colors: ColorChoice,
     pub timing: Timing,
 }
 
@@ -66,7 +67,7 @@ pub struct LiveRuntime<Manager: ServiceManager> {
     held_terminal: HeldTerminal,
     kernel: KernelConsole,
     console_contents: ConsoleContents,
-    hosted_glyphs: Glyphs,
+    hosted_look: ConsoleLook,
 }
 
 fn foreground_of(held_terminal: &HeldTerminal) -> Foreground {
@@ -105,9 +106,11 @@ impl<Manager: ServiceManager> LiveRuntime<Manager> {
             Scope::System => (KernelConsole::quiet(), HeldTerminal::take(stdin_terminal)),
             Scope::User => (KernelConsole::LeftAsIs, HeldTerminal::take(stdin_terminal)),
         };
-        let hosted_glyphs = match stdin_terminal {
-            StdinTerminal::OtherTerminal => probe_hosted_terminal_glyphs(),
-            StdinTerminal::VirtualConsole(_) | StdinTerminal::NotATerminal => Glyphs::default(),
+        let hosted_look = match stdin_terminal {
+            StdinTerminal::OtherTerminal => probe_hosted_terminal_look(),
+            StdinTerminal::VirtualConsole(_) | StdinTerminal::NotATerminal => {
+                ConsoleLook::default()
+            }
         };
         let own_console = match stdin_terminal {
             StdinTerminal::VirtualConsole(number) => OwnConsole::Virtual(number),
@@ -124,7 +127,7 @@ impl<Manager: ServiceManager> LiveRuntime<Manager> {
                 own_console,
                 foreground_of(&held_terminal),
                 marker_presence(),
-                console_look(stdin_terminal, hosted_glyphs),
+                console_look(stdin_terminal, hosted_look),
             ),
             handover: Handover::Watching,
         };
@@ -137,7 +140,7 @@ impl<Manager: ServiceManager> LiveRuntime<Manager> {
             held_terminal,
             kernel,
             console_contents: ConsoleContents::of(stdin_terminal),
-            hosted_glyphs,
+            hosted_look,
         };
         (runtime, model)
     }
@@ -172,7 +175,7 @@ impl<Manager: ServiceManager> ScreenRuntime for LiveRuntime<Manager> {
             }
             Command::InspectConsole => Performed::Now(vec![Message::ConsoleInspected {
                 kernel: self.kernel.level(),
-                look: console_look(self.stdin_terminal, self.hosted_glyphs),
+                look: console_look(self.stdin_terminal, self.hosted_look),
             }]),
             Command::ReadOrigin => Performed::Now(vec![Message::OriginRead(read_boot_origin())]),
             Command::StayInFront => {

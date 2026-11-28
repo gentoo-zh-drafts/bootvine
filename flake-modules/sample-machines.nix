@@ -12,11 +12,18 @@ in
   ) sampleMachines.machines;
 
   perSystem =
-    { pkgs, system, ... }:
     {
-      packages.sample-unit-files = pkgs.callPackage ../vm-tests/nixos/slow-services/sample-unit-files.nix {
-        inherit (sampleMachines) sampleUnits;
-      };
+      config,
+      pkgs,
+      system,
+      ...
+    }:
+    {
+      packages.sample-unit-files =
+        pkgs.callPackage ../vm-tests/nixos/slow-services/sample-unit-files.nix
+          {
+            inherit (sampleMachines) sampleUnits;
+          };
 
       apps = lib.mapAttrs' (
         machineName: machineDescription:
@@ -27,8 +34,17 @@ in
         }
       ) sampleMachines.machineDescriptions;
 
-      checks = lib.mapAttrs' (machineName: check: lib.nameValuePair "vm-${machineName}" check) (
-        sampleMachines.checksFor pkgs
-      );
+      checks =
+        lib.mapAttrs' (machineName: check: lib.nameValuePair "vm-${machineName}" check) (
+          sampleMachines.checksFor pkgs
+        )
+        // {
+          vm-kmscon-scripted-demo = pkgs.testers.runNixOSTest (
+            import ../vm-tests/nixos/kmscon-scripted-demo/check.nix {
+              inherit pkgs;
+              scriptedDemos = config.packages.scripted-demos;
+            }
+          );
+        };
     };
 }

@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{ops::RangeInclusive, time::Duration};
 
 use ratatui_core::{backend::TestBackend, buffer::Buffer, terminal::Terminal};
 
@@ -13,14 +13,27 @@ pub(super) fn render(state: &BootState, now: Duration, width: u16, height: u16) 
     screen_lines(&render_prompted(state, now, width, height, None))
 }
 
-pub(super) fn render_in_font(
+pub(super) fn draw_in_font(
     state: &BootState,
     now: Duration,
-    width: u16,
-    height: u16,
+    size: (u16, u16),
     glyphs: &Glyphs,
-) -> Vec<String> {
-    screen_lines(&draw_screen(state, now, width, height, None, glyphs))
+    colors: Colors,
+) -> Buffer {
+    draw_screen(state, now, size, None, glyphs, colors)
+}
+
+const RICH_ONLY_GLYPHS: &str = "┣┗┃━╸╭⏸∑⏱";
+
+const BASIC_PRIVATE_USE: RangeInclusive<char> = '\u{e000}'..='\u{f8ff}';
+const FIRST_SUPPLEMENTARY_PRIVATE_USE: char = '\u{f0000}';
+
+pub(super) fn classic_unicode_glyphs() -> Glyphs {
+    Glyphs::fitting(|symbol| {
+        !RICH_ONLY_GLYPHS.contains(symbol)
+            && !BASIC_PRIVATE_USE.contains(&symbol)
+            && symbol < FIRST_SUPPLEMENTARY_PRIVATE_USE
+    })
 }
 
 pub(super) fn render_prompted(
@@ -33,20 +46,20 @@ pub(super) fn render_prompted(
     draw_screen(
         state,
         now,
-        width,
-        height,
+        (width, height),
         password_prompt,
-        &Glyphs::default(),
+        &classic_unicode_glyphs(),
+        Colors::default(),
     )
 }
 
 fn draw_screen(
     state: &BootState,
     now: Duration,
-    width: u16,
-    height: u16,
+    (width, height): (u16, u16),
     password_prompt: Option<PasswordPrompt>,
     glyphs: &Glyphs,
+    colors: Colors,
 ) -> Buffer {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("test backend");
     let timing = Timing::default();
@@ -57,7 +70,7 @@ fn draw_screen(
                 BootView {
                     state,
                     projection: &projection,
-                    colors: &Colors::default(),
+                    colors,
                     timing: &timing,
                     glyphs,
                     now,

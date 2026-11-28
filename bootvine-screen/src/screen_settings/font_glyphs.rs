@@ -21,6 +21,38 @@ pub struct Glyphs {
     pub separator: &'static str,
     pub spinner: &'static [char],
     pub icons: NerdIcons,
+    pub tree: TreeLines,
+    pub unit_markers: UnitMarkers,
+    pub rule_corner: &'static str,
+    pub powerline_arrow: PowerlineArrow,
+    pub sum_mark: &'static str,
+    pub elapsed_mark: &'static str,
+    pub stage_done_mark: char,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TreeLines {
+    pub branch: &'static str,
+    pub last_branch: &'static str,
+    pub passing_trunk: &'static str,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnitMarkers {
+    Bare { waiting: char },
+    Bracketed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PowerlineArrow {
+    Covered(char),
+    Missing,
+}
+
+struct ProgressBars {
+    bead: char,
+    waiting_bead: char,
+    tip: [char; 8],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +86,26 @@ const NERD_FONT_SPINNER: [char; 6] = [
     '\u{ee06}', '\u{ee07}', '\u{ee08}', '\u{ee09}', '\u{ee0a}', '\u{ee0b}',
 ];
 const PLAIN_SPINNER: [char; 4] = ['|', '/', '-', '\\'];
+const HEAVY_TREE: TreeLines = TreeLines {
+    branch: "┣━ ",
+    last_branch: "┗━ ",
+    passing_trunk: "┃  ",
+};
+const LIGHT_TREE: TreeLines = TreeLines {
+    branch: "├─ ",
+    last_branch: "└─ ",
+    passing_trunk: "│  ",
+};
+const HEAVY_PROGRESS: ProgressBars = ProgressBars {
+    bead: '━',
+    waiting_bead: '─',
+    tip: ['╸', '╸', '╸', '╸', '╸', '╸', '╸', '━'],
+};
+const BARE_WAITING_MARKS: [char; 2] = ['\u{f04c}', '⏸'];
+const RULE_CORNER: [&str; 2] = ["╭─", "─"];
+const POWERLINE_ARROW: char = '\u{e0b0}';
+const SUM_MARK: [&str; 2] = ["∑ ", ""];
+const ELAPSED_MARK: [&str; 3] = ["\u{f017} ", "⏱ ", ""];
 
 const HOST_ICON: &str = "\u{f108} ";
 const NIXOS_ICON: &str = "\u{f313} ";
@@ -197,16 +249,37 @@ impl Glyphs {
                 .unwrap_or(candidates[candidates.len() - 1])
         };
         let stage_marks: Vec<char> = text(&STAGE_MARKS).chars().collect();
+        let heavy_progress = [HEAVY_PROGRESS.bead, HEAVY_PROGRESS.waiting_bead]
+            .into_iter()
+            .chain(HEAVY_PROGRESS.tip)
+            .all(&covers);
+        let tree_covered = |tree: &TreeLines| {
+            [tree.branch, tree.last_branch, tree.passing_trunk]
+                .iter()
+                .all(|line| line.chars().all(&covers))
+        };
         Self {
             done: symbol(&DONE),
             failed: symbol(&FAILED),
-            bead: symbol(&BEAD),
-            waiting_bead: symbol(&WAITING_BEAD),
+            bead: if heavy_progress {
+                HEAVY_PROGRESS.bead
+            } else {
+                symbol(&BEAD)
+            },
+            waiting_bead: if heavy_progress {
+                HEAVY_PROGRESS.waiting_bead
+            } else {
+                symbol(&WAITING_BEAD)
+            },
             still_going: symbol(&STILL_GOING),
-            growing_tip: [block::NINE_LEVELS, block::THREE_LEVELS]
-                .iter()
-                .map(growing_tip_from)
-                .find(|tip| tip.iter().all(|eighth| covers(*eighth))),
+            growing_tip: if heavy_progress {
+                Some(HEAVY_PROGRESS.tip)
+            } else {
+                [block::NINE_LEVELS, block::THREE_LEVELS]
+                    .iter()
+                    .map(growing_tip_from)
+                    .find(|tip| tip.iter().all(|eighth| covers(*eighth)))
+            },
             running_mark: symbol(&RUNNING_MARK),
             root_switch_mark: symbol(&ROOT_SWITCH_MARK),
             stage_current: stage_marks[0],
@@ -223,6 +296,31 @@ impl Glyphs {
                 NerdIcons::Covered
             } else {
                 NerdIcons::Missing
+            },
+            tree: if tree_covered(&HEAVY_TREE) {
+                HEAVY_TREE
+            } else {
+                LIGHT_TREE
+            },
+            unit_markers: BARE_WAITING_MARKS
+                .iter()
+                .copied()
+                .find(|waiting| covers(*waiting))
+                .map_or(UnitMarkers::Bracketed, |waiting| UnitMarkers::Bare {
+                    waiting,
+                }),
+            rule_corner: text(&RULE_CORNER),
+            powerline_arrow: if covers(POWERLINE_ARROW) {
+                PowerlineArrow::Covered(POWERLINE_ARROW)
+            } else {
+                PowerlineArrow::Missing
+            },
+            sum_mark: text(&SUM_MARK),
+            elapsed_mark: text(&ELAPSED_MARK),
+            stage_done_mark: if heavy_progress {
+                symbol(&DONE)
+            } else {
+                symbol(&BEAD)
             },
         }
     }
@@ -288,7 +386,7 @@ mod tests {
             (glyphs.stage_current, glyphs.stage_upcoming),
             ('\u{f111}', '\u{f10c}')
         );
-        assert_eq!(glyphs.bead, '■');
+        assert_eq!(glyphs.bead, '━');
     }
 
     #[test]
@@ -324,12 +422,44 @@ mod tests {
     }
 
     #[test]
+    fn a_rich_font_gets_heavy_lines_bare_marks_and_progress_bars() {
+        let glyphs = Glyphs::fitting(|_| true);
+        assert_eq!(glyphs.tree, HEAVY_TREE);
+        assert_eq!(
+            glyphs.unit_markers,
+            UnitMarkers::Bare {
+                waiting: '\u{f04c}'
+            }
+        );
+        assert_eq!((glyphs.bead, glyphs.waiting_bead), ('━', '─'));
+        assert_eq!(
+            glyphs.powerline_arrow,
+            PowerlineArrow::Covered(POWERLINE_ARROW)
+        );
+        assert_eq!((glyphs.rule_corner, glyphs.sum_mark), ("╭─", "∑ "));
+        let unicode = Glyphs::default();
+        assert_eq!(unicode.unit_markers, UnitMarkers::Bare { waiting: '⏸' });
+        assert_eq!(unicode.powerline_arrow, PowerlineArrow::Missing);
+        assert_eq!(unicode.elapsed_mark, "⏱ ");
+    }
+
+    #[test]
+    fn console_fonts_keep_light_lines_brackets_and_beads() {
+        [DEFAULT8X16, TER_U32N, LAT2_TERMINUS16]
+            .into_iter()
+            .for_each(|font| {
+                let glyphs = Glyphs::fitting(covered_by(font));
+                assert_eq!(glyphs.tree, LIGHT_TREE);
+                assert_eq!(glyphs.unit_markers, UnitMarkers::Bracketed);
+                assert_ne!(glyphs.bead, '━');
+                assert_eq!((glyphs.rule_corner, glyphs.sum_mark), ("─", ""));
+            });
+    }
+
+    #[test]
     fn full_unicode_keeps_every_preferred_glyph() {
         let glyphs = Glyphs::default();
         assert_eq!((glyphs.done, glyphs.running_mark), ('√', '►'));
-        assert_eq!(
-            glyphs.growing_tip,
-            Some(['▏', '▎', '▍', '▌', '▋', '▊', '▉', '█'])
-        );
+        assert_eq!(glyphs.growing_tip, Some(HEAVY_PROGRESS.tip));
     }
 }

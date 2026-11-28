@@ -2,7 +2,10 @@
 {
   imports = [ ../encrypted-volume/machine.nix ];
 
-  services.bootvine.kmscon.enable = true;
+  services.bootvine = {
+    kmscon.enable = true;
+    settings = lib.mkForce { };
+  };
 
   services.kmscon = {
     useXkbConfig = true;

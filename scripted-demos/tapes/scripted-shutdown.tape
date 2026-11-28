@@ -17,6 +17,6 @@ Type "clear && scripted-shutdown --nerd-font"
 Enter
 Show
 
-Wait+Screen@60s /0 running\s+\S*\s*0 waiting/
+Wait+Screen@60s /0 running.*0 waiting/
 Sleep 2s
 Hide

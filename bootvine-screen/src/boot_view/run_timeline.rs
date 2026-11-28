@@ -194,7 +194,8 @@ impl Widget for Timeline<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let block = rule(
             self.colors.rule,
-            Line::from(" Timeline ".fg(self.colors.title)),
+            self.glyphs.rule_corner,
+            Line::from(" Timeline ".fg(self.colors.title).bold()),
         );
         let inner = block.inner(area);
         block.render(area, buf);

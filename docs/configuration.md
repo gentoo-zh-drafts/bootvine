@@ -18,6 +18,11 @@ is on the page for your system: [NixOS](install/nixos.md#configure),
 origin = "white"
 separators = "dark-gray"
 total-time = "white"
+segment-text = "reset"
+host-background = "reset"
+system-background = "reset"
+generation-background = "reset"
+kernel-background = "reset"
 
 [colors.stages]
 branches = "dark-gray"
@@ -36,6 +41,7 @@ reached-stage = "green"
 running-unit = "white"
 running-marker = "yellow"
 waiting-unit = "gray"
+waiting-marker = "gray"
 finished-unit = "dark-gray"
 finished-marker = "green"
 failed-unit = "light-red"
@@ -99,8 +105,24 @@ Each `[colors.*]` table covers one part of the screen:
 | `password` | the passphrase popup |
 
 Values are the 16 console colour names, such as `yellow`, `light-yellow`,
-`gray` and `dark-gray`. How those 16 colours look is the console palette, set
-per system as described on its install page.
+`gray` and `dark-gray`, or `#rrggbb`. How those 16 colours look is the console
+palette, set per system as described on its install page.
+
+Without a `[colors]` table, bootvine picks the colours itself. On the virtual
+terminal it uses the defaults above. On a terminal that sets `COLORTERM` to
+`truecolor` or `24bit`, as kmscon does under the NixOS module, it uses a
+[Tokyo Night](https://github.com/folke/tokyonight.nvim) theme: orange for
+running units, green for done, blue for waiting, red for failures, and a
+powerline header in coloured segments. A `[colors]` table replaces the whole
+theme, with the defaults above for the keys it leaves out. The header's
+`*-background` keys draw its parts as segments; they are `reset`, which turns
+segments off, on the virtual terminal.
+
+With a font that has them, bootvine also draws heavy tree lines (`┣━ ┗━ ┃`),
+bare state icons instead of `[ ]` brackets, progress bars (`━━━╸`), rounded
+panel titles and a `∑` summary footer, in the style of
+[nix-output-monitor](https://github.com/maralorn/nix-output-monitor). Console
+bitmap fonts lack those glyphs and keep the plain look.
 
 ## Timing
 

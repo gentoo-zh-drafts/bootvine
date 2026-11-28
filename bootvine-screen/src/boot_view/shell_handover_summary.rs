@@ -19,7 +19,7 @@ use crate::{
 
 pub struct ShellHandoverSummary<'a> {
     pub state: &'a BootState,
-    pub colors: &'a Colors,
+    pub colors: Colors,
     pub glyphs: &'a Glyphs,
     pub now: Duration,
     pub origin: &'a BootOrigin,
@@ -39,7 +39,7 @@ impl ShellHandoverSummary<'_> {
     pub fn height(&self) -> u16 {
         TEXT_ROW_HEIGHT
             + self.stages().height()
-            + failures_with_own_cause(self.state, self.colors, self.glyphs).height()
+            + failures_with_own_cause(self.state, &self.colors, self.glyphs).height()
             + RULED_ROW_HEIGHT
     }
 }
@@ -53,7 +53,7 @@ impl Widget for ShellHandoverSummary<'_> {
     )]
     fn render(self, area: Rect, buf: &mut Buffer) {
         let stages = self.stages();
-        let failure_panel = failures_with_own_cause(self.state, self.colors, self.glyphs);
+        let failure_panel = failures_with_own_cause(self.state, &self.colors, self.glyphs);
         let failure_height = failure_panel.height();
         let [header_area, stage_area, failure_area, footer_area] =
             area.layout(&Layout::vertical([

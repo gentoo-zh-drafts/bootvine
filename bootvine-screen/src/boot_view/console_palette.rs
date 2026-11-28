@@ -7,6 +7,7 @@ use crate::screen_settings::font_glyphs::Glyphs;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ConsolePalette {
+    TrueColorTerminal,
     #[default]
     Terminal,
     SixteenColorVt,
@@ -21,7 +22,7 @@ pub struct ConsoleLook {
 
 impl ConsolePalette {
     pub fn fit_frame(self, frame: &mut Buffer) {
-        if self == Self::Terminal {
+        if matches!(self, Self::TrueColorTerminal | Self::Terminal) {
             return;
         }
         frame.content.iter_mut().for_each(|cell| {
