@@ -100,34 +100,73 @@ console = {
 };
 ```
 
-To have kmscon draw bootvine in a TrueType font instead, configure kmscon the
-NixOS way. bootvine follows `services.kmscon` into the initrd, stage 2 and
-shutdown, with the same package, settings, font and keyboard layout:
+### kmscon
 
-```nix
-services.kmscon = {
-  enable = true;
-  useXkbConfig = true;
-  config.font-name = "JetBrainsMono Nerd Font Mono";
-};
-fonts.packages = [ pkgs.nerd-fonts.jetbrains-mono ];
-services.xserver.xkb.layout = "be";
+[kmscon](../configuration.md#console-font) draws bootvine in an anti-aliased
+TrueType font with truecolor, so bootvine shows its
+[rich look](../configuration.md#colours): a Tokyo Night theme, heavy tree
+lines and, with a Nerd Font, icons. bootvine follows NixOS's own
+`services.kmscon` options into the initrd, stage 2 and shutdown, so you
+configure kmscon in one place.
+
+1. Turn it on, in one of two ways:
+
+   - **kmscon everywhere**: kmscon also replaces the text logins on the
+     virtual terminals, and bootvine follows it without further options.
+
+     ```nix
+     services.kmscon.enable = true;
+     ```
+
+   - **kmscon only for bootvine**: the text logins stay on the kernel's
+     terminals.
+
+     ```nix
+     services.bootvine.kmscon.enable = true;
+     ```
+
+2. Pick a monospace font from `fonts.packages`. A Nerd Font's "Mono" variant
+   gives bootvine its icons:
+
+   ```nix
+   fonts.packages = [ pkgs.nerd-fonts.jetbrains-mono ];
+   services.kmscon.config.font-name = "JetBrainsMono Nerd Font Mono";
+   ```
+
+   Only the regular and bold files of that family go into the initrd, a few
+   megabytes even for a Nerd Font package of hundreds of megabytes. The build
+   fails when `font-name` names no family in `fonts.packages`. Without
+   `font-name`, kmscon uses fontconfig's `monospace`. Other kmscon settings in
+   `services.kmscon.config`, such as `font-size` or `palette`, apply to
+   bootvine too; `hwaccel` and `libseat` are left off in the initrd.
+
+3. Set your keyboard layout if it is not US. kmscon reads the keyboard with
+   xkb and ignores `console.keyMap`, so without this a disk passphrase is
+   typed in the US layout:
+
+   ```nix
+   services.xserver.xkb.layout = "be";
+   services.kmscon.useXkbConfig = true;
+   ```
+
+   Or set `services.kmscon.config.xkb-layout` directly.
+
+The module adds what kmscon needs in the initrd by itself: kmscon and its
+libraries, the `evdev` module for the keyboard, the two font files, xkb's
+layouts and fontconfig. While bootvine runs under kmscon it answers passphrase
+prompts itself, and it pauses systemd's console password agent, which would
+otherwise read the same keys from behind kmscon. It sets `COLORTERM=truecolor`
+so bootvine picks the truecolor theme; a `[colors]` table in
+`services.bootvine.settings` replaces that theme.
+
+Check after a reboot which glyphs and palette bootvine picked:
+
+```sh
+journalctl -b -t bootvine -o verbose --grep picked | grep -E 'MESSAGE|PALETTE|ICONS|SEPARATOR'
 ```
 
-To keep the kernel's terminals and use kmscon only for bootvine, leave
-`services.kmscon.enable` off and set `services.bootvine.kmscon.enable = true`;
-bootvine still reads `services.kmscon.config` and `useXkbConfig`.
-
-With a Nerd Font, bootvine draws its marks with the font's icons. Only the
-regular and bold files of `font-name` go into the initrd, a few megabytes
-even for a Nerd Font package of hundreds of megabytes; the build fails when
-`font-name` names no family in `fonts.packages`. Without `font-name`,
-kmscon and bootvine use fontconfig's `monospace`.
-
-kmscon reads the keyboard with xkb, not with the kernel keymap of
-`console.keyMap`, so set your layout in `services.xserver.xkb` with
-`useXkbConfig`, or in `services.kmscon.config.xkb-layout`, before you type a
-disk passphrase in it.
+`PALETTE=TrueColorTerminal` means the truecolor theme, and `ICONS=Covered`
+means the font has the Nerd Font icons.
 
 ## Check
 

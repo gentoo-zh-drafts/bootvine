@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use ratatui_core::layout::Size;
+
 use super::{
     PasswordPrompt,
     screen_render_fixtures::{
@@ -40,7 +42,7 @@ fn a_nerd_font_on_a_truecolor_terminal_gets_the_rich_look() {
     let buffer = draw_in_font(
         &boot_in_progress(),
         12_400 * MS,
-        (110, 24),
+        Size::new(110, 24),
         &Glyphs::fitting(|_| true),
         Colors::tokyo_night(),
     );

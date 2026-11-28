@@ -183,7 +183,7 @@ Before you switch, weigh these costs:
   build, cannot read the font's coverage and assumes it has every glyph
   except Nerd Font icons.
 
-On NixOS, bootvine follows [`services.kmscon`](install/nixos.md#configure).
+On NixOS, bootvine follows [`services.kmscon`](install/nixos.md#kmscon).
 Elsewhere, the drop-ins in `bootvine/system-files/systemd/kmscon/` run it in
 stage 2 once copied to `/etc/systemd/system/`; bootvine does not yet add
 kmscon to a dracut or mkinitcpio initramfs.

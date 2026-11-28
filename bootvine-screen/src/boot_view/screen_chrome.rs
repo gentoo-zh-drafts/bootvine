@@ -32,6 +32,24 @@ use crate::{
 };
 
 const ICON_GAP: &str = "  ";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HeaderStyle {
+    Powerline(char),
+    Plain,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SegmentJoint {
+    Opening,
+    After(Color),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PartPosition {
+    Leading,
+    Following,
+}
 const REJECTED_PASSPHRASE: &str = "Wrong passphrase, try again";
 
 pub(super) struct Header<'a> {
@@ -58,63 +76,77 @@ impl Header<'_> {
         }
     }
 
+    fn header_style(&self, parts: &[OriginPart]) -> HeaderStyle {
+        let segmented = parts
+            .iter()
+            .all(|part| self.segment_background(part.role) != Color::Reset);
+        match self.glyphs.powerline_arrow {
+            PowerlineArrow::Covered(arrow) if segmented => HeaderStyle::Powerline(arrow),
+            PowerlineArrow::Covered(_) | PowerlineArrow::Missing => HeaderStyle::Plain,
+        }
+    }
+
     fn powerline_origin(&self, arrow: char, parts: Vec<OriginPart>) -> Line<'static> {
-        let backgrounds: Vec<Color> = parts
-            .iter()
-            .map(|part| self.segment_background(part.role))
+        let closing_arrow = parts
+            .last()
+            .map(|part| Span::from(arrow.to_string()).fg(self.segment_background(part.role)));
+        let spans: Vec<Span<'static>> = parts
+            .into_iter()
+            .scan(SegmentJoint::Opening, |joint, part| {
+                let background = self.segment_background(part.role);
+                let icon = self.glyphs.icons.origin_icon(part.role, &part.text);
+                let segment = Span::from(format!(" {icon}{} ", part.text))
+                    .fg(self.colors.segment_text)
+                    .bg(background);
+                let joined = match *joint {
+                    SegmentJoint::Opening => vec![segment.bold()],
+                    SegmentJoint::After(previous_background) => vec![
+                        Span::from(arrow.to_string())
+                            .fg(previous_background)
+                            .bg(background),
+                        segment,
+                    ],
+                };
+                *joint = SegmentJoint::After(background);
+                Some(joined)
+            })
+            .flatten()
+            .chain(closing_arrow)
             .collect();
-        let next_backgrounds = backgrounds
-            .iter()
-            .skip(1)
-            .copied()
-            .chain(once(Color::Reset));
-        Line::from(
-            parts
-                .into_iter()
-                .zip(backgrounds.iter().copied())
-                .zip(next_backgrounds)
-                .enumerate()
-                .flat_map(|(index, ((part, background), next_background))| {
-                    let icon = self.glyphs.icons.origin_icon(part.role, &part.text);
-                    let segment = Span::from(format!(" {icon}{} ", part.text))
-                        .fg(self.colors.segment_text)
-                        .bg(background);
-                    let segment = if index == 0 { segment.bold() } else { segment };
-                    let joint = Span::from(arrow.to_string())
-                        .fg(background)
-                        .bg(next_background);
-                    [segment, joint]
-                })
-                .collect::<Vec<_>>(),
-        )
+        Line::from(spans)
+    }
+
+    fn plain_origin(&self, parts: Vec<OriginPart>) -> Line<'static> {
+        let divider = self.part_divider();
+        let spans: Vec<Span<'static>> = parts
+            .into_iter()
+            .scan(PartPosition::Leading, |position, part| {
+                let icon = self
+                    .glyphs
+                    .icons
+                    .origin_icon(part.role, &part.text)
+                    .fg(self.colors.separators);
+                let text = Span::from(part.text).fg(self.colors.origin);
+                let placed = match *position {
+                    PartPosition::Leading => vec![icon, text.bold()],
+                    PartPosition::Following => {
+                        vec![divider.fg(self.colors.separators), icon, text]
+                    }
+                };
+                *position = PartPosition::Following;
+                Some(placed)
+            })
+            .flatten()
+            .collect();
+        Line::from(spans)
     }
 
     fn origin(&self) -> Line<'static> {
         let parts = self.origin.parts();
-        let segmented = parts
-            .iter()
-            .all(|part| self.segment_background(part.role) != Color::Reset);
-        if let (PowerlineArrow::Covered(arrow), true) = (self.glyphs.powerline_arrow, segmented) {
-            return self.powerline_origin(arrow, parts);
+        match self.header_style(&parts) {
+            HeaderStyle::Powerline(arrow) => self.powerline_origin(arrow, parts),
+            HeaderStyle::Plain => self.plain_origin(parts),
         }
-        let divider = self.part_divider();
-        Line::from(
-            parts
-                .into_iter()
-                .enumerate()
-                .flat_map(|(index, part)| {
-                    let separator = (index > 0).then(|| divider.fg(self.colors.separators));
-                    let icon = self
-                        .glyphs
-                        .icons
-                        .origin_icon(part.role, &part.text)
-                        .fg(self.colors.separators);
-                    let text = Span::from(part.text).fg(self.colors.origin);
-                    let text = if index == 0 { text.bold() } else { text };
-                    separator.into_iter().chain([icon, text])
-                })
-                .collect::<Vec<_>>(),
-        )
     }
 }
 
@@ -158,41 +190,32 @@ impl Footer<'_> {
     }
 
     fn summary_line(&self) -> Line<'static> {
-        let divider = Span::from(self.glyphs.separator).fg(self.colors.rule);
-        let counts = [
+        let divider = || Span::from(self.glyphs.separator).fg(self.colors.rule);
+        Line::from(vec![
+            Span::from(self.glyphs.sum_mark)
+                .fg(self.colors.no_failures)
+                .bold(),
             Span::from(format!(
                 "{} {} running",
                 self.glyphs.running_mark, self.tally.running
             ))
             .fg(self.colors.running),
+            divider(),
             Span::from(format!("{} {} done", self.glyphs.done, self.tally.done))
                 .fg(self.colors.done),
+            divider(),
             Span::from(format!(
                 "{}{} waiting",
                 self.waiting_mark(),
                 self.tally.waiting
             ))
             .fg(self.colors.waiting),
+            divider(),
             Span::styled(
                 format!("{} {} failed", self.glyphs.failed, self.tally.failed),
                 self.failed_style(),
             ),
-        ];
-        let separated = counts.into_iter().enumerate().flat_map(|(index, count)| {
-            (index > 0)
-                .then(|| divider.clone())
-                .into_iter()
-                .chain(once(count))
-        });
-        Line::from(
-            once(
-                Span::from(self.glyphs.sum_mark)
-                    .fg(self.colors.no_failures)
-                    .bold(),
-            )
-            .chain(separated)
-            .collect::<Vec<_>>(),
-        )
+        ])
     }
 
     fn tally_line(&self) -> Line<'static> {

@@ -290,13 +290,13 @@ pub fn project_boot(state: &BootState, timing: &Timing, now: Duration) -> BootPr
 }
 
 fn rule(color: Color, corner: &'static str, title: Line<'static>) -> Block<'static> {
-    let corner = Span::styled(corner, Style::new().fg(color));
+    let titled: Vec<Span<'static>> = once(Span::styled(corner, Style::new().fg(color)))
+        .chain(title.spans)
+        .collect();
     Block::new()
         .borders(Borders::TOP)
         .border_style(color)
-        .title(Line::from(
-            once(corner).chain(title.spans).collect::<Vec<_>>(),
-        ))
+        .title(Line::from(titled))
 }
 
 fn shown_units(rows: &[TreeRow]) -> usize {

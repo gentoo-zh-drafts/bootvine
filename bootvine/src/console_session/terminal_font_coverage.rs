@@ -67,14 +67,11 @@ mod fontconfig_probe {
     use std::{
         ffi::{CString, NulError, OsStr},
         os::unix::ffi::OsStrExt,
-        ptr,
+        ptr::{self, NonNull},
     };
 
     use bootvine_screen::screen_settings::font_glyphs::Glyphs;
-    use fontconfig_sys::{
-        Fc, FcCharSet, FcConfig, FcFontSet, FcMatchPattern, FcPattern, FcResultMatch,
-        statics::LIB_RESULT,
-    };
+    use fontconfig_sys::{FcCharSet, FcMatchPattern, FcResultMatch, statics::LIB_RESULT};
     use tracing::warn;
 
     #[derive(Debug, thiserror::Error)]
@@ -91,46 +88,31 @@ mod fontconfig_probe {
         NoFontMatched,
     }
 
-    struct FontconfigQuery {
-        library: &'static Fc,
-        config: *mut FcConfig,
-        pattern: *mut FcPattern,
-        sorted_fonts: *mut FcFontSet,
-        coverage: *mut FcCharSet,
+    struct FontconfigObject<Object> {
+        pointer: NonNull<Object>,
+        destroy: unsafe extern "C" fn(*mut Object),
     }
 
-    impl FontconfigQuery {
-        fn new(library: &'static Fc) -> Self {
-            Self {
-                library,
-                config: ptr::null_mut(),
-                pattern: ptr::null_mut(),
-                sorted_fonts: ptr::null_mut(),
-                coverage: ptr::null_mut(),
-            }
+    impl<Object> FontconfigObject<Object> {
+        fn adopt(
+            raw_pointer: *mut Object,
+            destroy: unsafe extern "C" fn(*mut Object),
+            absent: FontProbeError,
+        ) -> Result<Self, FontProbeError> {
+            let Some(pointer) = NonNull::new(raw_pointer) else {
+                return Err(absent);
+            };
+            Ok(Self { pointer, destroy })
         }
 
-        fn covers(&self, symbol: char) -> bool {
-            unsafe { (self.library.FcCharSetHasChar)(self.coverage, u32::from(symbol)) != 0 }
+        fn as_ptr(&self) -> *mut Object {
+            self.pointer.as_ptr()
         }
     }
 
-    impl Drop for FontconfigQuery {
+    impl<Object> Drop for FontconfigObject<Object> {
         fn drop(&mut self) {
-            unsafe {
-                if !self.coverage.is_null() {
-                    (self.library.FcCharSetDestroy)(self.coverage);
-                }
-                if !self.sorted_fonts.is_null() {
-                    (self.library.FcFontSetDestroy)(self.sorted_fonts);
-                }
-                if !self.pattern.is_null() {
-                    (self.library.FcPatternDestroy)(self.pattern);
-                }
-                if !self.config.is_null() {
-                    (self.library.FcConfigDestroy)(self.config);
-                }
-            }
+            unsafe { (self.destroy)(self.pointer.as_ptr()) }
         }
     }
 
@@ -153,31 +135,44 @@ mod fontconfig_probe {
             }
         };
         let family = CString::new(font_name.as_bytes())?;
-        let mut query = FontconfigQuery::new(library);
-        query.config = unsafe { (library.FcInitLoadConfigAndFonts)() };
-        if query.config.is_null() {
-            return Err(FontProbeError::ConfigUnloadable);
-        }
-        query.pattern = unsafe { (library.FcNameParse)(family.as_ptr().cast()) };
-        if query.pattern.is_null() {
-            return Err(FontProbeError::FontNameUnparsable);
-        }
+        let config = FontconfigObject::adopt(
+            unsafe { (library.FcInitLoadConfigAndFonts)() },
+            *library.FcConfigDestroy,
+            FontProbeError::ConfigUnloadable,
+        )?;
+        let pattern = FontconfigObject::adopt(
+            unsafe { (library.FcNameParse)(family.as_ptr().cast()) },
+            *library.FcPatternDestroy,
+            FontProbeError::FontNameUnparsable,
+        )?;
+        let mut raw_coverage: *mut FcCharSet = ptr::null_mut();
         let mut sort_outcome = FcResultMatch;
-        unsafe {
-            (library.FcConfigSubstitute)(query.config, query.pattern, FcMatchPattern);
-            (library.FcDefaultSubstitute)(query.pattern);
-            query.sorted_fonts = (library.FcFontSort)(
-                query.config,
-                query.pattern,
+        let raw_sorted_fonts = unsafe {
+            (library.FcConfigSubstitute)(config.as_ptr(), pattern.as_ptr(), FcMatchPattern);
+            (library.FcDefaultSubstitute)(pattern.as_ptr());
+            (library.FcFontSort)(
+                config.as_ptr(),
+                pattern.as_ptr(),
                 1,
-                &raw mut query.coverage,
+                &raw mut raw_coverage,
                 &raw mut sort_outcome,
-            );
-        }
-        if query.sorted_fonts.is_null() || query.coverage.is_null() || sort_outcome != FcResultMatch
-        {
+            )
+        };
+        let _sorted_fonts = FontconfigObject::adopt(
+            raw_sorted_fonts,
+            *library.FcFontSetDestroy,
+            FontProbeError::NoFontMatched,
+        )?;
+        let coverage = FontconfigObject::adopt(
+            raw_coverage,
+            *library.FcCharSetDestroy,
+            FontProbeError::NoFontMatched,
+        )?;
+        if sort_outcome != FcResultMatch {
             return Err(FontProbeError::NoFontMatched);
         }
-        Ok(Glyphs::fitting(|symbol| query.covers(symbol)))
+        Ok(Glyphs::fitting(|symbol| unsafe {
+            (library.FcCharSetHasChar)(coverage.as_ptr(), u32::from(symbol)) != 0
+        }))
     }
 }

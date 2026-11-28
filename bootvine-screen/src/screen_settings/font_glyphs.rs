@@ -11,7 +11,7 @@ pub struct Glyphs {
     pub bead: char,
     pub waiting_bead: char,
     pub still_going: char,
-    pub growing_tip: Option<[char; 8]>,
+    pub growing_tip: GrowingTip,
     pub running_mark: char,
     pub root_switch_mark: char,
     pub stage_current: char,
@@ -28,6 +28,12 @@ pub struct Glyphs {
     pub sum_mark: &'static str,
     pub elapsed_mark: &'static str,
     pub stage_done_mark: char,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GrowingTip {
+    Eighths([char; 8]),
+    Missing,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,7 +58,8 @@ pub enum PowerlineArrow {
 struct ProgressBars {
     bead: char,
     waiting_bead: char,
-    tip: [char; 8],
+    growing_tip: GrowingTip,
+    stage_done_mark: char,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,11 +103,8 @@ const LIGHT_TREE: TreeLines = TreeLines {
     last_branch: "└─ ",
     passing_trunk: "│  ",
 };
-const HEAVY_PROGRESS: ProgressBars = ProgressBars {
-    bead: '━',
-    waiting_bead: '─',
-    tip: ['╸', '╸', '╸', '╸', '╸', '╸', '╸', '━'],
-};
+const HEAVY_PROGRESS_TIP: [char; 8] = ['╸', '╸', '╸', '╸', '╸', '╸', '╸', '━'];
+const HEAVY_PROGRESS_LINES: [char; 2] = ['━', '─'];
 const BARE_WAITING_MARKS: [char; 2] = ['\u{f04c}', '⏸'];
 const RULE_CORNER: [&str; 2] = ["╭─", "─"];
 const POWERLINE_ARROW: char = '\u{e0b0}';
@@ -249,10 +253,29 @@ impl Glyphs {
                 .unwrap_or(candidates[candidates.len() - 1])
         };
         let stage_marks: Vec<char> = text(&STAGE_MARKS).chars().collect();
-        let heavy_progress = [HEAVY_PROGRESS.bead, HEAVY_PROGRESS.waiting_bead]
+        let progress = if HEAVY_PROGRESS_LINES
             .into_iter()
-            .chain(HEAVY_PROGRESS.tip)
-            .all(&covers);
+            .chain(HEAVY_PROGRESS_TIP)
+            .all(&covers)
+        {
+            ProgressBars {
+                bead: HEAVY_PROGRESS_LINES[0],
+                waiting_bead: HEAVY_PROGRESS_LINES[1],
+                growing_tip: GrowingTip::Eighths(HEAVY_PROGRESS_TIP),
+                stage_done_mark: symbol(&DONE),
+            }
+        } else {
+            ProgressBars {
+                bead: symbol(&BEAD),
+                waiting_bead: symbol(&WAITING_BEAD),
+                growing_tip: [block::NINE_LEVELS, block::THREE_LEVELS]
+                    .iter()
+                    .map(growing_tip_from)
+                    .find(|tip| tip.iter().all(|eighth| covers(*eighth)))
+                    .map_or(GrowingTip::Missing, GrowingTip::Eighths),
+                stage_done_mark: symbol(&BEAD),
+            }
+        };
         let tree_covered = |tree: &TreeLines| {
             [tree.branch, tree.last_branch, tree.passing_trunk]
                 .iter()
@@ -261,25 +284,10 @@ impl Glyphs {
         Self {
             done: symbol(&DONE),
             failed: symbol(&FAILED),
-            bead: if heavy_progress {
-                HEAVY_PROGRESS.bead
-            } else {
-                symbol(&BEAD)
-            },
-            waiting_bead: if heavy_progress {
-                HEAVY_PROGRESS.waiting_bead
-            } else {
-                symbol(&WAITING_BEAD)
-            },
+            bead: progress.bead,
+            waiting_bead: progress.waiting_bead,
             still_going: symbol(&STILL_GOING),
-            growing_tip: if heavy_progress {
-                Some(HEAVY_PROGRESS.tip)
-            } else {
-                [block::NINE_LEVELS, block::THREE_LEVELS]
-                    .iter()
-                    .map(growing_tip_from)
-                    .find(|tip| tip.iter().all(|eighth| covers(*eighth)))
-            },
+            growing_tip: progress.growing_tip,
             running_mark: symbol(&RUNNING_MARK),
             root_switch_mark: symbol(&ROOT_SWITCH_MARK),
             stage_current: stage_marks[0],
@@ -317,11 +325,7 @@ impl Glyphs {
             },
             sum_mark: text(&SUM_MARK),
             elapsed_mark: text(&ELAPSED_MARK),
-            stage_done_mark: if heavy_progress {
-                symbol(&DONE)
-            } else {
-                symbol(&BEAD)
-            },
+            stage_done_mark: progress.stage_done_mark,
         }
     }
 }
@@ -359,7 +363,7 @@ mod tests {
         assert_eq!((glyphs.stage_current, glyphs.stage_upcoming), ('*', 'o'));
         assert_eq!(
             glyphs.growing_tip,
-            Some(['▌', '▌', '▌', '▌', '▌', '▌', '█', '█'])
+            GrowingTip::Eighths(['▌', '▌', '▌', '▌', '▌', '▌', '█', '█'])
         );
     }
 
@@ -371,7 +375,7 @@ mod tests {
         assert_eq!(glyphs.failed, 'x');
         assert_eq!(
             glyphs.growing_tip,
-            Some(['▌', '▌', '▌', '▌', '▌', '▌', '█', '█'])
+            GrowingTip::Eighths(['▌', '▌', '▌', '▌', '▌', '▌', '█', '█'])
         );
     }
 
@@ -460,6 +464,6 @@ mod tests {
     fn full_unicode_keeps_every_preferred_glyph() {
         let glyphs = Glyphs::default();
         assert_eq!((glyphs.done, glyphs.running_mark), ('√', '►'));
-        assert_eq!(glyphs.growing_tip, Some(HEAVY_PROGRESS.tip));
+        assert_eq!(glyphs.growing_tip, GrowingTip::Eighths(HEAVY_PROGRESS_TIP));
     }
 }

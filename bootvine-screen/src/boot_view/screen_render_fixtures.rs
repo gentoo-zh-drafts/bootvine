@@ -1,6 +1,6 @@
 use std::{ops::RangeInclusive, time::Duration};
 
-use ratatui_core::{backend::TestBackend, buffer::Buffer, terminal::Terminal};
+use ratatui_core::{backend::TestBackend, buffer::Buffer, layout::Size, terminal::Terminal};
 
 use super::{BootView, PasswordPrompt, project_boot};
 use crate::{
@@ -16,7 +16,7 @@ pub(super) fn render(state: &BootState, now: Duration, width: u16, height: u16) 
 pub(super) fn draw_in_font(
     state: &BootState,
     now: Duration,
-    size: (u16, u16),
+    size: Size,
     glyphs: &Glyphs,
     colors: Colors,
 ) -> Buffer {
@@ -46,7 +46,7 @@ pub(super) fn render_prompted(
     draw_screen(
         state,
         now,
-        (width, height),
+        Size::new(width, height),
         password_prompt,
         &classic_unicode_glyphs(),
         Colors::default(),
@@ -56,12 +56,13 @@ pub(super) fn render_prompted(
 fn draw_screen(
     state: &BootState,
     now: Duration,
-    (width, height): (u16, u16),
+    size: Size,
     password_prompt: Option<PasswordPrompt>,
     glyphs: &Glyphs,
     colors: Colors,
 ) -> Buffer {
-    let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("test backend");
+    let mut terminal =
+        Terminal::new(TestBackend::new(size.width, size.height)).expect("test backend");
     let timing = Timing::default();
     let projection = project_boot(state, &timing, now);
     terminal

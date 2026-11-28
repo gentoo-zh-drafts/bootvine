@@ -26,7 +26,10 @@ use super::{
 };
 use crate::{
     boot_model::{FinishedRun, MilestoneRow},
-    screen_settings::{color_scheme::TimelineColors, font_glyphs::Glyphs},
+    screen_settings::{
+        color_scheme::TimelineColors,
+        font_glyphs::{Glyphs, GrowingTip},
+    },
 };
 
 const MARK_WIDTH: u16 = 2;
@@ -169,10 +172,10 @@ impl Timeline<'_> {
             symbol: self.glyphs.waiting_bead,
             color: self.colors.queued_bar,
         });
-        let running_bar = self
-            .glyphs
-            .growing_tip
-            .map_or(self.glyphs.bead, |tips| tips[7]);
+        let running_bar = match self.glyphs.growing_tip {
+            GrowingTip::Eighths(tips) => tips[7],
+            GrowingTip::Missing => self.glyphs.bead,
+        };
         let ran = Segment {
             from: run.since,
             to: self.now,
@@ -244,16 +247,12 @@ impl Widget for Timeline<'_> {
                         ));
                     });
                     if entry.still_going {
-                        let tip = self
-                            .glyphs
-                            .growing_tip
-                            .map_or(self.glyphs.still_going, |tips| {
-                                tips[axis.eighths_into_column(self.now)]
-                            });
-                        let tip_color = if self.glyphs.growing_tip.is_some() {
-                            self.colors.running
-                        } else {
-                            axis_color
+                        let (tip, tip_color) = match self.glyphs.growing_tip {
+                            GrowingTip::Eighths(tips) => (
+                                tips[axis.eighths_into_column(self.now)],
+                                self.colors.running,
+                            ),
+                            GrowingTip::Missing => (self.glyphs.still_going, axis_color),
                         };
                         ctx.marker(Marker::Custom(tip));
                         ctx.draw(&Points::new(&[(self.now.as_secs_f64(), y)], tip_color));
