@@ -15,7 +15,7 @@ use crate::{
     screen_settings::{color_scheme::StageColors, font_glyphs::Glyphs},
 };
 
-const AWAITING_MANAGER: &str = " · waiting for the system manager";
+const AWAITING_MANAGER: &str = "waiting for the system manager";
 
 fn padded_phase_label(label: &str) -> String {
     format!(
@@ -84,9 +84,13 @@ impl Stages<'_> {
                     )
                 )
                 .fg(self.colors.finished_time),
-                format!(" · {}", unit_count(stage.finished_units)).fg(self.colors.unit_count),
+                format!("{}{}", self.glyphs.separator, unit_count(stage.finished_units))
+                    .fg(self.colors.unit_count),
                 if stage.failed_units > 0 {
-                    format!(" · {} {} failed", self.glyphs.failed, stage.failed_units)
+                    format!(
+                        "{}{} {} failed",
+                        self.glyphs.separator, self.glyphs.failed, stage.failed_units
+                    )
                         .fg(self.colors.failed_count)
                         .bold()
                 } else {
@@ -107,7 +111,11 @@ impl Stages<'_> {
             )
             .fg(self.colors.finished_time)
             .bold(),
-            format!(" · handing over to {}", conclusion.handed_to).fg(self.colors.current),
+            format!(
+                "{}handing over to {}",
+                self.glyphs.separator, conclusion.handed_to
+            )
+            .fg(self.colors.current),
         ])
     }
 
@@ -134,7 +142,7 @@ impl Stages<'_> {
                 .bold(),
             elapsed.fg(self.colors.current),
             if self.state.awaits_manager() {
-                AWAITING_MANAGER.fg(self.colors.current)
+                format!("{}{AWAITING_MANAGER}", self.glyphs.separator).fg(self.colors.current)
             } else {
                 Span::default()
             },

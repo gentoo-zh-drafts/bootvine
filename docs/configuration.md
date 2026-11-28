@@ -135,8 +135,13 @@ kmscon picks the font size from the screen resolution. bootvine asks
 fontconfig which characters the font in `BOOTVINE_TERMINAL_FONT` and its
 fallbacks cover, and uses plain fallbacks for the rest, as on the virtual
 terminal. With a [Nerd Font](https://www.nerdfonts.com), bootvine draws its
-check, cross, play and stage marks with the font's icons. Pick the "Mono"
-variant of a Nerd Font, since the others draw icons wider than one cell.
+check, cross, play and stage marks with the font's icons, puts an icon before
+the host, system, generation and kernel in the header, before the running and
+waiting counts, before unit kinds such as sockets and mounts, and in the
+password prompt, spins a Nerd Font spinner for running units, and divides text
+with a powerline chevron. Other fonts divide it with `│`, or `|` in plain
+ASCII. Pick the "Mono" variant of a Nerd Font, since the others draw icons
+wider than one cell.
 
 Before you switch, weigh these costs:
 

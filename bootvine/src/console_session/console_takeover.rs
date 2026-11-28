@@ -13,8 +13,6 @@ use rustix::{
 };
 use tracing::warn;
 
-use super::terminal_font_coverage::hosted_terminal_glyphs;
-
 const GIO_UNIMAP: Opcode = 0x4B66;
 const VT_GETSTATE: Opcode = 0x5603;
 const VT_ACTIVATE: Opcode = 0x5606;
@@ -151,10 +149,10 @@ enum ConsoleFont {
     Unmapped,
 }
 
-pub(super) fn console_look(terminal: StdinTerminal) -> ConsoleLook {
+pub(super) fn console_look(terminal: StdinTerminal, hosted_glyphs: Glyphs) -> ConsoleLook {
     let StdinTerminal::VirtualConsole(_) = terminal else {
         return ConsoleLook {
-            glyphs: hosted_terminal_glyphs(),
+            glyphs: hosted_glyphs,
             palette: ConsolePalette::Terminal,
         };
     };

@@ -2,14 +2,16 @@ use std::time::Duration;
 
 use super::{
     PasswordPrompt,
-    screen_render_fixtures::{boot_in_progress, render, render_prompted, screen_lines},
+    screen_render_fixtures::{
+        boot_in_progress, render, render_in_font, render_prompted, screen_lines,
+    },
 };
 use crate::{
     boot_model::{ActiveState, Activity, BootState, FailureCause, JobResult, Phase},
     boot_test_fixtures::{
         HANDOFF_UNIT, MS, queue_unit, queued_boot, running, test_vocabulary, waiting,
     },
-    screen_settings::color_scheme::Colors,
+    screen_settings::{color_scheme::Colors, font_glyphs::Glyphs},
 };
 
 const CRYPTSETUP_MESSAGE: &str =
@@ -34,11 +36,33 @@ fn the_stage_says_when_the_manager_has_not_answered_yet() {
 }
 
 #[test]
+fn a_nerd_font_puts_icons_in_the_header_and_footer() {
+    let lines = render_in_font(
+        &boot_in_progress(),
+        12_400 * MS,
+        110,
+        24,
+        &Glyphs::fitting(|_| true),
+    );
+    let screen = lines.join("\n");
+    assert!(
+        lines[0].starts_with("\u{f108} ryzen  \u{f313} NixOS 26.11  \u{f417} generation 2771"),
+        "{screen}"
+    );
+    let footer = lines.last().expect("the screen has a footer");
+    assert!(
+        footer.contains("\u{f04b} 2 running") && footer.contains("\u{f252} 3 waiting"),
+        "{screen}"
+    );
+    assert!(lines.iter().all(|line| !line.contains(" · ")), "{screen}");
+}
+
+#[test]
 fn tree_on_top_timeline_below() {
     let lines = render(&boot_in_progress(), 12_400 * MS, 110, 24);
     let screen = lines.join("\n");
     assert_eq!(
-        lines[0], "ryzen · NixOS 26.11 · generation 2771 · Linux 7.2.9",
+        lines[0], "ryzen │ NixOS 26.11 │ generation 2771 │ Linux 7.2.9",
         "{screen}"
     );
     assert!(lines[1].starts_with("└─ Stage 2  12.4s"), "{screen}");
@@ -283,7 +307,7 @@ fn finished_stages_collapse_into_a_summary_rule() {
     let screen = lines.join("\n");
     assert!(lines[0].ends_with("17.3s"), "{screen}");
     assert!(
-        lines[1].starts_with("├─ Initrd   ■ done in 7.2s · 1 unit"),
+        lines[1].starts_with("├─ Initrd   ■ done in 7.2s │ 1 unit"),
         "{screen}"
     );
     assert!(lines[2].starts_with("└─ Stage 2  10.1s"), "{screen}");
@@ -307,7 +331,7 @@ fn completion_without_a_display_manager_hands_back_the_console() {
     state.finish_job(1, JobResult::Done, 9000 * MS);
     let lines = render(&state, 9500 * MS, 110, 24);
     assert!(
-        lines[1].starts_with("└─ ■ Boot finished in 9.5s · handing over to the console"),
+        lines[1].starts_with("└─ ■ Boot finished in 9.5s │ handing over to the console"),
         "{}",
         lines.join("\n")
     );
@@ -332,7 +356,7 @@ fn completion_names_the_display_manager_that_started() {
     let lines = render(&state, 9500 * MS, 110, 24);
     assert!(
         lines[1]
-            .starts_with("└─ ■ Boot finished in 9.5s · handing over to display-manager.service"),
+            .starts_with("└─ ■ Boot finished in 9.5s │ handing over to display-manager.service"),
         "{}",
         lines.join("\n")
     );
@@ -361,7 +385,7 @@ fn shutdown_announces_the_handover_once_the_manager_exits() {
     state.manager_exited_at = Some(24_200 * MS);
     let lines = render(&state, 30_000 * MS, 110, 24);
     assert!(
-        lines[1].starts_with("└─ ■ Shutdown finished in 4.2s · handing over to systemd-shutdown"),
+        lines[1].starts_with("└─ ■ Shutdown finished in 4.2s │ handing over to systemd-shutdown"),
         "{}",
         lines.join("\n")
     );

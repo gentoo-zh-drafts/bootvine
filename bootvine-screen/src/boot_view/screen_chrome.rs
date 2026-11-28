@@ -24,31 +24,45 @@ use crate::{
     boot_model::{Tally, boot_origin::BootOrigin},
     screen_settings::{
         color_scheme::{FooterColors, HeaderColors, PasswordColors},
-        font_glyphs::Glyphs,
+        font_glyphs::{Glyphs, NerdIcons},
     },
 };
 
-const SEPARATOR: &str = " · ";
+const ICON_GAP: &str = "  ";
 const REJECTED_PASSPHRASE: &str = "Wrong passphrase, try again";
 
 pub(super) struct Header<'a> {
     pub origin: &'a BootOrigin,
     pub total: Option<Duration>,
     pub colors: &'a HeaderColors,
+    pub glyphs: &'a Glyphs,
 }
 
 impl Header<'_> {
+    fn part_divider(&self) -> &'static str {
+        match self.glyphs.icons {
+            NerdIcons::Covered => ICON_GAP,
+            NerdIcons::Missing => self.glyphs.separator,
+        }
+    }
+
     fn origin(&self) -> Line<'static> {
+        let divider = self.part_divider();
         Line::from(
             self.origin
                 .parts()
                 .into_iter()
                 .enumerate()
                 .flat_map(|(index, part)| {
-                    let separator = (index > 0).then(|| SEPARATOR.fg(self.colors.separators));
-                    let part = Span::from(part).fg(self.colors.origin);
-                    let part = if index == 0 { part.bold() } else { part };
-                    separator.into_iter().chain(once(part))
+                    let separator = (index > 0).then(|| divider.fg(self.colors.separators));
+                    let icon = self
+                        .glyphs
+                        .icons
+                        .origin_icon(part.role, &part.text)
+                        .fg(self.colors.separators);
+                    let text = Span::from(part.text).fg(self.colors.origin);
+                    let text = if index == 0 { text.bold() } else { text };
+                    separator.into_iter().chain([icon, text])
                 })
                 .collect::<Vec<_>>(),
         )
@@ -91,8 +105,18 @@ impl Widget for Footer<'_> {
         };
         Paragraph::new(Line::from(vec![
             format!("{} {} done", self.glyphs.done, self.tally.done).fg(self.colors.done),
-            format!("{TEXT_GAP}{} running", self.tally.running).fg(self.colors.running),
-            format!("{TEXT_GAP}{} waiting", self.tally.waiting).fg(self.colors.waiting),
+            format!(
+                "{TEXT_GAP}{}{} running",
+                self.glyphs.icons.running_icon(),
+                self.tally.running
+            )
+            .fg(self.colors.running),
+            format!(
+                "{TEXT_GAP}{}{} waiting",
+                self.glyphs.icons.waiting_icon(),
+                self.tally.waiting
+            )
+            .fg(self.colors.waiting),
             failed,
         ]))
         .block(rule(self.colors.rule, Line::default()))
@@ -146,10 +170,17 @@ impl PasswordPopup<'_> {
             Block::bordered()
                 .border_style(self.colors.frame)
                 .padding(Padding::horizontal(2))
-                .title(" Password ".fg(self.colors.frame).bold())
+                .title(
+                    format!(" {}Password ", self.glyphs.icons.lock_icon())
+                        .fg(self.colors.frame)
+                        .bold(),
+                )
                 .title_bottom(
-                    Line::from(" Enter unlock · Ctrl+U clear ".fg(self.colors.hint))
-                        .right_aligned(),
+                    Line::from(
+                        format!(" Enter unlock{}Ctrl+U clear ", self.glyphs.separator)
+                            .fg(self.colors.hint),
+                    )
+                    .right_aligned(),
                 ),
         )
     }

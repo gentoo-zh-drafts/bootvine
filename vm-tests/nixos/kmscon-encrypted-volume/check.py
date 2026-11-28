@@ -23,6 +23,7 @@ print(glyphs)
 assert "STAGE_CURRENT=" in glyphs, "bootvine never logged the glyphs it picked"
 assert "STAGE_CURRENT=◆" not in glyphs, "picked a stage mark Lilex lacks"
 assert "RUNNING_MARK=►" not in glyphs, "picked a running mark Lilex lacks"
+assert "ICONS=Missing" in glyphs, "picked Nerd Font icons Lilex lacks"
 machine.send_chars("not the passphrase\n")
 wait_for_bootvine_message("answered a password prompt")
 wait_for_bootvine_message("asking for a password", occurrences=2)

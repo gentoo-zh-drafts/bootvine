@@ -13,17 +13,37 @@ pub struct BootOrigin {
     pub kernel: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OriginRole {
+    Host,
+    System,
+    Generation,
+    Kernel,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OriginPart {
+    pub role: OriginRole,
+    pub text: String,
+}
+
+fn origin_part(role: OriginRole, text: String) -> OriginPart {
+    OriginPart { role, text }
+}
+
 impl BootOrigin {
     #[must_use]
-    pub fn parts(&self) -> Vec<String> {
-        once(self.host.clone())
-            .chain(self.system.clone())
+    pub fn parts(&self) -> Vec<OriginPart> {
+        once(origin_part(OriginRole::Host, self.host.clone()))
             .chain(
-                self.generation
-                    .as_ref()
-                    .map(|generation| format!("generation {generation}")),
+                self.system
+                    .clone()
+                    .map(|system| origin_part(OriginRole::System, system)),
             )
-            .chain(once(self.kernel.clone()))
+            .chain(self.generation.as_ref().map(|generation| {
+                origin_part(OriginRole::Generation, format!("generation {generation}"))
+            }))
+            .chain(once(origin_part(OriginRole::Kernel, self.kernel.clone())))
             .collect()
     }
 }
@@ -121,6 +141,7 @@ mod tests {
             generation: None,
             kernel: "Linux 7.2.9".to_owned(),
         };
-        assert_eq!(origin.parts(), ["ryzen", "NixOS 26.11", "Linux 7.2.9"]);
+        let part_texts: Vec<String> = origin.parts().into_iter().map(|part| part.text).collect();
+        assert_eq!(part_texts, ["ryzen", "NixOS 26.11", "Linux 7.2.9"]);
     }
 }

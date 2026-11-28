@@ -160,6 +160,7 @@ impl Widget for BootView<'_> {
             total: (!self.state.finished_stages.is_empty())
                 .then(|| self.now.saturating_sub(self.state.origin)),
             colors: &self.colors.header,
+            glyphs: self.glyphs,
         };
         let stages = Stages {
             state: self.state,

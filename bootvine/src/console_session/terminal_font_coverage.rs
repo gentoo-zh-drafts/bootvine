@@ -1,31 +1,29 @@
-use std::{env, sync::OnceLock};
+use std::env;
 
 use bootvine_screen::screen_settings::font_glyphs::Glyphs;
 use tracing::info;
 
 const TERMINAL_FONT_VARIABLE: &str = "BOOTVINE_TERMINAL_FONT";
 
-static HOSTED_TERMINAL_GLYPHS: OnceLock<Glyphs> = OnceLock::new();
-
-pub(super) fn hosted_terminal_glyphs() -> Glyphs {
-    *HOSTED_TERMINAL_GLYPHS.get_or_init(|| {
-        let glyphs = if let Some(font_name) = env::var_os(TERMINAL_FONT_VARIABLE) {
-            fontconfig_probe::glyphs_for_font(&font_name)
-        } else {
-            info!("no terminal font named, assuming it covers every glyph");
-            Glyphs::default()
-        };
-        info!(
-            done = %glyphs.done,
-            failed = %glyphs.failed,
-            running_mark = %glyphs.running_mark,
-            stage_current = %glyphs.stage_current,
-            stage_upcoming = %glyphs.stage_upcoming,
-            bead = %glyphs.bead,
-            "picked glyphs for the terminal font"
-        );
-        glyphs
-    })
+pub(super) fn probe_hosted_terminal_glyphs() -> Glyphs {
+    let glyphs = if let Some(font_name) = env::var_os(TERMINAL_FONT_VARIABLE) {
+        fontconfig_probe::glyphs_for_font(&font_name)
+    } else {
+        info!("no terminal font named, assuming it covers every glyph");
+        Glyphs::default()
+    };
+    info!(
+        done = %glyphs.done,
+        failed = %glyphs.failed,
+        running_mark = %glyphs.running_mark,
+        stage_current = %glyphs.stage_current,
+        stage_upcoming = %glyphs.stage_upcoming,
+        bead = %glyphs.bead,
+        separator = %glyphs.separator.trim(),
+        icons = ?glyphs.icons,
+        "picked glyphs for the terminal font"
+    );
+    glyphs
 }
 
 #[cfg(not(feature = "fontconfig"))]

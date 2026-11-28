@@ -13,12 +13,40 @@ pub(super) fn render(state: &BootState, now: Duration, width: u16, height: u16) 
     screen_lines(&render_prompted(state, now, width, height, None))
 }
 
+pub(super) fn render_in_font(
+    state: &BootState,
+    now: Duration,
+    width: u16,
+    height: u16,
+    glyphs: &Glyphs,
+) -> Vec<String> {
+    screen_lines(&draw_screen(state, now, width, height, None, glyphs))
+}
+
 pub(super) fn render_prompted(
     state: &BootState,
     now: Duration,
     width: u16,
     height: u16,
     password_prompt: Option<PasswordPrompt>,
+) -> Buffer {
+    draw_screen(
+        state,
+        now,
+        width,
+        height,
+        password_prompt,
+        &Glyphs::default(),
+    )
+}
+
+fn draw_screen(
+    state: &BootState,
+    now: Duration,
+    width: u16,
+    height: u16,
+    password_prompt: Option<PasswordPrompt>,
+    glyphs: &Glyphs,
 ) -> Buffer {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("test backend");
     let timing = Timing::default();
@@ -31,7 +59,7 @@ pub(super) fn render_prompted(
                     projection: &projection,
                     colors: &Colors::default(),
                     timing: &timing,
-                    glyphs: &Glyphs::default(),
+                    glyphs,
                     now,
                     origin: &ryzen_origin(),
                     password_prompt,

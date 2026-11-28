@@ -2,6 +2,8 @@ use std::ops::RangeInclusive;
 
 use ratatui_core::symbols::block;
 
+use crate::boot_model::{UnitKind, boot_origin::OriginRole};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Glyphs {
     pub done: char,
@@ -16,6 +18,15 @@ pub struct Glyphs {
     pub stage_upcoming: char,
     pub ellipsis: &'static str,
     pub chain_link: &'static str,
+    pub separator: &'static str,
+    pub spinner: &'static [char],
+    pub icons: NerdIcons,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NerdIcons {
+    Covered,
+    Missing,
 }
 
 const NERD_FONT_CHECK: char = '\u{f00c}';
@@ -38,6 +49,46 @@ const PRIVATE_USE_AREAS: [RangeInclusive<char>; 3] = [
 ];
 const ELLIPSIS: [&str; 2] = ["…", "..."];
 const CHAIN_LINK: [&str; 2] = ["─", "-"];
+const SEPARATOR: [&str; 3] = [" \u{e0b1} ", " │ ", " | "];
+const NERD_FONT_SPINNER: [char; 6] = [
+    '\u{ee06}', '\u{ee07}', '\u{ee08}', '\u{ee09}', '\u{ee0a}', '\u{ee0b}',
+];
+const PLAIN_SPINNER: [char; 4] = ['|', '/', '-', '\\'];
+
+const HOST_ICON: &str = "\u{f108} ";
+const NIXOS_ICON: &str = "\u{f313} ";
+const LINUX_ICON: &str = "\u{f17c} ";
+const GENERATION_ICON: &str = "\u{f417} ";
+const KERNEL_ICON: &str = "\u{f31a} ";
+const RUNNING_ICON: &str = "\u{f04b} ";
+const WAITING_ICON: &str = "\u{f252} ";
+const LOCK_ICON: &str = "\u{f023} ";
+const SOCKET_ICON: &str = "\u{f1e6} ";
+const MOUNT_ICON: &str = "\u{f07b} ";
+const AUTOMOUNT_ICON: &str = "\u{f07c} ";
+const DEVICE_ICON: &str = "\u{f0a0} ";
+const SWAP_ICON: &str = "\u{f04e1} ";
+const PATH_ICON: &str = "\u{f15b} ";
+const TIMER_ICON: &str = "\u{f017} ";
+const SLICE_ICON: &str = "\u{f0e8} ";
+const ALL_ICONS: [&str; 16] = [
+    HOST_ICON,
+    NIXOS_ICON,
+    LINUX_ICON,
+    GENERATION_ICON,
+    KERNEL_ICON,
+    RUNNING_ICON,
+    WAITING_ICON,
+    LOCK_ICON,
+    SOCKET_ICON,
+    MOUNT_ICON,
+    AUTOMOUNT_ICON,
+    DEVICE_ICON,
+    SWAP_ICON,
+    PATH_ICON,
+    TIMER_ICON,
+    SLICE_ICON,
+];
 
 fn first_character(symbol: &str) -> char {
     symbol
@@ -71,6 +122,56 @@ fn outside_private_use(symbol: char) -> bool {
     !PRIVATE_USE_AREAS
         .iter()
         .any(|private_area| private_area.contains(&symbol))
+}
+
+impl NerdIcons {
+    fn shown(self, icon: &'static str) -> &'static str {
+        match self {
+            Self::Covered => icon,
+            Self::Missing => "",
+        }
+    }
+
+    #[must_use]
+    pub fn origin_icon(self, role: OriginRole, text: &str) -> &'static str {
+        self.shown(match role {
+            OriginRole::Host => HOST_ICON,
+            OriginRole::System if text.starts_with("NixOS") => NIXOS_ICON,
+            OriginRole::System => LINUX_ICON,
+            OriginRole::Generation => GENERATION_ICON,
+            OriginRole::Kernel => KERNEL_ICON,
+        })
+    }
+
+    #[must_use]
+    pub fn running_icon(self) -> &'static str {
+        self.shown(RUNNING_ICON)
+    }
+
+    #[must_use]
+    pub fn waiting_icon(self) -> &'static str {
+        self.shown(WAITING_ICON)
+    }
+
+    #[must_use]
+    pub fn lock_icon(self) -> &'static str {
+        self.shown(LOCK_ICON)
+    }
+
+    #[must_use]
+    pub fn kind_icon(self, kind: UnitKind) -> &'static str {
+        self.shown(match kind {
+            UnitKind::Service | UnitKind::Target | UnitKind::Other => "",
+            UnitKind::Socket => SOCKET_ICON,
+            UnitKind::Mount => MOUNT_ICON,
+            UnitKind::Automount => AUTOMOUNT_ICON,
+            UnitKind::Device => DEVICE_ICON,
+            UnitKind::Swap => SWAP_ICON,
+            UnitKind::Path => PATH_ICON,
+            UnitKind::Timer => TIMER_ICON,
+            UnitKind::Slice | UnitKind::Scope => SLICE_ICON,
+        })
+    }
 }
 
 impl Default for Glyphs {
@@ -112,6 +213,17 @@ impl Glyphs {
             stage_upcoming: stage_marks[1],
             ellipsis: text(&ELLIPSIS),
             chain_link: text(&CHAIN_LINK),
+            separator: text(&SEPARATOR),
+            spinner: if NERD_FONT_SPINNER.iter().all(|frame| covers(*frame)) {
+                &NERD_FONT_SPINNER
+            } else {
+                &PLAIN_SPINNER
+            },
+            icons: if ALL_ICONS.iter().all(|icon| icon.chars().all(&covers)) {
+                NerdIcons::Covered
+            } else {
+                NerdIcons::Missing
+            },
         }
     }
 }
@@ -185,6 +297,30 @@ mod tests {
         assert_eq!((glyphs.done, glyphs.failed), ('√', '×'));
         assert_eq!((glyphs.stage_current, glyphs.stage_upcoming), ('*', 'o'));
         assert_eq!((glyphs.running_mark, glyphs.bead), ('>', '#'));
+    }
+
+    #[test]
+    fn a_nerd_font_divides_with_a_chevron_and_spins_its_own_spinner() {
+        let glyphs = Glyphs::fitting(|_| true);
+        assert_eq!(glyphs.separator, " \u{e0b1} ");
+        assert_eq!(glyphs.spinner, NERD_FONT_SPINNER);
+        assert_eq!(glyphs.icons, NerdIcons::Covered);
+        assert_eq!(glyphs.icons.kind_icon(UnitKind::Socket), SOCKET_ICON);
+        assert_eq!(
+            glyphs.icons.origin_icon(OriginRole::System, "Fedora 43"),
+            LINUX_ICON
+        );
+    }
+
+    #[test]
+    fn console_fonts_divide_with_a_box_line_and_show_no_icons() {
+        [DEFAULT8X16, TER_U32N].into_iter().for_each(|font| {
+            let glyphs = Glyphs::fitting(covered_by(font));
+            assert_eq!(glyphs.separator, " │ ");
+            assert_eq!(glyphs.spinner, PLAIN_SPINNER);
+            assert_eq!(glyphs.icons.kind_icon(UnitKind::Mount), "");
+        });
+        assert_eq!(Glyphs::fitting(covered_by("")).separator, " | ");
     }
 
     #[test]

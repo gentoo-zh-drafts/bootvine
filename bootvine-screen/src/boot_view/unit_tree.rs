@@ -22,7 +22,6 @@ use crate::{
     screen_settings::{color_scheme::TreeColors, font_glyphs::Glyphs},
 };
 
-const SPINNER: [char; 4] = ['|', '/', '-', '\\'];
 const SPINNER_STEP: Duration = Duration::from_millis(100);
 const LABEL_SHARE: u16 = 3;
 const DESCRIPTION_SHARE: u16 = 2;
@@ -64,9 +63,10 @@ fn opens_a_stage(row: &TreeRow) -> bool {
     row.depth == 0 && row.kind == UnitKind::Target
 }
 
-fn spinner_at(now: Duration) -> char {
+fn spinner_at(now: Duration, frames: &[char]) -> char {
     let steps = now.as_millis() / SPINNER_STEP.as_millis();
-    SPINNER[usize::try_from(steps % 4).unwrap_or_default()]
+    let frame_count = u128::try_from(frames.len()).expect("a frame count fits in u128");
+    frames[usize::try_from(steps % frame_count).expect("a frame index fits in usize")]
 }
 
 fn solved_columns(width: u16, shows_annotations: bool, shows_timeout: bool) -> Columns {
@@ -231,7 +231,7 @@ impl UnitTree<'_> {
             }
             _ if row.kind == UnitKind::Target => Span::default(),
             RowStatus::Running { .. } => {
-                format!("[{}] ", spinner_at(self.now)).fg(self.colors.running_marker)
+                format!("[{}] ", spinner_at(self.now, self.glyphs.spinner)).fg(self.colors.running_marker)
             }
             RowStatus::Waiting => "[ ] ".fg(self.colors.waiting_unit),
             RowStatus::Done => format!("[{}] ", self.glyphs.done).fg(self.colors.finished_marker),
@@ -304,7 +304,9 @@ impl UnitTree<'_> {
                     Span::styled(self.chained_label(row, room), style),
                 ]),
                 Line::from(annotation(
-                    row.kind.tag().unwrap_or_default(),
+                    &row.kind.tag().map_or_else(String::new, |tag| {
+                        format!("{}{tag}", self.glyphs.icons.kind_icon(row.kind))
+                    }),
                     ANNOTATION_COLUMN_WIDTH,
                 ))
                 .fg(self.colors.columns),
@@ -414,13 +416,14 @@ mod tests {
 
     #[test]
     fn the_spinner_turns_once_per_step_whatever_the_frame_rate() {
+        let plain_frames = Glyphs::default().spinner;
         let turned: String = (0..5)
-            .map(|step| spinner_at(SPINNER_STEP * step + Duration::from_millis(16)))
+            .map(|step| spinner_at(SPINNER_STEP * step + Duration::from_millis(16), plain_frames))
             .collect();
         assert_eq!(turned, "|/-\\|");
         assert_eq!(
-            spinner_at(Duration::from_millis(99)),
-            spinner_at(Duration::ZERO)
+            spinner_at(Duration::from_millis(99), plain_frames),
+            spinner_at(Duration::ZERO, plain_frames)
         );
     }
 

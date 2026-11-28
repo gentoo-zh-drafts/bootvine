@@ -20,6 +20,8 @@ def assert_nerd_font_glyphs():
     glyphs = machine.succeed(f"journalctl -b -o verbose {BOOTVINE_ENTRIES} --grep 'picked glyphs' || true")
     print(glyphs)
     assert "DONE=\uf00c" in glyphs, "did not pick the Nerd Font check mark"
+    assert "SEPARATOR=\ue0b1" in glyphs, "did not pick the powerline separator"
+    assert "ICONS=Covered" in glyphs, "did not pick the Nerd Font icons"
 
 
 def assert_kmscon_font_engine():

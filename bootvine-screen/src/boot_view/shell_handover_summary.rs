@@ -66,6 +66,7 @@ impl Widget for ShellHandoverSummary<'_> {
             origin: self.origin,
             total: Some(self.now.saturating_sub(self.state.origin)),
             colors: &self.colors.header,
+            glyphs: self.glyphs,
         }
         .render(header_area, buf);
         stages.render(stage_area, buf);
