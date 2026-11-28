@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.6](https://codeberg.org/wvhulle/bootvine/compare/v0.1.5...v0.1.6) - 2026-11-28
+
+### Added
+
+- run bootvine inside kmscon with fontconfig glyph probing
+- follow services.kmscon in the NixOS module and record kmscon renders
+- prettier colors and lines
+
+### CI
+
+- fix automated recordings
+
+### Changed
+
+- tidy up font config
+
+### Fixed
+
+- luks unlock prompt with kmscon and more nerd glyphs
+
 ## [0.1.5](https://codeberg.org/wvhulle/bootvine/compare/v0.1.4...v0.1.5) - 2026-11-23
 
 ### Added

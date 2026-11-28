@@ -9,7 +9,7 @@ name = "bootvine-screen"
 readme = "../README.md"
 repository = "https://codeberg.org/wvhulle/bootvine"
 rust-version = "1.91"
-version = "0.1.4"
+version = "0.1.5"
 
 [lints]
 workspace = true
