@@ -15,7 +15,8 @@ version = "0.1.5"
 workspace = true
 
 [features]
-default = ["systemd"]
+default = ["systemd", "fontconfig"]
+fontconfig = ["dep:yeslogic-fontconfig-sys"]
 openrc = ["dep:bootvine-openrc-link"]
 systemd = ["dep:bootvine-systemd-link"]
 
@@ -64,4 +65,5 @@ tokio = { version = "1.54.0", default-features = false, features = [
 toml = { version = "1.1.8", features = ["preserve_order"] }
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 tracing-journald = "0.3.2"
+yeslogic-fontconfig-sys = { version = "6.0.2", features = ["dlopen"], optional = true }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry", "std"] }

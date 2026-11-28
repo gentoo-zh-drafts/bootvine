@@ -635,6 +635,26 @@ mod tests {
     }
 
     #[test]
+    fn a_terminal_drawn_by_kmscon_shows_the_password_prompt() {
+        let mut model = watching_model();
+        model.console = ConsoleClaim::new(
+            OwnConsole::Elsewhere,
+            Foreground::Holding,
+            MarkerPresence::Absent,
+            ConsoleLook::default(),
+        );
+        assert_eq!(
+            update(
+                &mut model,
+                Message::PasswordRequestsListed(vec![cryptsetup_request("ask.x")]),
+                MS
+            ),
+            Vec::<Command>::new()
+        );
+        assert!(model.prompt.is_asking());
+    }
+
+    #[test]
     fn bootvine_comes_forward_once_another_agents_prompt_is_gone() {
         let mut model = watching_model();
         model.console.release();

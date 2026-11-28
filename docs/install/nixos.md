@@ -90,6 +90,42 @@ kernel messages from before bootvine starts to errors, set:
 boot.consoleLogLevel = 3;
 ```
 
+To set the console font, see [Console font](../configuration.md#console-font):
+
+```nix
+console = {
+  earlySetup = true;
+  font = "ter-u32n";
+  packages = [ pkgs.terminus_font ];
+};
+```
+
+To have kmscon draw bootvine in a TrueType font instead, in the initrd, in
+stage 2 and for shutdown:
+
+```nix
+services.bootvine.kmscon = {
+  enable = true;
+  font = {
+    package = pkgs.dejavu_fonts;
+    name = "DejaVu Sans Mono";
+  };
+};
+```
+
+With a Nerd Font, bootvine draws its marks with the font's icons:
+
+```nix
+services.bootvine.kmscon.font = {
+  package = pkgs.nerd-fonts.jetbrains-mono;
+  name = "JetBrainsMono Nerd Font Mono";
+};
+```
+
+Only the fonts of `font.package` go into the initrd, along with the `evdev`
+module kmscon reads the keyboard with. `fontSize` defaults to 0,
+which lets kmscon size the font to the screen.
+
 ## Check
 
 After a reboot:

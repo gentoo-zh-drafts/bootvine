@@ -335,6 +335,15 @@ While it runs, bootvine:
   once to clear the change its own write caused, so the next signal means
   another program wrote.
 
+Under kmscon, bootvine's standard input is a pseudo-terminal that kmscon draws
+on `tty12`, not the virtual terminal itself. bootvine then counts the terminal
+as its own from the start, so it shows passphrase prompts, leaves terminal
+switching to kmscon, and does not watch `/dev/vcs12`, since kmscon covers the
+kernel's text. It draws in the terminal's own palette and, instead of reading
+the console font, loads `libfontconfig` at run time and asks it which
+characters the font named in `BOOTVINE_TERMINAL_FONT` and its fallbacks
+cover.
+
 It restores the log level when it hands the console back. It keeps running
 without touching the console until the boot finishes, so jobs still running
 cannot write over a display manager that started before them. After a

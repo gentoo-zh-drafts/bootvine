@@ -8,4 +8,5 @@ pub mod saved_console_state;
 pub mod screen_loop;
 pub mod service_manager;
 pub mod stream_sources;
+pub mod terminal_font_coverage;
 pub mod watch_loop;

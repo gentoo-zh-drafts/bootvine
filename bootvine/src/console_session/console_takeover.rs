@@ -13,6 +13,8 @@ use rustix::{
 };
 use tracing::warn;
 
+use super::terminal_font_coverage::hosted_terminal_glyphs;
+
 const GIO_UNIMAP: Opcode = 0x4B66;
 const VT_GETSTATE: Opcode = 0x5603;
 const VT_ACTIVATE: Opcode = 0x5606;
@@ -152,7 +154,7 @@ enum ConsoleFont {
 pub(super) fn console_look(terminal: StdinTerminal) -> ConsoleLook {
     let StdinTerminal::VirtualConsole(_) = terminal else {
         return ConsoleLook {
-            glyphs: Glyphs::default(),
+            glyphs: hosted_terminal_glyphs(),
             palette: ConsolePalette::Terminal,
         };
     };
@@ -235,6 +237,7 @@ pub(super) struct ForegroundVt {
 
 pub(super) enum HeldTerminal {
     Holding(ForegroundVt),
+    Hosted,
     StayingBehind,
 }
 
@@ -267,8 +270,10 @@ impl ForegroundVt {
 
 impl HeldTerminal {
     pub(super) fn take(terminal: StdinTerminal) -> Self {
-        let StdinTerminal::VirtualConsole(own) = terminal else {
-            return Self::StayingBehind;
+        let own = match terminal {
+            StdinTerminal::VirtualConsole(own) => own,
+            StdinTerminal::OtherTerminal => return Self::Hosted,
+            StdinTerminal::NotATerminal => return Self::StayingBehind,
         };
         match ForegroundVt::take(own) {
             Err(Errno::PERM | Errno::ACCESS) => Self::StayingBehind,
@@ -277,6 +282,9 @@ impl HeldTerminal {
     }
 
     pub(super) fn stay_switched(&mut self) {
+        if !matches!(self, Self::Holding(_)) {
+            return;
+        }
         if let Self::Holding(foreground) = mem::replace(self, Self::StayingBehind) {
             foreground.stay_switched();
         }

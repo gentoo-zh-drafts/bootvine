@@ -172,7 +172,7 @@ mod tests {
         FailurePanel {
             newest_first: failures.iter().collect(),
             colors: &FailureColors::default(),
-            glyphs: &Glyphs::fitting(|_| true),
+            glyphs: &Glyphs::default(),
         }
         .lines_within(rows, 60)
         .iter()

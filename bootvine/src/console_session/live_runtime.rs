@@ -70,6 +70,7 @@ pub struct LiveRuntime<Manager: ServiceManager> {
 fn foreground_of(held_terminal: &HeldTerminal) -> Foreground {
     match held_terminal {
         HeldTerminal::Holding(_) => Foreground::Switching,
+        HeldTerminal::Hosted => Foreground::Holding,
         HeldTerminal::StayingBehind => Foreground::StayingBehind,
     }
 }
@@ -92,7 +93,10 @@ impl<Manager: ServiceManager> LiveRuntime<Manager> {
         let stdin_terminal = StdinTerminal::try_from(stdin())
             .expect("naming the terminal on stdin fails only when there is none");
         let (kernel, held_terminal) = match settings.scope {
-            Scope::System if service_manager.console_prompt() == ConsolePrompt::Showing => {
+            Scope::System
+                if matches!(stdin_terminal, StdinTerminal::VirtualConsole(_))
+                    && service_manager.console_prompt() == ConsolePrompt::Showing =>
+            {
                 info!("a password prompt is already showing, staying behind it");
                 (KernelConsole::quiet(), HeldTerminal::StayingBehind)
             }
@@ -147,13 +151,13 @@ impl<Manager: ServiceManager> ScreenRuntime for LiveRuntime<Manager> {
             Command::TakeForeground => {
                 self.held_terminal = HeldTerminal::take(self.stdin_terminal);
                 Performed::Now(vec![Message::ForegroundTaken(match self.held_terminal {
-                    HeldTerminal::Holding(_) => ForegroundOutcome::Taken,
+                    HeldTerminal::Holding(_) | HeldTerminal::Hosted => ForegroundOutcome::Taken,
                     HeldTerminal::StayingBehind => ForegroundOutcome::Refused,
                 })])
             }
             Command::ActivateOwnTerminal => Performed::Now(match &self.held_terminal {
                 HeldTerminal::Holding(held) => vec![Message::OwnTerminalPlaced(held.insist())],
-                HeldTerminal::StayingBehind => Vec::new(),
+                HeldTerminal::Hosted | HeldTerminal::StayingBehind => Vec::new(),
             }),
             Command::QuietKernel => {
                 let _ = self.kernel.keep_quiet();

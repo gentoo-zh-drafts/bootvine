@@ -18,6 +18,8 @@ let
     hibernate-resume = "a swap disk to hibernate to, showing the kernel's image loading progress on resume";
     plasma-session = "the slow units behind SDDM, logging in to a Plasma Wayland session";
     plasma-login = "the slow units behind the Plasma Login Manager greeter";
+    kmscon-console = "the text console machine with bootvine drawn by kmscon in a Nerd Font";
+    kmscon-encrypted-volume = "the LUKS volume machine with bootvine drawn by kmscon in the Lilex font";
   };
 
   machines = lib.mapAttrs (machineName: _: machineModule machineName) machineDescriptions;

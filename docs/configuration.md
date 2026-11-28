@@ -111,6 +111,53 @@ per system as described on its install page.
 | `keep-final-frame-for` | How long the last frame stays before the console is handed back. |
 | `wait-for-display-manager` | When a display manager is starting, how long to wait for it to switch to its own terminal instead, so the console's status lines never show in between. |
 
+## Console font
+
+bootvine draws with whatever font its terminal has, in one of two ways.
+
+**On the virtual terminal**, the default, the kernel draws bootvine's text
+with the console's bitmap font. bootvine reads which characters that font
+covers and uses plain fallbacks for the ones it is missing, for example `x`
+instead of `×`. A font with 512 glyphs takes the bit that selects the bright
+colours, so bootvine then uses only 8 colours. Pick a font with 256 glyphs, in
+a size that suits the screen, such as Terminus `ter-u32n` on a high-resolution
+screen:
+
+| Font | Falls back for |
+| --- | --- |
+| kernel default (8x16) | `×`, `…`, the stage marks, eighth-step bars |
+| `ter-u32n` | `×`, `…`, eighth-step bars |
+| `ter-132n` | `√`, the stage marks, the growing bar tip |
+
+**Under [kmscon](https://github.com/kmscon/kmscon)**, bootvine runs in a
+terminal that kmscon draws on `tty12` with an anti-aliased TrueType font, and
+kmscon picks the font size from the screen resolution. bootvine asks
+fontconfig which characters the font in `BOOTVINE_TERMINAL_FONT` and its
+fallbacks cover, and uses plain fallbacks for the rest, as on the virtual
+terminal. With a [Nerd Font](https://www.nerdfonts.com), bootvine draws its
+check, cross, play and stage marks with the font's icons. Pick the "Mono"
+variant of a Nerd Font, since the others draw icons wider than one cell.
+
+Before you switch, weigh these costs:
+
+- kmscon and its libraries (pango, cairo, Mesa's GBM) add tens of megabytes to
+  the initramfs;
+- bootvine no longer switches terminals or repaints after other programs
+  write to `tty12`; kmscon brings `tty12` forward and covers the kernel's
+  text. bootvine shows passphrase prompts itself, and stops systemd's console
+  password agent while it runs, since the agent would read the same keys
+  behind kmscon. bootvine starts it again when it exits;
+- kmscon reads the keyboard through evdev, so the initramfs needs the `evdev`
+  module;
+- a bootvine built without its `fontconfig` feature, such as the static
+  build, cannot read the font's coverage and assumes it has every glyph
+  except Nerd Font icons.
+
+On NixOS, [`services.bootvine.kmscon`](install/nixos.md#configure) turns it
+on. Elsewhere, the drop-ins in `bootvine/system-files/systemd/kmscon/` run it
+in stage 2 once copied to `/etc/systemd/system/`; bootvine does not yet add
+kmscon to a dracut or mkinitcpio initramfs.
+
 ## Early kernel messages
 
 bootvine silences the kernel console while it runs, but kernel messages from
