@@ -100,31 +100,34 @@ console = {
 };
 ```
 
-To have kmscon draw bootvine in a TrueType font instead, in the initrd, in
-stage 2 and for shutdown:
+To have kmscon draw bootvine in a TrueType font instead, configure kmscon the
+NixOS way. bootvine follows `services.kmscon` into the initrd, stage 2 and
+shutdown, with the same package, settings, font and keyboard layout:
 
 ```nix
-services.bootvine.kmscon = {
+services.kmscon = {
   enable = true;
-  font = {
-    package = pkgs.dejavu_fonts;
-    name = "DejaVu Sans Mono";
-  };
+  useXkbConfig = true;
+  config.font-name = "JetBrainsMono Nerd Font Mono";
 };
+fonts.packages = [ pkgs.nerd-fonts.jetbrains-mono ];
+services.xserver.xkb.layout = "be";
 ```
 
-With a Nerd Font, bootvine draws its marks with the font's icons:
+To keep the kernel's terminals and use kmscon only for bootvine, leave
+`services.kmscon.enable` off and set `services.bootvine.kmscon.enable = true`;
+bootvine still reads `services.kmscon.config` and `useXkbConfig`.
 
-```nix
-services.bootvine.kmscon.font = {
-  package = pkgs.nerd-fonts.jetbrains-mono;
-  name = "JetBrainsMono Nerd Font Mono";
-};
-```
+With a Nerd Font, bootvine draws its marks with the font's icons. Only the
+regular and bold files of `font-name` go into the initrd, a few megabytes
+even for a Nerd Font package of hundreds of megabytes; the build fails when
+`font-name` names no family in `fonts.packages`. Without `font-name`,
+kmscon and bootvine use fontconfig's `monospace`.
 
-Only the fonts of `font.package` go into the initrd, along with the `evdev`
-module kmscon reads the keyboard with. `fontSize` defaults to 0,
-which lets kmscon size the font to the screen.
+kmscon reads the keyboard with xkb, not with the kernel keymap of
+`console.keyMap`, so set your layout in `services.xserver.xkb` with
+`useXkbConfig`, or in `services.kmscon.config.xkb-layout`, before you type a
+disk passphrase in it.
 
 ## Check
 

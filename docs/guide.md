@@ -80,11 +80,13 @@ How bootvine gets in that early and survives the switch is in
 
 ### Without a display manager
 
-<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/text-console.webp" width="640" alt="The same boot on a machine without a display manager, ending at a text login">
+<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/kmscon-console.webp" width="640" alt="The same boot drawn by kmscon in a Nerd Font, ending at a text login, then powering off">
 
-The `text-console` machine boots the same units without greetd. With no
-display manager to wait for, bootvine hands the console back as soon as the
-default target is reached, and the text login on `tty1` comes forward.
+The `kmscon-console` machine boots the same units without greetd, with
+bootvine drawn by [kmscon](configuration.md#console-font) in a Nerd Font.
+With no display manager to wait for, bootvine hands the console back as soon
+as the default target is reached, and the text login on `tty1` comes
+forward.
 
 ### Without a systemd initrd
 
@@ -138,10 +140,11 @@ On a poweroff, reboot or halt the tree turns around:
 
 ## Passphrase prompts
 
-<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/encrypted-volume.webp" width="640" alt="A LUKS passphrase prompt floating over the initrd tree, a wrong answer, then the unlock">
+<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/kmscon-encrypted-volume.webp" width="640" alt="A LUKS passphrase prompt drawn by kmscon over the initrd tree, a wrong answer, then the unlock">
 
-The `encrypted-volume` machine asks for a LUKS passphrase in the initrd; its
-recording shows a wrong answer, then the right one.
+The `kmscon-encrypted-volume` machine asks for a LUKS passphrase in the
+initrd, under kmscon with a French keyboard layout; its recording shows a
+wrong answer, then the right one.
 
 
 When a unit asks for a passphrase, such as `systemd-cryptsetup@….service`

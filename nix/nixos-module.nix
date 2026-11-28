@@ -2,6 +2,7 @@
   config,
   lib,
   pkgs,
+  utils,
   ...
 }:
 let
@@ -15,29 +16,98 @@ let
   '';
   hasSettings = cfg.settings != { };
   kmsconCfg = cfg.kmscon;
-  kmsconFontsConf = pkgs.writeText "bootvine-kmscon-fonts.conf" ''
-    <?xml version="1.0"?>
-    <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
-    <fontconfig>
-      <dir>${kmsconCfg.font.package}/share/fonts</dir>
-      <cachedir>/run/bootvine/fontconfig</cachedir>
-    </fontconfig>
-  '';
-  kmsconDropIns = pkgs.runCommand "bootvine-kmscon-drop-ins" { } ''
-    mkdir -p $out/lib/systemd
-    cp -r ${cfg.package}/share/bootvine/kmscon $out/lib/systemd/system
-    chmod -R u+w $out/lib/systemd/system
-    for drop_in in $out/lib/systemd/system/*.d/kmscon.conf; do
-      substituteInPlace $drop_in --replace-fail /usr/bin/kmscon ${lib.getExe kmsconCfg.package}
-    done
-  '';
-  kmsconEnvironment = {
-    BOOTVINE_TERMINAL_FONT = kmsconCfg.font.name;
-    BOOTVINE_TERMINAL_FONT_SIZE = toString kmsconCfg.fontSize;
-    FONTCONFIG_FILE = "${kmsconFontsConf}";
-    LD_LIBRARY_PATH = "${lib.getLib pkgs.fontconfig}/lib";
-    XKB_CONFIG_ROOT = "${pkgs.xkeyboard_config}/share/X11/xkb";
+  systemKmscon = config.services.kmscon;
+  kmsconFontName = systemKmscon.config.font-name or "monospace";
+  kmsconXkbSettings = lib.optionalAttrs systemKmscon.useXkbConfig (
+    lib.filterAttrs (_: value: value != "") {
+      xkb-layout = config.services.xserver.xkb.layout;
+      xkb-model = config.services.xserver.xkb.model;
+      xkb-options = config.services.xserver.xkb.options;
+      xkb-variant = config.services.xserver.xkb.variant;
+    }
+  );
+  kmsconConfigFormat = pkgs.formats.keyValue {
+    mkKeyValue =
+      setting: value:
+      if lib.isBool value then
+        lib.optionalString (!value) "no-" + setting
+      else
+        "${setting}=${toString value}";
   };
+  kmsconConfigDirectory = pkgs.linkFarm "bootvine-kmscon-config" {
+    "kmscon.conf" = kmsconConfigFormat.generate "kmscon.conf" (
+      kmsconXkbSettings
+      // lib.filterAttrs (_: value: value != null) systemKmscon.config
+      // {
+        hwaccel = false;
+        libseat = false;
+      }
+    );
+  };
+  kmsconFontFiles =
+    pkgs.runCommand "bootvine-kmscon-fonts"
+      {
+        nativeBuildInputs = [ pkgs.fontconfig ];
+        FONTCONFIG_FILE = pkgs.makeFontsConf {
+          fontDirectories = config.fonts.packages;
+          impureFontDirectories = [ ];
+          includes = [ "${config.environment.etc.fonts.source}/conf.d" ];
+        };
+      }
+      "${pkgs.writers.writeNu "kmscon-font-files" ./kmscon-font-files.nu} ${lib.escapeShellArg kmsconFontName} $out";
+  kmsconFontsConf = pkgs.makeFontsConf {
+    fontDirectories = [ kmsconFontFiles ];
+    impureFontDirectories = [ ];
+    includes = [ ];
+  };
+  kmsconService = bootvineArguments: {
+    unitConfig.SurviveFinalKillSignal = true;
+    environment = {
+      BOOTVINE_TERMINAL_FONT = kmsconFontName;
+      DBUS_SYSTEM_BUS_ADDRESS = "null";
+      FONTCONFIG_FILE = "${kmsconFontsConf}";
+      LD_LIBRARY_PATH = "${lib.getLib pkgs.fontconfig}/lib";
+      XKB_CONFIG_ROOT = "${pkgs.xkeyboard_config}/share/X11/xkb";
+    };
+    serviceConfig = {
+      ExecStart = [
+        ""
+        (utils.escapeSystemdExecArgs (
+          [
+            (lib.getExe systemKmscon.package)
+            "--configdir=${kmsconConfigDirectory}"
+            "--vt=12"
+            "--switchvt"
+            "--oneshot"
+            "--no-issue"
+            "--no-reset-env"
+            "--no-mouse"
+            "--login"
+            "--"
+            (lib.getExe cfg.package)
+          ]
+          ++ bootvineArguments
+        ))
+      ];
+      StandardInput = "null";
+      StandardOutput = "journal";
+    };
+  };
+  kmsconBootService =
+    systemctl:
+    lib.recursiveUpdate (kmsconService [ ]) {
+      after = [
+        "systemd-udevd.service"
+        "systemd-udev-trigger.service"
+        "systemd-ask-password-console.path"
+      ];
+      serviceConfig = {
+        ExecStartPre = "-${systemctl} --no-block stop systemd-ask-password-console.path systemd-ask-password-console.service";
+        ExecStopPost = "-${systemctl} --no-block start systemd-ask-password-console.path";
+      };
+    };
+  stageTwoSystemctl = lib.getExe' config.systemd.package "systemctl";
+  initrdSystemctl = lib.getExe' config.boot.initrd.systemd.package "systemctl";
 in
 {
   disabledModules = [ "services/system/bootvine.nix" ];
@@ -73,36 +143,18 @@ in
       '';
     };
 
-    kmscon = {
-      enable = lib.mkEnableOption ''
-        running bootvine inside kmscon on its virtual terminal, in the initrd
-        and for shutdown, so it draws with an anti-aliased TrueType font and
-        every Unicode glyph instead of the kernel's bitmap console font. This
-        adds kmscon and its libraries to the initrd
+    kmscon.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = systemKmscon.enable;
+      defaultText = lib.literalExpression "config.services.kmscon.enable";
+      description = ''
+        Whether to run bootvine inside kmscon on its virtual terminal, in the
+        initrd and for shutdown, so it draws with an anti-aliased TrueType font
+        instead of the kernel's bitmap console font. kmscon's package, font and
+        keyboard layout come from {option}`services.kmscon`, and the font from
+        {option}`fonts.packages`; only its regular and bold files go into the
+        initrd, along with kmscon and its libraries.
       '';
-
-      package = lib.mkPackageOption pkgs "kmscon" { };
-
-      font = {
-        package = lib.mkOption {
-          type = lib.types.package;
-          default = pkgs.dejavu_fonts;
-          defaultText = lib.literalExpression "pkgs.dejavu_fonts";
-          description = "The font package kmscon may use; only its fonts are copied to the initrd.";
-        };
-
-        name = lib.mkOption {
-          type = lib.types.str;
-          default = "DejaVu Sans Mono";
-          description = "The fontconfig family name of a monospace font in {option}`services.bootvine.kmscon.font.package`.";
-        };
-      };
-
-      fontSize = lib.mkOption {
-        type = lib.types.ints.unsigned;
-        default = 0;
-        description = "The font size in pixels; 0 lets kmscon choose one from the screen resolution.";
-      };
     };
   };
 
@@ -128,24 +180,31 @@ in
         };
       }
       (lib.mkIf kmsconCfg.enable {
-        systemd = {
-          packages = [ kmsconDropIns ];
-          services.bootvine.environment = kmsconEnvironment;
-          services.bootvine-shutdown.environment = kmsconEnvironment;
+        assertions = [
+          {
+            assertion = config.fonts.fontconfig.enable;
+            message = "services.bootvine.kmscon needs fonts.fontconfig.enable to pick kmscon's font.";
+          }
+        ];
+
+        systemd.services = {
+          bootvine = kmsconBootService stageTwoSystemctl;
+          bootvine-shutdown = kmsconService [ "--shutdown" ];
         };
 
         boot.initrd.kernelModules = [ "evdev" ];
 
         boot.initrd.systemd = {
-          packages = [ kmsconDropIns ];
           storePaths = [
-            kmsconCfg.package
+            systemKmscon.package
+            kmsconConfigDirectory
             kmsconFontsConf
-            kmsconCfg.font.package
+            kmsconFontFiles
             (lib.getLib pkgs.fontconfig)
             pkgs.xkeyboard_config
+            initrdSystemctl
           ];
-          services.bootvine.environment = kmsconEnvironment;
+          services.bootvine = kmsconBootService initrdSystemctl;
         };
       })
     ]

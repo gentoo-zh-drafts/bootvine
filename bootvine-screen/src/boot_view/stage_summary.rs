@@ -84,15 +84,19 @@ impl Stages<'_> {
                     )
                 )
                 .fg(self.colors.finished_time),
-                format!("{}{}", self.glyphs.separator, unit_count(stage.finished_units))
-                    .fg(self.colors.unit_count),
+                format!(
+                    "{}{}",
+                    self.glyphs.separator,
+                    unit_count(stage.finished_units)
+                )
+                .fg(self.colors.unit_count),
                 if stage.failed_units > 0 {
                     format!(
                         "{}{} {} failed",
                         self.glyphs.separator, self.glyphs.failed, stage.failed_units
                     )
-                        .fg(self.colors.failed_count)
-                        .bold()
+                    .fg(self.colors.failed_count)
+                    .bold()
                 } else {
                     Span::default()
                 },

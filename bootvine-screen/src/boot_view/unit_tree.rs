@@ -231,7 +231,8 @@ impl UnitTree<'_> {
             }
             _ if row.kind == UnitKind::Target => Span::default(),
             RowStatus::Running { .. } => {
-                format!("[{}] ", spinner_at(self.now, self.glyphs.spinner)).fg(self.colors.running_marker)
+                format!("[{}] ", spinner_at(self.now, self.glyphs.spinner))
+                    .fg(self.colors.running_marker)
             }
             RowStatus::Waiting => "[ ] ".fg(self.colors.waiting_unit),
             RowStatus::Done => format!("[{}] ", self.glyphs.done).fg(self.colors.finished_marker),
@@ -418,7 +419,12 @@ mod tests {
     fn the_spinner_turns_once_per_step_whatever_the_frame_rate() {
         let plain_frames = Glyphs::default().spinner;
         let turned: String = (0..5)
-            .map(|step| spinner_at(SPINNER_STEP * step + Duration::from_millis(16), plain_frames))
+            .map(|step| {
+                spinner_at(
+                    SPINNER_STEP * step + Duration::from_millis(16),
+                    plain_frames,
+                )
+            })
             .collect();
         assert_eq!(turned, "|/-\\|");
         assert_eq!(

@@ -152,15 +152,18 @@ Before you switch, weigh these costs:
   text. bootvine shows passphrase prompts itself, and stops systemd's console
   password agent while it runs, since the agent would read the same keys
   behind kmscon. bootvine starts it again when it exits;
-- kmscon reads the keyboard through evdev, so the initramfs needs the `evdev`
-  module;
+- kmscon reads the keyboard through evdev and xkbcommon, so the initramfs
+  needs the `evdev` module, and kmscon needs the xkb layout passed with
+  `--xkb-layout`. It ignores the kernel keymap that `console.keyMap` or
+  `loadkeys` sets, so without the right xkb layout a passphrase is typed in
+  the US layout;
 - a bootvine built without its `fontconfig` feature, such as the static
   build, cannot read the font's coverage and assumes it has every glyph
   except Nerd Font icons.
 
-On NixOS, [`services.bootvine.kmscon`](install/nixos.md#configure) turns it
-on. Elsewhere, the drop-ins in `bootvine/system-files/systemd/kmscon/` run it
-in stage 2 once copied to `/etc/systemd/system/`; bootvine does not yet add
+On NixOS, bootvine follows [`services.kmscon`](install/nixos.md#configure).
+Elsewhere, the drop-ins in `bootvine/system-files/systemd/kmscon/` run it in
+stage 2 once copied to `/etc/systemd/system/`; bootvine does not yet add
 kmscon to a dracut or mkinitcpio initramfs.
 
 ## Early kernel messages

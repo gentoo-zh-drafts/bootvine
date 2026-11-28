@@ -17,6 +17,9 @@
           pkgs.vhs
           pkgs.libwebp
         ];
+        FONTCONFIG_FILE = pkgs.makeFontsConf {
+          fontDirectories = [ pkgs.nerd-fonts.jetbrains-mono ];
+        };
       };
     };
 }

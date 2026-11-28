@@ -11,7 +11,9 @@ def picked_glyphs():
     )
 
 
+recording = ScreenRecording(machine)
 machine.start()
+recording.start()
 
 retry(lambda _: kmscon_runs_bootvine(), timeout_seconds=60)
 assert_bootvine_in_front()
@@ -27,7 +29,8 @@ assert "ICONS=Missing" in glyphs, "picked Nerd Font icons Lilex lacks"
 machine.send_chars("not the passphrase\n")
 wait_for_bootvine_message("answered a password prompt")
 wait_for_bootvine_message("asking for a password", occurrences=2)
-machine.send_chars(f"{PASSPHRASE}\n")
+AZERTY_KEYS = str.maketrans({"a": "q", "q": "a", "z": "w", "w": "z", "m": ";"})
+machine.send_chars(PASSPHRASE.translate(AZERTY_KEYS) + "\n")
 machine.wait_for_unit("systemd-cryptsetup@secret.service", timeout=60)
 machine.switch_root()
 machine.wait_for_unit("multi-user.target")
@@ -36,3 +39,4 @@ machine.succeed("test -e /dev/mapper/secret")
 journal = bootvine_journal()
 print(journal)
 assert journal.count("answered a password prompt") == 2, "did not answer both attempts itself"
+recording.stop()

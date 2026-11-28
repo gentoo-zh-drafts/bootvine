@@ -30,7 +30,9 @@ def assert_kmscon_font_engine():
     assert "font engine [8x16]" not in engines, "kmscon fell back to its built-in bitmap font"
 
 
+recording = ScreenRecording(machine)
 machine.start()
+recording.start()
 
 retry(lambda _: kmscon_runs_bootvine(), timeout_seconds=60)
 assert_bootvine_in_front()
@@ -59,3 +61,4 @@ machine.wait_for_text("sample-database")
 machine.screenshot("kmscon-shutdown")
 machine.succeed("touch /run/release-sample-database")
 machine.wait_for_shutdown()
+recording.stop()

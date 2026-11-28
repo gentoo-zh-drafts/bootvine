@@ -18,7 +18,6 @@ use tracing::{info, warn};
 
 use crate::console_session::{
     console_takeover::{HeldTerminal, KernelConsole, StdinTerminal, console_look},
-    terminal_font_coverage::probe_hosted_terminal_glyphs,
     monotonic_clock::monotonic_now,
     origin_reading::read_boot_origin,
     resume_console::{RESUME_CONSOLE_MARKER, resume_console_is_open},
@@ -28,6 +27,7 @@ use crate::console_session::{
         ConsoleContentWatch, console_overwrite_inputs, frame_inputs, key_inputs,
         resume_marker_inputs, terminal_switch_inputs, termination_inputs,
     },
+    terminal_font_coverage::probe_hosted_terminal_glyphs,
 };
 
 #[derive(Clone)]

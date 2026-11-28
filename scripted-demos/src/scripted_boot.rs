@@ -1,7 +1,7 @@
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
-    io,
+    env, io,
     iter::once,
     mem,
     path::PathBuf,
@@ -28,7 +28,7 @@ use bootvine_screen::{
         prompt::Prompt,
         screen_application::{Command, Message, Model, Subscription},
     },
-    screen_settings::{color_scheme::Colors, config_file::Timing},
+    screen_settings::{color_scheme::Colors, config_file::Timing, font_glyphs::Glyphs},
 };
 use bootvine_systemd_link::{systemd_unit_facts, systemd_vocabulary};
 use futures::{FutureExt, StreamExt, stream, stream::LocalBoxStream};
@@ -519,6 +519,34 @@ fn demo_origin() -> BootOrigin {
     }
 }
 
+const NERD_FONT_ARGUMENT: &str = "--nerd-font";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DemoFont {
+    NerdFont,
+    Plain,
+}
+
+impl DemoFont {
+    fn from_arguments() -> Self {
+        if env::args().any(|argument| argument == NERD_FONT_ARGUMENT) {
+            Self::NerdFont
+        } else {
+            Self::Plain
+        }
+    }
+
+    fn console_look(self) -> ConsoleLook {
+        match self {
+            Self::NerdFont => ConsoleLook {
+                glyphs: Glyphs::fitting(|_| true),
+                ..ConsoleLook::default()
+            },
+            Self::Plain => ConsoleLook::default(),
+        }
+    }
+}
+
 async fn play_scenario(terminal: &mut DefaultTerminal, scenario: &Scenario) -> io::Result<()> {
     let script = Script::begin(scenario.steps, 1);
     let mut boot = BootState::new(scenario.phase, &systemd_vocabulary());
@@ -540,7 +568,7 @@ async fn play_scenario(terminal: &mut DefaultTerminal, scenario: &Scenario) -> i
             OwnConsole::Elsewhere,
             Foreground::Holding,
             MarkerPresence::Absent,
-            ConsoleLook::default(),
+            DemoFont::from_arguments().console_look(),
         ),
         handover: Handover::Watching,
     };
