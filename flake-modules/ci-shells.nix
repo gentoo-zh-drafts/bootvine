@@ -49,6 +49,7 @@
           packages = [
             pkgs.vhs
             pkgs.libwebp
+            pkgs.ncurses
           ];
           FONTCONFIG_FILE = recordingFontConfig;
         };
