@@ -1,6 +1,6 @@
 use std::ops::RangeInclusive;
 
-use ratatui_core::symbols::block;
+use ratatui_core::symbols::{block, line};
 
 use crate::boot_model::{UnitKind, boot_origin::OriginRole};
 
@@ -21,7 +21,7 @@ pub struct Glyphs {
     pub separator: &'static str,
     pub spinner: &'static [char],
     pub icons: NerdIcons,
-    pub tree: TreeLines,
+    pub tree: &'static line::Set<'static>,
     pub unit_markers: UnitMarkers,
     pub rule_corner: &'static str,
     pub powerline_arrow: PowerlineArrow,
@@ -36,11 +36,21 @@ pub enum GrowingTip {
     Missing,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TreeLines {
-    pub branch: &'static str,
-    pub last_branch: &'static str,
-    pub passing_trunk: &'static str,
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TreeConnectors {
+    pub branch: String,
+    pub last_branch: String,
+    pub passing_trunk: String,
+}
+
+impl From<&line::Set<'_>> for TreeConnectors {
+    fn from(line_set: &line::Set<'_>) -> Self {
+        Self {
+            branch: format!("{}{} ", line_set.vertical_right, line_set.horizontal),
+            last_branch: format!("{}{} ", line_set.bottom_left, line_set.horizontal),
+            passing_trunk: format!("{}  ", line_set.vertical),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,21 +103,6 @@ const NERD_FONT_SPINNER: [char; 6] = [
     '\u{ee06}', '\u{ee07}', '\u{ee08}', '\u{ee09}', '\u{ee0a}', '\u{ee0b}',
 ];
 const PLAIN_SPINNER: [char; 4] = ['|', '/', '-', '\\'];
-const ROUNDED_TREE: TreeLines = TreeLines {
-    branch: "├─ ",
-    last_branch: "╰─ ",
-    passing_trunk: "│  ",
-};
-const HEAVY_TREE: TreeLines = TreeLines {
-    branch: "┣━ ",
-    last_branch: "┗━ ",
-    passing_trunk: "┃  ",
-};
-const LIGHT_TREE: TreeLines = TreeLines {
-    branch: "├─ ",
-    last_branch: "└─ ",
-    passing_trunk: "│  ",
-};
 const HEAVY_PROGRESS_TIP: [char; 8] = ['╸', '╸', '╸', '╸', '╸', '╸', '╸', '━'];
 const HEAVY_PROGRESS_LINES: [char; 2] = ['━', '─'];
 const BARE_WAITING_MARKS: [char; 2] = ['\u{f04c}', '⏸'];
@@ -281,10 +276,15 @@ impl Glyphs {
                 stage_done_mark: symbol(&BEAD),
             }
         };
-        let tree_covered = |tree: &TreeLines| {
-            [tree.branch, tree.last_branch, tree.passing_trunk]
-                .iter()
-                .all(|line| line.chars().all(&covers))
+        let tree_covered = |line_set: &&line::Set| {
+            [
+                line_set.vertical,
+                line_set.horizontal,
+                line_set.vertical_right,
+                line_set.bottom_left,
+            ]
+            .iter()
+            .all(|symbol| symbol.chars().all(&covers))
         };
         Self {
             done: symbol(&DONE),
@@ -310,10 +310,10 @@ impl Glyphs {
             } else {
                 NerdIcons::Missing
             },
-            tree: [ROUNDED_TREE, HEAVY_TREE]
+            tree: [&line::ROUNDED, &line::THICK]
                 .into_iter()
                 .find(tree_covered)
-                .unwrap_or(LIGHT_TREE),
+                .unwrap_or(&line::NORMAL),
             unit_markers: BARE_WAITING_MARKS
                 .iter()
                 .copied()
@@ -432,7 +432,7 @@ mod tests {
     #[test]
     fn a_rich_font_gets_rounded_corners_bare_marks_and_progress_bars() {
         let glyphs = Glyphs::fitting(|_| true);
-        assert_eq!(glyphs.tree, ROUNDED_TREE);
+        assert_eq!(glyphs.tree, &line::ROUNDED);
         assert_eq!(
             glyphs.unit_markers,
             UnitMarkers::Bare {
@@ -454,7 +454,7 @@ mod tests {
     #[test]
     fn a_font_without_arcs_keeps_heavy_lines() {
         let glyphs = Glyphs::fitting(|symbol| symbol != '╰');
-        assert_eq!(glyphs.tree, HEAVY_TREE);
+        assert_eq!(glyphs.tree, &line::THICK);
     }
 
     #[test]
@@ -463,7 +463,7 @@ mod tests {
             .into_iter()
             .for_each(|font| {
                 let glyphs = Glyphs::fitting(covered_by(font));
-                assert_eq!(glyphs.tree, LIGHT_TREE);
+                assert_eq!(glyphs.tree, &line::NORMAL);
                 assert_eq!(glyphs.unit_markers, UnitMarkers::Bracketed);
                 assert_ne!(glyphs.bead, '━');
                 assert_eq!((glyphs.rule_corner, glyphs.sum_mark), ("─", ""));

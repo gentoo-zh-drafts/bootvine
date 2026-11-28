@@ -12,7 +12,10 @@ use ratatui_widgets::paragraph::Paragraph;
 use super::{ELAPSED, screen_spacing::ANNOTATION_COLUMN_WIDTH, unit_count};
 use crate::{
     boot_model::BootState,
-    screen_settings::{color_scheme::StageColors, font_glyphs::Glyphs},
+    screen_settings::{
+        color_scheme::StageColors,
+        font_glyphs::{Glyphs, TreeConnectors},
+    },
 };
 
 const AWAITING_MANAGER: &str = "waiting for the system manager";
@@ -74,7 +77,9 @@ impl Stages<'_> {
     fn finished_phases(&self) -> impl Iterator<Item = Line<'static>> + '_ {
         self.state.finished_stages.iter().map(|stage| {
             Line::from(vec![
-                self.glyphs.tree.branch.fg(self.colors.branches),
+                TreeConnectors::from(self.glyphs.tree)
+                    .branch
+                    .fg(self.colors.branches),
                 padded_phase_label(stage.label).fg(self.colors.finished_label),
                 format!(
                     "{} done in {}",
@@ -106,7 +111,9 @@ impl Stages<'_> {
 
     fn concluded_phase(&self, conclusion: &Conclusion) -> Line<'static> {
         Line::from(vec![
-            self.glyphs.tree.last_branch.fg(self.colors.branches),
+            TreeConnectors::from(self.glyphs.tree)
+                .last_branch
+                .fg(self.colors.branches),
             format!(
                 "{} {} finished in {}",
                 self.glyphs.stage_done_mark,
@@ -140,7 +147,9 @@ impl Stages<'_> {
         )]
         let elapsed = ELAPSED.unsigned_duration_to_string(&self.now.saturating_sub(started_at));
         Line::from(vec![
-            self.glyphs.tree.last_branch.fg(self.colors.branches),
+            TreeConnectors::from(self.glyphs.tree)
+                .last_branch
+                .fg(self.colors.branches),
             padded_phase_label(self.state.phase.label())
                 .fg(self.colors.current)
                 .bold(),

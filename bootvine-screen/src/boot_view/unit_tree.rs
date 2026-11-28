@@ -21,7 +21,7 @@ use crate::{
     boot_model::{RowStatus, TreeRow, UnitKind},
     screen_settings::{
         color_scheme::TreeColors,
-        font_glyphs::{Glyphs, TreeLines, UnitMarkers},
+        font_glyphs::{Glyphs, TreeConnectors, UnitMarkers},
     },
 };
 
@@ -177,22 +177,23 @@ impl UnitTree<'_> {
             .right_aligned()
     }
 
-    fn stages(&self) -> impl Iterator<Item = Stage> + '_ {
-        let current = self
-            .rows
+    fn current_stage_index(&self) -> Option<usize> {
+        self.rows
             .iter()
-            .position(|row| opens_a_stage(row) && row.status != RowStatus::Done);
-        self.rows.iter().enumerate().map(move |(index, row)| {
-            if Some(index) == current {
-                Stage::Current
-            } else if opens_a_stage(row) && row.status == RowStatus::Done {
-                Stage::Reached
-            } else if opens_a_stage(row) {
-                Stage::Upcoming
-            } else {
-                Stage::Inside
-            }
-        })
+            .position(|row| opens_a_stage(row) && row.status != RowStatus::Done)
+    }
+
+    fn stage_at(&self, index: usize, current_stage_index: Option<usize>) -> Stage {
+        let row = &self.rows[index];
+        if Some(index) == current_stage_index {
+            Stage::Current
+        } else if opens_a_stage(row) && row.status == RowStatus::Done {
+            Stage::Reached
+        } else if opens_a_stage(row) {
+            Stage::Upcoming
+        } else {
+            Stage::Inside
+        }
     }
 
     fn label_style(&self, row: &TreeRow, stage: Stage) -> Style {
@@ -369,13 +370,17 @@ impl Widget for UnitTree<'_> {
             ])
         });
         let columns = self.columns(area.width);
+        let connectors = TreeConnectors::from(self.glyphs.tree);
+        let current_stage_index = self.current_stage_index();
         let table = Table::new(
-            self.rows
-                .iter()
-                .zip(self.stages())
-                .zip(tree_prefixes(self.rows, &self.glyphs.tree))
-                .take(shown)
-                .map(|((row, stage), prefix)| self.row(row, stage, prefix, &columns)),
+            (0..shown).map(|index| {
+                self.row(
+                    &self.rows[index],
+                    self.stage_at(index, current_stage_index),
+                    tree_prefix(self.rows, index, &connectors),
+                    &columns,
+                )
+            }),
             columns.constraints.clone(),
         )
         .column_spacing(COLUMN_GAP_WIDTH)
@@ -392,35 +397,30 @@ impl Widget for UnitTree<'_> {
     }
 }
 
-fn tree_prefixes(rows: &[TreeRow], tree: &TreeLines) -> Vec<String> {
-    let is_last = rows
+fn has_later_sibling(rows: &[TreeRow], index: usize, depth: usize) -> bool {
+    rows[index + 1..]
         .iter()
-        .rev()
-        .scan(Vec::<bool>::new(), |later_sibling, row| {
-            let last = !later_sibling.get(row.depth).copied().unwrap_or(false);
-            later_sibling.resize(row.depth + 1, false);
-            later_sibling[row.depth] = true;
-            Some(last)
-        })
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev();
-    rows.iter()
-        .zip(is_last)
-        .scan(Vec::<&str>::new(), |trunks, (row, last)| {
-            trunks.truncate(row.depth);
-            let connector = if last { tree.last_branch } else { tree.branch };
-            let prefix = once(ENDED_TRUNK)
-                .chain(trunks.iter().copied())
-                .chain(once(connector))
-                .collect();
-            trunks.push(if last {
-                ENDED_TRUNK
-            } else {
-                tree.passing_trunk
-            });
-            Some(prefix)
-        })
+        .take_while(|later_row| later_row.depth >= depth)
+        .any(|later_row| later_row.depth == depth)
+}
+
+fn tree_prefix(rows: &[TreeRow], index: usize, connectors: &TreeConnectors) -> String {
+    let depth = rows[index].depth;
+    let trunks = (0..depth).map(|ancestor_depth| {
+        if has_later_sibling(rows, index, ancestor_depth) {
+            connectors.passing_trunk.as_str()
+        } else {
+            ENDED_TRUNK
+        }
+    });
+    let connector = if has_later_sibling(rows, index, depth) {
+        connectors.branch.as_str()
+    } else {
+        connectors.last_branch.as_str()
+    };
+    once(ENDED_TRUNK)
+        .chain(trunks)
+        .chain(once(connector))
         .collect()
 }
 
@@ -460,8 +460,12 @@ mod tests {
     #[test]
     fn prefixes_close_each_branch_at_its_last_sibling() {
         let rows: Vec<TreeRow> = [0, 0, 1, 1, 2, 0].into_iter().map(at_depth).collect();
+        let connectors = TreeConnectors::from(Glyphs::fitting(|_| false).tree);
+        let prefixes: Vec<String> = (0..rows.len())
+            .map(|index| tree_prefix(&rows, index, &connectors))
+            .collect();
         assert_eq!(
-            tree_prefixes(&rows, &Glyphs::fitting(|_| false).tree),
+            prefixes,
             [
                 "   ├─ ",
                 "   ├─ ",
