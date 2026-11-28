@@ -16,6 +16,8 @@ use tokio::{
     time::{Interval, MissedTickBehavior, interval},
 };
 
+use crate::stable_descriptor_registration::{StableDescriptor, register_descriptor};
+
 pub(crate) const BACKGROUND_CHECK_INTERVAL: Duration = Duration::from_millis(100);
 const INOTIFY_BUFFER: usize = 4096;
 
@@ -86,11 +88,13 @@ where
     })
 }
 
-pub(crate) fn readable_source<Source: AsRawFd>(source: Source) -> io::Result<AsyncFd<Source>> {
-    Ok(unsafe { AsyncFd::register_with_interest(source, Interest::READABLE) }?)
+pub(crate) fn readable_source<Source: StableDescriptor>(
+    source: Source,
+) -> io::Result<AsyncFd<Source>> {
+    register_descriptor(source, Interest::READABLE)
 }
 
-pub(crate) fn items_when_readable<Source: AsRawFd, Item>(
+pub(crate) fn items_when_readable<Source: StableDescriptor, Item>(
     source: Source,
     read: impl Fn(&Source) -> Item,
 ) -> io::Result<impl Stream<Item = Item>> {

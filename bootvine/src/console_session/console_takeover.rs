@@ -1,21 +1,17 @@
-use std::{collections::HashSet, fs, io, mem, os::fd::BorrowedFd, ptr};
+use std::{collections::HashSet, fs, io, mem, os::fd::BorrowedFd};
 
 use bootvine_screen::{
     boot_view::console_palette::{ConsoleLook, ConsolePalette},
     screen_components::console_claim::{KernelLevel, OwnTerminalPlacement},
     screen_settings::font_glyphs::Glyphs,
 };
-use rustix::{
-    io::Errno,
-    ioctl::{Getter, IntegerSetter, Opcode, Updater, ioctl},
-    stdio::stdin,
-    termios::ttyname,
-};
+use rustix::{io::Errno, stdio::stdin, termios::ttyname};
 use tracing::warn;
 
-const GIO_UNIMAP: Opcode = 0x4B66;
-const VT_GETSTATE: Opcode = 0x5603;
-const VT_ACTIVATE: Opcode = 0x5606;
+use crate::console_session::virtual_console_ioctls::{
+    activate_virtual_console, active_virtual_console, console_unicode_pairs,
+};
+
 const VIRTUAL_TERMINAL_PREFIX: &str = "/dev/tty";
 pub(crate) const KERNEL_PRINTK: &str = "/proc/sys/kernel/printk";
 const ALERTS_ONLY: &str = "1";
@@ -171,58 +167,20 @@ pub(super) fn console_look(terminal: StdinTerminal, hosted_look: ConsoleLook) ->
     }
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-struct UnicodePair {
-    unicode: u16,
-    font_position: u16,
-}
-
-#[repr(C)]
-struct UnicodeMap {
-    count: u16,
-    pairs: *mut UnicodePair,
-}
-
-fn read_unicode_map(map: &mut UnicodeMap) -> Result<(), Errno> {
-    unsafe { ioctl(stdin(), Updater::<GIO_UNIMAP, UnicodeMap>::new(map)) }
-}
-
 fn loaded_font() -> Result<ConsoleFont, Errno> {
-    let mut probe = UnicodeMap {
-        count: 0,
-        pairs: ptr::null_mut(),
-    };
-    match read_unicode_map(&mut probe) {
-        Ok(()) | Err(Errno::NOMEM) => {}
-        Err(error) => return Err(error),
-    }
-    if probe.count == 0 {
+    let unicode_pairs = console_unicode_pairs()?;
+    if unicode_pairs.is_empty() {
         return Ok(ConsoleFont::Unmapped);
     }
-    let mut pairs = vec![UnicodePair::default(); usize::from(probe.count)];
-    let mut map = UnicodeMap {
-        count: probe.count,
-        pairs: pairs.as_mut_ptr(),
-    };
-    read_unicode_map(&mut map)?;
-    let mapped = &pairs[..usize::from(map.count).min(pairs.len())];
     Ok(ConsoleFont::Mapped(LoadedFont {
-        characters: mapped
+        characters: unicode_pairs
             .iter()
             .filter_map(|pair| char::from_u32(u32::from(pair.unicode)))
             .collect(),
-        uses_high_glyphs: mapped
+        uses_high_glyphs: unicode_pairs
             .iter()
             .any(|pair| pair.font_position > HIGHEST_LOW_GLYPH),
     }))
-}
-
-#[repr(C)]
-struct VtState {
-    active: u16,
-    _signal: u16,
-    _state: u16,
 }
 
 pub(super) struct ForegroundVt {
@@ -236,25 +194,23 @@ pub(super) enum HeldTerminal {
     StayingBehind,
 }
 
-fn active_vt() -> Result<u16, Errno> {
-    let state: VtState = unsafe { ioctl(stdin(), Getter::<VT_GETSTATE, VtState>::new()) }?;
-    Ok(state.active)
-}
-
 impl ForegroundVt {
     fn take(own: u16) -> Result<Self, Errno> {
-        let previous = active_vt()?;
+        let previous = active_virtual_console()?;
         if previous != own {
-            activate(own)?;
+            activate_virtual_console(own)?;
         }
         Ok(Self { own, previous })
     }
 
     pub(super) fn insist(&self) -> OwnTerminalPlacement {
-        if active_vt().expect("bootvine's own virtual console answers VT_GETSTATE") == self.own {
+        if active_virtual_console().expect("bootvine's own virtual console answers VT_GETSTATE")
+            == self.own
+        {
             return OwnTerminalPlacement::InFront;
         }
-        activate(self.own).expect("bootvine switched to its own virtual console before");
+        activate_virtual_console(self.own)
+            .expect("bootvine switched to its own virtual console before");
         OwnTerminalPlacement::Behind
     }
 
@@ -288,7 +244,7 @@ impl HeldTerminal {
 
 impl Drop for ForegroundVt {
     fn drop(&mut self) {
-        if let Err(error) = activate(self.previous) {
+        if let Err(error) = activate_virtual_console(self.previous) {
             warn!(error = %error, vt = self.previous, "could not switch back to the previous virtual console");
         }
     }
@@ -298,13 +254,8 @@ pub(crate) fn bring_own_terminal_forward() -> Result<(), Errno> {
     let StdinTerminal::VirtualConsole(own) = StdinTerminal::try_from(stdin())? else {
         return Ok(());
     };
-    if active_vt()? != own {
-        activate(own)?;
+    if active_virtual_console()? != own {
+        activate_virtual_console(own)?;
     }
     Ok(())
-}
-
-fn activate(number: u16) -> Result<(), Errno> {
-    let number = usize::from(number);
-    unsafe { ioctl(stdin(), IntegerSetter::<VT_ACTIVATE>::new_usize(number)) }
 }

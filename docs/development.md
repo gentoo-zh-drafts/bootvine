@@ -111,8 +111,8 @@ Run them from the repository root inside the dev shell (direnv, or `nix develop`
 Every push and pull request builds and tests bootvine, runs clippy and the
 pre-commit hooks, and evaluates the flake. CI steps run the tasks in small
 shells that hold only what they need: `nix develop .#ci` for the scripts and
-`.#ci-cargo` when they also need the Rust toolchain. The default shell adds
-what only local work needs, such as `vhs` to record the screencasts. Builds on `main` go to the `wvhulle`
+`.#ci-cargo` when they also need the Rust toolchain, `.#ci-recordings` when they
+record the screencasts. Builds on `main` go to the `wvhulle`
 [Cachix](https://www.cachix.org) cache, which the flake offers as a
 substituter.
 
@@ -121,3 +121,9 @@ open that bumps the version and the changelog; merging it publishes the crate,
 tags `v<version>` and creates the Codeberg release. Preview it with
 `release-plz update`. A weekly job opens a pull request that updates
 `Cargo.lock` and `flake.lock`.
+
+Pushes to `main` that touch the sources re-record the screencasts and the VM
+check recordings, and force-push them to the `recordings` branch when they
+changed. The job builds NixOS VM checks, so it runs only on a Woodpecker agent
+labelled `kvm=true`, and the repository must be trusted in Woodpecker so that
+the step can mount `/dev/kvm`.

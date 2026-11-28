@@ -1,0 +1,23 @@
+when:
+  repo: wvhulle/bootvine
+  event: [push, manual]
+  branch: main
+  path: [bootvine*/**, scripted-demos/**, flake-modules/**, nix/**, flake.*, tasks/recordings.nu]
+
+depends_on: [checks]
+
+labels:
+  kvm: "true"
+
+steps:
+  - name: record-and-publish-recordings
+    image: nixos/nix:latest
+    environment:
+      NIX_CONFIG: |
+        experimental-features = nix-command flakes
+        build-users-group =
+        accept-flake-config = true
+      CODEBERG_TOKEN:
+        from_secret: bot_token
+    commands:
+      - nix develop --quiet .#ci-recordings --command nu tasks/recordings.nu record-and-publish-recordings-from-ci

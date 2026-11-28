@@ -11,15 +11,10 @@
         inputsFrom = [
           config.packages.bootvine
           config.devShells.ci-cargo
+          config.devShells.ci-recordings
         ];
-        packages = [
-          pkgs.git-cliff
-          pkgs.vhs
-          pkgs.libwebp
-        ];
-        FONTCONFIG_FILE = pkgs.makeFontsConf {
-          fontDirectories = [ pkgs.nerd-fonts.jetbrains-mono ];
-        };
+        packages = [ pkgs.git-cliff ];
+        inherit (config.devShells.ci-recordings) FONTCONFIG_FILE;
       };
     };
 }

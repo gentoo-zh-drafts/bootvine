@@ -25,6 +25,10 @@
         ];
         env.EXPORT_HOOK_PROGRAM = exportBuiltPathsHook;
       };
+
+      recordingFontConfig = pkgs.makeFontsConf {
+        fontDirectories = [ pkgs.nerd-fonts.jetbrains-mono ];
+      };
     in
     {
       devShells = {
@@ -39,6 +43,14 @@
             pkgs.ast-grep
           ];
           env.EXPORT_HOOK_PROGRAM = exportBuiltPathsHook;
+        };
+        ci-recordings = pkgs.mkShellNoCC {
+          inputsFrom = [ ciScriptShell ];
+          packages = [
+            pkgs.vhs
+            pkgs.libwebp
+          ];
+          FONTCONFIG_FILE = recordingFontConfig;
         };
       };
     };

@@ -6,8 +6,11 @@ const SCREENCAST_TAPES = [
 ]
 const RECORDINGS_DIRECTORY = "recordings"
 const RECORDINGS_BRANCH = "refs/heads/recordings"
+const PUBLISHED_RECORDINGS_REF = "refs/remotes/origin/recordings"
 const RECORDING_FRAME_MILLISECONDS = 500
 const RECORDINGS_COMMIT_MESSAGE = "chore: sample recordings [skip ci]"
+const CODEBERG_BOT_USER = "wvhulle-bot"
+const CODEBERG_BOT_EMAIL = "willemvanhulle@protonmail.com"
 
 def png-frame-size []: path -> record<width: int, height: int> {
   let png_header = open --raw $in | bytes at 16..<24
@@ -61,10 +64,40 @@ def "main record-screencasts" []: nothing -> nothing {
       ^vhs $tape_path
     }
   }
-  for machine_name in (sample-machine-names) {
+  sample-machine-names | each {|machine_name|
     let check_output = built-output $".#checks.x86_64-linux.vm-($machine_name)"
-    {name: $machine_name, check_output: $check_output} | encode-machine-recording
+    if ($check_output | path join recording | path exists) {
+      {name: $machine_name, check_output: $check_output} | encode-machine-recording
+    } else {
+      print $"vm-($machine_name) records no screen, skipping it"
+    }
+  } | ignore
+}
+
+def recordings-tree-id []: nothing -> string {
+  let git_directory = ^git rev-parse --absolute-git-dir | str trim
+  let temporary_directory = mktemp --directory
+  let recordings_index = $temporary_directory | path join recordings-index
+  let recordings_tree = with-env {GIT_INDEX_FILE: $recordings_index GIT_DIR: $git_directory} {
+    cd $RECORDINGS_DIRECTORY
+    ^git --work-tree=. add --all --force .
+    ^git write-tree | str trim
   }
+  rm --recursive $temporary_directory
+  $recordings_tree
+}
+
+def published-recordings-tree-id []: nothing -> any {
+  if (^git ls-remote origin $RECORDINGS_BRANCH | is-empty) {
+    return null
+  }
+  ^git fetch --quiet origin $"+($RECORDINGS_BRANCH):($PUBLISHED_RECORDINGS_REF)"
+  ^git rev-parse $"($PUBLISHED_RECORDINGS_REF)^{tree}" | str trim
+}
+
+def push-recordings-tree []: string -> nothing {
+  let recordings_commit = ^git commit-tree $in -m $RECORDINGS_COMMIT_MESSAGE | str trim
+  ^git push --force origin $"($recordings_commit):($RECORDINGS_BRANCH)"
 }
 
 def "main publish-recordings" []: nothing -> nothing {
@@ -73,17 +106,27 @@ def "main publish-recordings" []: nothing -> nothing {
       msg: "no recordings/ directory here; run record-screencasts from the repository root first"
     }
   }
-  let git_directory = ^git rev-parse --absolute-git-dir | str trim
-  let temporary_directory = mktemp --directory
-  let recordings_index = $temporary_directory | path join recordings-index
-  with-env {GIT_INDEX_FILE: $recordings_index GIT_DIR: $git_directory} {
-    cd $RECORDINGS_DIRECTORY
-    ^git --work-tree=. add --all --force .
-    let recordings_tree = ^git write-tree | str trim
-    let recordings_commit = ^git commit-tree $recordings_tree -m $RECORDINGS_COMMIT_MESSAGE | str trim
-    ^git push --force origin $"($recordings_commit):($RECORDINGS_BRANCH)"
+  let recordings_tree = recordings-tree-id
+  if $recordings_tree == (published-recordings-tree-id) {
+    print "The recordings branch already holds these recordings"
+    return
   }
-  rm --recursive $temporary_directory
+  $recordings_tree | push-recordings-tree
+}
+
+def "main record-and-publish-recordings-from-ci" []: nothing -> nothing {
+  ^git remote set-url origin $"https://($CODEBERG_BOT_USER):($env.CODEBERG_TOKEN)@codeberg.org/($env.CI_REPO).git"
+  let ci_environment = {
+    VHS_NO_SANDBOX: "true"
+    GIT_AUTHOR_NAME: $CODEBERG_BOT_USER
+    GIT_AUTHOR_EMAIL: $CODEBERG_BOT_EMAIL
+    GIT_COMMITTER_NAME: $CODEBERG_BOT_USER
+    GIT_COMMITTER_EMAIL: $CODEBERG_BOT_EMAIL
+  }
+  with-env $ci_environment {
+    main record-screencasts
+    main publish-recordings
+  }
 }
 
 def main []: nothing -> nothing {

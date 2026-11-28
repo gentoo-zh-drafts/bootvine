@@ -2,7 +2,6 @@ use std::{
     fs::{self, File},
     io::{self, Read, Seek, SeekFrom},
     iter,
-    os::fd::AsRawFd,
     path::Path,
     rc::Rc,
     time::Duration,
@@ -28,6 +27,7 @@ use tracing::info;
 use crate::console_session::{
     resume_console::{RESUME_CONSOLE_DIRECTORY, RESUME_CONSOLE_MARKER, resume_console_is_open},
     run_error::RunError,
+    stable_descriptor_registration::{StableDescriptor, register_descriptor},
 };
 
 pub const FRAME_INTERVAL: Duration = Duration::from_millis(16);
@@ -53,7 +53,7 @@ fn active_console_number(attribute: &str) -> u16 {
 fn watched_foreground_terminal() -> io::Result<AsyncFd<File>> {
     let mut attribute = File::open(FOREGROUND_TERMINAL_STATE)?;
     rearm_attribute(&mut attribute)?;
-    Ok(unsafe { AsyncFd::register_with_interest(attribute, Interest::PRIORITY) }?)
+    register_descriptor(attribute, Interest::PRIORITY)
 }
 
 pub struct ConsoleContentWatch {
@@ -64,7 +64,7 @@ impl ConsoleContentWatch {
     pub fn open(console_number: u16) -> io::Result<Rc<Self>> {
         let contents = File::open(format!("/dev/vcs{console_number}"))?;
         let watch = Self {
-            contents: unsafe { AsyncFd::register_with_interest(contents, Interest::PRIORITY) }?,
+            contents: register_descriptor(contents, Interest::PRIORITY)?,
         };
         watch.forget_own_writes();
         Ok(Rc::new(watch))
@@ -174,11 +174,11 @@ pub fn frame_inputs() -> impl Stream<Item = Message> {
     stream::poll_fn(move |context| ticks.poll_tick(context).map(|_| Some(Message::Tick)))
 }
 
-fn items_when_readable<Source: AsRawFd, Item>(
+fn items_when_readable<Source: StableDescriptor, Item>(
     source: Source,
     read: impl Fn(&Source) -> Item,
 ) -> io::Result<impl Stream<Item = Item>> {
-    let readiness = unsafe { AsyncFd::register_with_interest(source, Interest::READABLE) }?;
+    let readiness = register_descriptor(source, Interest::READABLE)?;
     Ok(stream::poll_fn(move |context| {
         readiness.poll_read_ready(context).map(|ready| {
             let mut guard = ready.expect("the runtime keeps polling a registered descriptor");
