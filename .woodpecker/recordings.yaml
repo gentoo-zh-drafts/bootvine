@@ -15,7 +15,6 @@ steps:
     environment:
       NIX_CONFIG: |
         experimental-features = nix-command flakes
-        build-users-group =
         accept-flake-config = true
       CODEBERG_TOKEN:
         from_secret: bot_token

@@ -6,7 +6,6 @@ variables:
   - &nix_config
     NIX_CONFIG: |
       experimental-features = nix-command flakes
-      build-users-group =
       accept-flake-config = true
   - &after_dependency_step
     - status: [success, failure]

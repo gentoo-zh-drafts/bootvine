@@ -16,7 +16,6 @@ steps:
     environment:
       NIX_CONFIG: |
         experimental-features = nix-command flakes
-        build-users-group =
         accept-flake-config = true
       GIT_AUTHOR_NAME: wvhulle-bot
       GIT_AUTHOR_EMAIL: willemvanhulle@protonmail.com
