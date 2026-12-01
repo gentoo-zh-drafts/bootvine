@@ -4,9 +4,9 @@ A live tree of service manager jobs on the console, for
 [systemd](https://systemd.io) and [OpenRC](https://github.com/OpenRC/openrc),
 in the spirit of
 [nix-output-monitor](https://github.com/maralorn/nix-output-monitor). It
-replaces the vertically scrolling kernel and service lines with the units still pending. In the room the tree leaves, a timeline is displayed of the slowest ones that ran.
+replaces the vertically scrolling kernel and service lines with the units still pending. In the room the tree leaves a timeline is displayed of the slowest ones that ran.
 
-_I started bootvine out of frustration with the boot screen of most Linux distributions: a wall of log lines scrolling past too fast to read._
+_I made bootvine out of frustration with the boot screen of most Linux distributions._
 
 <img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/boot.gif" width="691" alt="A boot through the initrd into stage 2, with one failed unit, in the kernel console's look">
 
