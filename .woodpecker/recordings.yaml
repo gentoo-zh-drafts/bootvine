@@ -6,12 +6,6 @@ when:
 
 depends_on: [checks]
 
-clone:
-  - name: clone-without-lazy-fetches
-    image: woodpeckerci/plugin-git
-    settings:
-      partial: false
-
 labels:
   kvm: "true"
 
