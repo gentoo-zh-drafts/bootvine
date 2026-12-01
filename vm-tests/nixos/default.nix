@@ -19,7 +19,7 @@ let
     plasma-session = "the slow units behind SDDM, logging in to a Plasma Wayland session";
     plasma-login = "the slow units behind the Plasma Login Manager greeter";
     kmscon-console = "the text console machine with bootvine drawn by kmscon in a Nerd Font";
-    kmscon-encrypted-volume = "the LUKS volume machine with bootvine drawn by kmscon in the Lilex font";
+    kmscon-encrypted-volume = "the LUKS volume machine with bootvine drawn by kmscon in a TrueType font without Nerd Font glyphs";
   };
 
   machines = lib.mapAttrs (machineName: _: machineModule machineName) machineDescriptions;

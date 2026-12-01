@@ -5,6 +5,11 @@ with each. The GIFs come from the [scripted demos](#scripted-demos); the WebP
 animations are real boots of the [sample machines](#sample-machines), recorded
 by their [VM checks](development.md#tests).
 
+Out of the box, bootvine draws on the kernel console with its bitmap font.
+Some recordings show the optional [kmscon](kmscon.md) look instead, so each
+says which terminal and font drew it; [marks per font](#marks-per-font) lists
+what differs.
+
 ## systemd and OpenRC
 
 | | systemd | OpenRC |
@@ -17,7 +22,9 @@ by their [VM checks](development.md#tests).
 
 ## Reading the screen
 
-<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/boot.gif" width="691" alt="A boot through the initrd into stage 2, with one failed unit">
+<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/boot.gif" width="691" alt="A boot through the initrd into stage 2, with one failed unit, in the kernel console's look">
+
+_`scripted-boot` demo · the kernel console's look, with Terminus's glyphs and 16 colours._
 
 From top to bottom:
 
@@ -31,12 +38,12 @@ From top to bottom:
 3. **The tree** of units with a pending job. Each unit is nested under the unit
    waiting on it, and the milestone targets (`sysinit.target`, `basic.target`,
    `multi-user.target`, `graphical.target`) open the levels:
-   - `◆` is the stage being worked on, `◇` one still to come, `√` one reached
-     (`*`, `o` and `+` on console fonts without those glyphs);
-   - `[|]` with a spinner is running, `[ ]` is waiting, `[√]` finished in the
-     last couple of seconds (`keep-finished-units-for`);
-   - `[×]` in bold red broke or timed out; dimmed red failed only because a
-     unit it needed did;
+   - each target shows whether its stage is being worked on, still to come
+     or reached, and each unit whether it is running, waiting, finished in
+     the last couple of seconds (`keep-finished-units-for`) or failed; the
+     marks are in [marks per font](#marks-per-font);
+   - a failed unit in bold red broke or timed out; dimmed red failed only
+     because a unit it needed did;
    - the `Running` column counts up while a unit runs, and after 5 seconds the
      `Timeout` column shows the limit systemd will stop it at, red once it
      is passed;
@@ -55,9 +62,31 @@ From top to bottom:
    from the initrd to the real root.
 6. **The footer**: the units done, running, waiting and failed so far.
 
+### Marks per font
+
+bootvine asks which glyphs the font has and picks the richest marks it
+covers:
+
+| Meaning | Console bitmap font (default) | [kmscon](kmscon.md), TrueType font | kmscon, Nerd Font "Mono" variant |
+| --- | --- | --- | --- |
+| stage being worked on | `◆`, or `*` | `◆` | filled circle icon |
+| stage still to come | `◇` or `○`, or `o` | `◇` | hollow circle icon |
+| stage reached, unit finished | `√`, or `+` | `√` | check icon |
+| unit running | `[\|]`, spinning `\| / - \` | `\|`, spinning `\| / - \` | a round spinner |
+| unit waiting | `[ ]` | `⏸` | pause icon |
+| unit failed | `[×]`, or `[x]` | `×` | cross icon |
+| tree lines | `├─ └─` | `├─ ╰─` | `├─ ╰─` |
+
+On the console the marks sit in brackets, and so do they in a TrueType font
+without `⏸`. A Nerd Font also puts icons in the header, before unit kinds such
+as sockets and mounts, and in the passphrase prompt, and divides the header
+with powerline segments under the truecolor theme.
+
 ## Booting through the initrd
 
 <img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/slow-services.webp" width="640" alt="A NixOS machine booting through the initrd into stage 2, handing over to a tuigreet login, then powering off">
+
+_`slow-services` machine · virtual terminal, Terminus bitmap font._
 
 The `slow-services` machine boots with a held hardware probe in the initrd,
 slow units in stage 2 and one failing unit, hands over to its tuigreet login
@@ -82,9 +111,9 @@ How bootvine gets in that early and survives the switch is in
 
 <img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/kmscon-console.webp" width="640" alt="The same boot drawn by kmscon in a Nerd Font, ending at a text login, then powering off">
 
-The `kmscon-console` machine boots the same units without greetd, with
-bootvine drawn by [kmscon](configuration.md#console-font) in a Nerd Font.
-With no display manager to wait for, bootvine hands the console back as soon
+_`kmscon-console` machine · [kmscon](kmscon.md), JetBrainsMono Nerd Font Mono._
+
+The `kmscon-console` machine boots the same units without greetd. With no display manager to wait for, bootvine hands the console back as soon
 as the default target is reached, and the text login on `tty1` comes
 forward.
 
@@ -98,6 +127,8 @@ stage 2, from `sysinit.target` on.
 ## Resuming from hibernation
 
 <img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/hibernate-resume.webp" width="640" alt="The tree held still during a resume, with the kernel's image loading progress in a band across the middle of the screen">
+
+_`hibernate-resume` machine · virtual terminal, Terminus bitmap font._
 
 Resuming from hibernation looks different from a boot, because the kernel
 freezes every process before it loads the image, bootvine included. The tree
@@ -130,6 +161,8 @@ switch to a blank terminal for the load; the same lines then appear there.
 
 <img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/shutdown.gif" width="691" alt="A poweroff: units stopping under the targets waiting on them">
 
+_`scripted-shutdown` demo · the kernel console's look, with Terminus's glyphs and 16 colours._
+
 On a poweroff, reboot or halt the tree turns around:
 
 - its root is the target being reached, such as `poweroff.target`;
@@ -142,10 +175,11 @@ On a poweroff, reboot or halt the tree turns around:
 
 <img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/kmscon-encrypted-volume.webp" width="640" alt="A LUKS passphrase prompt drawn by kmscon over the initrd tree, a wrong answer, then the unlock">
 
+_`kmscon-encrypted-volume` machine · [kmscon](kmscon.md), a TrueType font without Nerd Font glyphs._
+
 The `kmscon-encrypted-volume` machine asks for a LUKS passphrase in the
 initrd, under kmscon with a French keyboard layout; its recording shows a
 wrong answer, then the right one.
-
 
 When a unit asks for a passphrase, such as `systemd-cryptsetup@….service`
 unlocking a [LUKS](https://gitlab.com/cryptsetup/cryptsetup) volume, the
@@ -163,6 +197,8 @@ bootvine started, bootvine waits behind it.
 ## Failures
 
 <img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/failures.webp" width="640" alt="Units failing one after another, each landing in the failure panel with its reason and last journal lines">
+
+_`failures` machine · virtual terminal, Terminus bitmap font._
 
 A unit that broke or timed out gets an entry in the failure panel, newest
 first:
@@ -182,8 +218,8 @@ first:
   The footer counts both.
 
 Failures from the initrd stay in the panel after the switch to the real root.
-The recording is the `failures` machine, where every kind of failure systemd
-reports happens one after another.
+In the `failures` machine, every kind of failure systemd reports happens one
+after another.
 
 ## Leaving the tree
 
@@ -214,7 +250,9 @@ cargo run --bin scripted-luks-unlock
 
 `q` quits. The encrypted root unlocks with the passphrase `demo`; `Esc` quits
 while it asks. These are the scenarios the animations above were recorded
-from.
+from. They draw the kernel console's look; if your terminal uses a Nerd Font
+"Mono" variant, add `-- --nerd-font` to see the [kmscon](kmscon.md) look
+instead.
 
 ### Sample machines
 
@@ -222,14 +260,16 @@ Each sample machine boots in a [QEMU](https://www.qemu.org) window with
 [Nix](https://nixos.org/download/), and logs in as root at the end. `poweroff`
 shows the shutdown.
 
-| Run | Shows | Recording |
-| --- | --- | --- |
-| `nix run .#sample-vm-slow-services` | slow units in the initrd and stage 2, one failing unit, and the handover to a tuigreet login | [booting through the initrd](#booting-through-the-initrd) |
-| `nix run .#sample-vm-text-console` | the same units without a display manager, handing over at the default target | [without a display manager](#without-a-display-manager) |
-| `nix run .#sample-vm-encrypted-volume` | a LUKS volume unlocked in the initrd; the passphrase is `sample passphrase` | [passphrase prompts](#passphrase-prompts) |
-| `nix run .#sample-vm-failed-unlock` | a LUKS volume the initrd needs; a wrong passphrase drops to emergency mode, which bootvine leaves to the shell | |
-| `nix run .#sample-vm-hibernate-resume` | a swap disk to hibernate to; run `systemctl hibernate`, then start the machine again | [resuming from hibernation](#resuming-from-hibernation) |
-| `nix run .#sample-vm-failures` | a firmware failure in the initrd, then units that exit with an error, crash, time out, cannot be run, restart too often, report a status, die after starting, and one that fails only through its dependency | [failures](#failures) |
+| Run | Shows | Drawn in | Section |
+| --- | --- | --- | --- |
+| `nix run .#sample-vm-slow-services` | slow units in the initrd and stage 2, one failing unit, and the handover to a tuigreet login | virtual terminal, Terminus | [booting through the initrd](#booting-through-the-initrd) |
+| `nix run .#sample-vm-text-console` | the same units without a display manager, handing over at the default target | virtual terminal, Terminus | [without a display manager](#without-a-display-manager) |
+| `nix run .#sample-vm-encrypted-volume` | a LUKS volume unlocked in the initrd; the passphrase is `sample passphrase` | virtual terminal, Terminus | [passphrase prompts](#passphrase-prompts) |
+| `nix run .#sample-vm-failed-unlock` | a LUKS volume the initrd needs; a wrong passphrase drops to emergency mode, which bootvine leaves to the shell | virtual terminal, Terminus | |
+| `nix run .#sample-vm-hibernate-resume` | a swap disk to hibernate to; run `systemctl hibernate`, then start the machine again | virtual terminal, Terminus | [resuming from hibernation](#resuming-from-hibernation) |
+| `nix run .#sample-vm-failures` | a firmware failure in the initrd, then units that exit with an error, crash, time out, cannot be run, restart too often, report a status, die after starting, and one that fails only through its dependency | virtual terminal, Terminus | [failures](#failures) |
+| `nix run .#sample-vm-kmscon-console` | the text console machine's units, drawn by kmscon | kmscon, JetBrainsMono Nerd Font Mono | [without a display manager](#without-a-display-manager) |
+| `nix run .#sample-vm-kmscon-encrypted-volume` | the LUKS volume under kmscon with a French keyboard layout; the passphrase is `sample passphrase`, typed in the AZERTY layout | kmscon, TrueType font without Nerd Font glyphs | [passphrase prompts](#passphrase-prompts) |
 
 Each machine keeps its disk in `~/.cache/bootvine-<machine>.qcow2`; delete it
 to start fresh. The machines live in `vm-tests/nixos/`, one folder each, next to the

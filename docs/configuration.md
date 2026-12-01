@@ -110,7 +110,7 @@ palette, set per system as described on its install page.
 
 Without a `[colors]` table, bootvine picks the colours itself. On the virtual
 terminal it uses the defaults above. On a terminal that sets `COLORTERM` to
-`truecolor` or `24bit`, as kmscon does under the NixOS module, it uses a
+`truecolor` or `24bit`, as [kmscon](kmscon.md) does under the NixOS module, it uses a
 [Tokyo Night](https://github.com/folke/tokyonight.nvim) theme: orange for
 running units, green for done, blue for waiting, red for failures, and a
 powerline header in coloured segments. A `[colors]` table replaces the whole
@@ -152,42 +152,10 @@ screen:
 | `ter-u32n` | `×`, `…`, eighth-step bars |
 | `ter-132n` | `√`, the stage marks, the growing bar tip |
 
-**Under [kmscon](https://github.com/kmscon/kmscon)**, bootvine runs in a
-terminal that kmscon draws on `tty12` with an anti-aliased TrueType font, and
-kmscon picks the font size from the screen resolution. bootvine asks
-fontconfig which characters the font in `BOOTVINE_TERMINAL_FONT` and its
-fallbacks cover, and uses plain fallbacks for the rest, as on the virtual
-terminal. With a [Nerd Font](https://www.nerdfonts.com), bootvine draws its
-check, cross, play and stage marks with the font's icons, puts an icon before
-the host, system, generation and kernel in the header, before the running and
-waiting counts, before unit kinds such as sockets and mounts, and in the
-password prompt, spins a Nerd Font spinner for running units, and divides text
-with a powerline chevron. Other fonts divide it with `│`, or `|` in plain
-ASCII. Pick the "Mono" variant of a Nerd Font, since the others draw icons
-wider than one cell.
-
-Before you switch, weigh these costs:
-
-- kmscon and its libraries (pango, cairo, Mesa's GBM) add tens of megabytes to
-  the initramfs;
-- bootvine no longer switches terminals or repaints after other programs
-  write to `tty12`; kmscon brings `tty12` forward and covers the kernel's
-  text. bootvine shows passphrase prompts itself, and stops systemd's console
-  password agent while it runs, since the agent would read the same keys
-  behind kmscon. bootvine starts it again when it exits;
-- kmscon reads the keyboard through evdev and xkbcommon, so the initramfs
-  needs the `evdev` module, and kmscon needs the xkb layout passed with
-  `--xkb-layout`. It ignores the kernel keymap that `console.keyMap` or
-  `loadkeys` sets, so without the right xkb layout a passphrase is typed in
-  the US layout;
-- a bootvine built without its `fontconfig` feature, such as the static
-  build, cannot read the font's coverage and assumes it has every glyph
-  except Nerd Font icons.
-
-On NixOS, bootvine follows [`services.kmscon`](install/nixos.md#kmscon).
-Elsewhere, the drop-ins in `bootvine/system-files/systemd/kmscon/` run it in
-stage 2 once copied to `/etc/systemd/system/`; bootvine does not yet add
-kmscon to a dracut or mkinitcpio initramfs.
+**Under kmscon**, an optional terminal, bootvine draws with an anti-aliased
+TrueType font, truecolor and, with a Nerd Font, icons. It is off by default;
+[Richer look with kmscon](kmscon.md) explains what changes, what it costs and
+how to set it up.
 
 ## Early kernel messages
 
