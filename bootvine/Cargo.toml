@@ -9,7 +9,7 @@ name = "bootvine"
 readme = "../README.md"
 repository = "https://codeberg.org/wvhulle/bootvine"
 rust-version = "1.95"
-version = "0.1.6"
+version = "0.1.7"
 
 [lints]
 workspace = true
@@ -21,9 +21,9 @@ openrc = ["dep:bootvine-openrc-link"]
 systemd = ["dep:bootvine-systemd-link"]
 
 [dependencies]
-bootvine-openrc-link = { version = "0.1.5", path = "../bootvine-openrc-link", optional = true }
-bootvine-screen = { version = "0.1.5", path = "../bootvine-screen" }
-bootvine-systemd-link = { version = "0.1.5", path = "../bootvine-systemd-link", optional = true }
+bootvine-openrc-link = { version = "0.1.6", path = "../bootvine-openrc-link", optional = true }
+bootvine-screen = { version = "0.1.6", path = "../bootvine-screen" }
+bootvine-systemd-link = { version = "0.1.6", path = "../bootvine-systemd-link", optional = true }
 clap = { version = "4.6.7", default-features = false, features = [
   "std",
   "derive",

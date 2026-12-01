@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.7](https://codeberg.org/wvhulle/bootvine/compare/v0.1.6...v0.1.7) - 2026-12-01
+
+### Added
+
+- warn when the kmscon font lacks Nerd Font glyphs
+
+### Documentation
+
+- lead with the console look and give kmscon its own page
+
 ## [0.1.6](https://codeberg.org/wvhulle/bootvine/compare/v0.1.5...v0.1.6) - 2026-11-28
 
 ### Added
