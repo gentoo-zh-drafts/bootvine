@@ -44,6 +44,7 @@ fn probe_hosted_terminal_glyphs() -> Glyphs {
         bead = %glyphs.bead,
         separator = %glyphs.separator.trim(),
         icons = ?glyphs.icons,
+        spinner = %glyphs.spinner[0],
         "picked glyphs for the terminal font"
     );
     glyphs
