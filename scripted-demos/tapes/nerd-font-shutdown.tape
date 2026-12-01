@@ -1,4 +1,4 @@
-Output recordings/shutdown.gif
+Output recordings/nerd-font-shutdown.gif
 
 Require scripted-shutdown
 

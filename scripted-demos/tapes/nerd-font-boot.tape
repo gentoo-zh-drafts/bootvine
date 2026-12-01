@@ -1,4 +1,4 @@
-Output recordings/boot.gif
+Output recordings/nerd-font-boot.gif
 
 Require scripted-boot
 

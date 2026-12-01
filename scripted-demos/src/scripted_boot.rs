@@ -520,11 +520,13 @@ fn demo_origin() -> BootOrigin {
 }
 
 const NERD_FONT_ARGUMENT: &str = "--nerd-font";
+const TERMINUS_CONSOLE_GLYPHS: &str =
+    "•‼←↑→↓↔↕↨√∟≈≤≥⌂⌠⌡─│┌┐└┘├┤┬┴┼═║╒╔╗╘╙╚╛╝╞╟╠╡╣╦╧╨╩╪╬▀▄█▌▐░▒▓■▬▲▶►▼◀◄◆○◘◙☺☻☼♀♂♠♣♥♦♪♫♬·";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DemoFont {
     NerdFont,
-    Plain,
+    TerminusConsole,
 }
 
 impl DemoFont {
@@ -532,7 +534,7 @@ impl DemoFont {
         if env::args().any(|argument| argument == NERD_FONT_ARGUMENT) {
             Self::NerdFont
         } else {
-            Self::Plain
+            Self::TerminusConsole
         }
     }
 
@@ -542,7 +544,12 @@ impl DemoFont {
                 glyphs: Glyphs::fitting(|_| true),
                 palette: ConsolePalette::TrueColorTerminal,
             },
-            Self::Plain => ConsoleLook::default(),
+            Self::TerminusConsole => ConsoleLook {
+                glyphs: Glyphs::fitting(|symbol| {
+                    symbol.is_ascii() || TERMINUS_CONSOLE_GLYPHS.contains(symbol)
+                }),
+                palette: ConsolePalette::SixteenColorVt,
+            },
         }
     }
 }
