@@ -2,9 +2,15 @@ when:
   repo: wvhulle/bootvine
   event: [push, manual]
   branch: main
-  path: [bootvine*/**, scripted-demos/**, flake-modules/**, nix/**, flake.*, tasks/recordings.nu]
+  path: [bootvine*/**, scripted-demos/**, flake-modules/**, nix/**, flake.*, tasks/recordings.nu, .woodpecker/recordings.yaml]
 
 depends_on: [checks]
+
+clone:
+  - name: clone-without-lazy-fetches
+    image: woodpeckerci/plugin-git
+    settings:
+      partial: false
 
 labels:
   kvm: "true"
