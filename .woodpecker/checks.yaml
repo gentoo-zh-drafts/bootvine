@@ -74,13 +74,14 @@ steps:
       - event: pull_request
     environment: *nix_config
     commands:
-      - nix develop --quiet .#ci --command nu tasks/release-tasks.nu check-commit-messages --fetch-target-branch FETCH_HEAD..HEAD
+      - nix develop --quiet .#ci --command nu tasks/release-tasks.nu check-commit-messages --fetch-target-branch "origin/$CI_COMMIT_TARGET_BRANCH..HEAD"
 
   - name: check-release-pr-is-current
     image: nixos/nix:latest
-    depends_on: []
+    depends_on: [check-commit-messages]
     when:
       - event: pull_request
+        status: [success, failure]
         evaluate: 'CI_COMMIT_SOURCE_BRANCH startsWith "release-plz-"'
     environment: *nix_config
     commands:

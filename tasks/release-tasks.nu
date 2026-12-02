@@ -19,12 +19,20 @@ def "main open-or-update-release-pr" []: nothing -> nothing {
   run-release-plz release-pr
 }
 
+def fetch-target-branch-history []: nothing -> string {
+  let target_branch_ref = $"refs/remotes/origin/($env.CI_COMMIT_TARGET_BRANCH)"
+  let is_shallow_clone = (^git rev-parse --is-shallow-repository | str trim) == "true"
+  let history_depth_flags = if $is_shallow_clone { ["--unshallow"] } else { [] }
+  ^git fetch --quiet ...$history_depth_flags origin $"+refs/heads/($env.CI_COMMIT_TARGET_BRANCH):($target_branch_ref)" $env.CI_COMMIT_SHA
+  $target_branch_ref
+}
+
 def "main check-commit-messages" [
   --fetch-target-branch
   ...revision_ranges: string
 ]: nothing -> nothing {
   if $fetch_target_branch {
-    ^git fetch --quiet origin $env.CI_COMMIT_TARGET_BRANCH
+    fetch-target-branch-history | ignore
   }
   let unconventional_commits = $revision_ranges
   | each {|revision_range|
@@ -46,11 +54,7 @@ def "main check-commit-messages" [
 }
 
 def "main check-release-pr-is-current" []: nothing -> nothing {
-  if (^git rev-parse --is-shallow-repository | str trim) == "true" {
-    ^git fetch --quiet --unshallow origin
-  }
-  ^git fetch --quiet origin $env.CI_COMMIT_TARGET_BRANCH
-  let target_branch_head = ^git rev-parse FETCH_HEAD | str trim
+  let target_branch_head = ^git rev-parse (fetch-target-branch-history) | str trim
   let release_commit_parents = ^git rev-list --parents --max-count=1 HEAD | str trim | split row " " | skip 1
   if $release_commit_parents != [$target_branch_head] {
     error make {
