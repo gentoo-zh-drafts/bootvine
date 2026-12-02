@@ -9,7 +9,7 @@ def emergency_message_shown(last_try):
 machine.start()
 wait_for_held_boot()
 machine.succeed("systemctl start --no-block essential-mount-check")
-retry(lambda _: unit_state("emergency.service") == "active", timeout_seconds=60)
+wait_for_unit_state("emergency.service", "active", timeout_seconds=60)
 retry(emergency_message_shown, timeout_seconds=30)
 shown = foreground_console_text()
 print(shown)

@@ -33,5 +33,6 @@
     };
 
   testScript = builtins.readFile ../shared/console.py
+    + builtins.readFile ../shared/unit_states.py
     + builtins.readFile ../shared/screen_recording.py + builtins.readFile ./check.py;
 }

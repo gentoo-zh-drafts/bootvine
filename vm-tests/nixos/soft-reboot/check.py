@@ -7,7 +7,7 @@ def wait_for_finished_boot():
 def begin_shutdown(command):
     machine.succeed("rm -f /run/release-sample-database")
     machine.succeed(f"systemctl {command} --no-block")
-    retry(lambda _: unit_state("sample-database") == "deactivating", timeout_seconds=60)
+    wait_for_unit_state("sample-database", "deactivating", timeout_seconds=60)
     wait_for_screen("Shutdown", "sample-database")
     assert_bootvine_in_front()
     machine.succeed("touch /run/release-sample-database")

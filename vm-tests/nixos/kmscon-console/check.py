@@ -1,21 +1,3 @@
-def unit_state(unit):
-    return machine.succeed(f"systemctl is-active {unit} || true").strip()
-
-
-def kmscon_runs_bootvine():
-    status, main_command = machine.execute(
-        "cat /proc/$(systemctl show --property MainPID --value bootvine.service)/comm"
-    )
-    return status == 0 and main_command.strip() == "kmscon"
-
-
-def kmscon_runs_shutdown():
-    status, main_command = machine.execute(
-        "cat /proc/$(systemctl show --property MainPID --value bootvine-shutdown.service)/comm"
-    )
-    return status == 0 and main_command.strip() == "kmscon"
-
-
 def assert_nerd_font_glyphs():
     glyphs = machine.succeed(f"journalctl -b -o verbose {BOOTVINE_ENTRIES} --grep 'picked glyphs' || true")
     print(glyphs)
@@ -34,7 +16,7 @@ recording = ScreenRecording(machine)
 machine.start()
 recording.start()
 
-retry(lambda _: kmscon_runs_bootvine(), timeout_seconds=60)
+retry(lambda _: main_process_name("bootvine") == "kmscon", timeout_seconds=60)
 assert_bootvine_in_front()
 machine.wait_for_text("Slow hardware probe")
 machine.screenshot("kmscon-initrd")
@@ -46,7 +28,7 @@ machine.switch_root()
 assert_bootvine_in_front()
 machine.screenshot("kmscon-stage-2")
 
-retry(lambda _: unit_state("bootvine") == "inactive", timeout_seconds=60)
+wait_for_unit_state("bootvine", "inactive", timeout_seconds=60)
 journal = bootvine_journal()
 print(journal)
 assert "handing the console over" in journal, "never handed the console over"
@@ -54,8 +36,8 @@ assert foreground_terminal() != f"tty{BOOTVINE_TERMINAL}", "kmscon kept the cons
 machine.wait_until_tty_matches("1", "login: ")
 
 machine.succeed("systemctl poweroff --no-block")
-retry(lambda _: unit_state("sample-database") == "deactivating", timeout_seconds=60)
-retry(lambda _: kmscon_runs_shutdown(), timeout_seconds=60)
+wait_for_unit_state("sample-database", "deactivating", timeout_seconds=60)
+retry(lambda _: main_process_name("bootvine-shutdown") == "kmscon", timeout_seconds=60)
 assert_bootvine_in_front()
 machine.wait_for_text("sample-database")
 machine.screenshot("kmscon-shutdown")

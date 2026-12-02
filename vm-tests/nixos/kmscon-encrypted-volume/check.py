@@ -1,10 +1,3 @@
-def kmscon_runs_bootvine():
-    status, main_command = machine.execute(
-        "cat /proc/$(systemctl show --property MainPID --value bootvine.service)/comm"
-    )
-    return status == 0 and main_command.strip() == "kmscon"
-
-
 def picked_glyphs():
     return machine.succeed(
         f"journalctl -b -o verbose {BOOTVINE_ENTRIES} --grep 'picked glyphs' || true"
@@ -15,7 +8,7 @@ recording = ScreenRecording(machine)
 machine.start()
 recording.start()
 
-retry(lambda _: kmscon_runs_bootvine(), timeout_seconds=60)
+retry(lambda _: main_process_name("bootvine") == "kmscon", timeout_seconds=60)
 assert_bootvine_in_front()
 wait_for_bootvine_message("asking for a password")
 machine.wait_for_text("passphrase")

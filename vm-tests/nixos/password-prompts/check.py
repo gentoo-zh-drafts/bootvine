@@ -57,7 +57,7 @@ with subtest("a prompt whose asker dies gives way to the next"):
     ask("second", "--timeout=0")
     machine.send_chars("half typed")
     wait_for_screen("*" * len("half typed"))
-    machine.succeed("systemctl --no-ask-password kill --signal=SIGKILL first")
+    run_systemctl("kill --signal=SIGKILL first")
     wait_for_screen("Passphrase for second")
     wait_until_gone("Passphrase for first")
     machine.send_chars("second answer\n")
@@ -81,14 +81,14 @@ with subtest("three prompts are answered in turn"):
 with subtest("a prompt survives a restart of the manager"):
     ask("reexec", "--timeout=0")
     wait_for_screen("Passphrase for reexec")
-    machine.succeed("systemctl --no-ask-password daemon-reexec")
+    run_systemctl("daemon-reexec")
     machine.send_chars("after reexec\n")
     wait_for_answer("reexec", "after reexec")
 
 with subtest("the console agent takes over the prompt of a killed viewer"):
     ask("orphaned", "--timeout=0")
     wait_for_screen("Passphrase for orphaned")
-    machine.succeed("systemctl --no-ask-password kill --signal=SIGKILL bootvine")
+    run_systemctl("kill --signal=SIGKILL bootvine")
     wait_for_viewer_state("failed")
     retry(
         lambda _: "Starting password query on /dev/tty12" in machine.succeed("journalctl -b -o cat"),

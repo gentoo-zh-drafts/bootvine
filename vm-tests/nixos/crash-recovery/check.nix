@@ -20,5 +20,6 @@ in
   testScript = ''
     PASSPHRASE = "${secretDisk.passphrase}"
   ''
+  + builtins.readFile ../shared/unit_states.py
   + builtins.readFile ./check.py;
 }

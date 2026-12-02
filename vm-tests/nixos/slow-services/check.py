@@ -1,11 +1,3 @@
-def console_level():
-    return machine.succeed("cut -f1 /proc/sys/kernel/printk").strip()
-
-
-def unit_state(unit):
-    return machine.succeed(f"systemctl is-active {unit} || true").strip()
-
-
 def assert_unit_start_stays_off_console(description):
     machine.succeed(f"systemd-run --wait --description='{description}' /run/current-system/sw/bin/true")
     console_text = foreground_console_text()
@@ -23,7 +15,7 @@ assert console_level() == "1", f"the kernel console was not quieted: {console_le
 machine.succeed("touch /run/release-initrd-hardware-probe")
 machine.switch_root()
 
-retry(lambda _: unit_state("sample-database") == "activating", timeout_seconds=60)
+wait_for_unit_state("sample-database", "activating", timeout_seconds=60)
 wait_for_screen("Stage 2", "sample-database")
 assert_bootvine_in_front()
 assert_text_visible(font_has_512_glyphs=True)
@@ -39,12 +31,12 @@ assert unit_state("late-sensor-probe") == "activating", "the boot finished befor
 assert foreground_terminal() != f"tty{BOOTVINE_TERMINAL}", "bootvine took the console back from the display manager"
 machine.wait_until_tty_matches("1", "Username:")
 assert_unit_start_stays_off_console("Mid boot status probe")
-show_status = machine.succeed("systemctl show -p ShowStatus --value").strip()
-assert show_status == "no", f"systemd status output came back before the boot finished: {show_status}"
+status_output = show_status()
+assert status_output == "no", f"systemd status output came back before the boot finished: {status_output}"
 assert unit_state("bootvine") == "active", "bootvine left before the boot finished"
 machine.succeed("touch /run/release-late-sensor-probe")
 machine.wait_for_unit("graphical.target")
-retry(lambda _: unit_state("bootvine") == "inactive", timeout_seconds=60)
+wait_for_unit_state("bootvine", "inactive", timeout_seconds=60)
 
 journal = bootvine_journal()
 print(journal)
@@ -60,8 +52,8 @@ assert "handing the console over" in journal, "never handed the console over"
 
 machine.succeed('test "$(systemctl show -p Result --value bootvine)" = success')
 assert console_level() != "1", f"kernel console level was not restored: {console_level()}"
-show_status = machine.succeed("systemctl show -p ShowStatus --value").strip()
-assert show_status == "no", f"systemd status output came back before the shutdown: {show_status}"
+status_output = show_status()
+assert status_output == "no", f"systemd status output came back before the shutdown: {status_output}"
 assert_unit_start_stays_off_console("Post boot status probe")
 
 machine.wait_until_tty_matches("1", "Username:")
@@ -73,14 +65,14 @@ machine.wait_until_succeeds("pgrep -u sample-user bash", timeout=30)
 foreground = foreground_terminal()
 assert foreground != f"tty{BOOTVINE_TERMINAL}", "bootvine kept the console after handing it over"
 machine.succeed("systemctl restart bootvine")
-retry(lambda _: unit_state("bootvine") == "inactive", timeout_seconds=10)
+wait_for_unit_state("bootvine", "inactive", timeout_seconds=10)
 assert "boot already finished" in bootvine_journal(), "a restart after boot did not stand down"
 assert foreground_terminal() == foreground, "a restart after boot took the console"
 
 terminal_before_shutdown = foreground_terminal()
 wipe_terminal(terminal_before_shutdown)
 machine.succeed("systemctl poweroff --no-block")
-retry(lambda _: unit_state("sample-database") == "deactivating", timeout_seconds=60)
+wait_for_unit_state("sample-database", "deactivating", timeout_seconds=60)
 wait_for_screen("Shutdown", "sample-database")
 assert_bootvine_in_front()
 assert_no_shutdown_status_on(terminal_before_shutdown)

@@ -1,7 +1,3 @@
-def unit_state(unit):
-    return machine.succeed(f"systemctl is-active {unit} || true").strip()
-
-
 recording = ScreenRecording(machine)
 machine.start()
 recording.start()
@@ -15,7 +11,7 @@ wait_for_screen("Stage 2", "slow-warm-up")
 assert_bootvine_in_front()
 assert_text_visible(font_has_512_glyphs=True)
 
-retry(lambda _: unit_state("bootvine") == "inactive", timeout_seconds=60)
+wait_for_unit_state("bootvine", "inactive", timeout_seconds=60)
 journal = bootvine_journal()
 print(journal)
 assert "handing the console over" in journal, "never handed the console over"
@@ -26,7 +22,7 @@ print(machine.succeed("bootvine health"))
 terminal_before_shutdown = foreground_terminal()
 wipe_terminal(terminal_before_shutdown)
 machine.succeed("systemctl poweroff --no-block")
-retry(lambda _: unit_state("sample-database") == "deactivating", timeout_seconds=60)
+wait_for_unit_state("sample-database", "deactivating", timeout_seconds=60)
 wait_for_screen("Shutdown", "sample-database")
 assert_bootvine_in_front()
 assert_no_shutdown_status_on(terminal_before_shutdown)

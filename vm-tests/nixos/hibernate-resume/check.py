@@ -3,10 +3,6 @@ BOOT_CONSOLE_LEVEL = "3"
 SENTINEL_TEXT = "held only in memory"
 
 
-def console_level():
-    return machine.succeed("cut -f1 /proc/sys/kernel/printk").strip()
-
-
 def assert_console_returned():
     machine.wait_until_fails("systemctl is-active bootvine")
     machine.fail(f"test -e {RESUME_MARKER}")

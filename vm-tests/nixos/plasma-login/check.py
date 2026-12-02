@@ -1,17 +1,13 @@
 BOOT_COUNT = 3
 
 
-def unit_state(unit):
-    return machine.succeed(f"systemctl is-active {unit} || true").strip()
-
-
 def greeter_running():
     return machine.execute("pgrep -u plasmalogin -f plasma-login-greeter")[0] == 0
 
 
 def check_greeter_survives(boot_number):
     retry(lambda _: greeter_running(), timeout_seconds=300)
-    retry(lambda _: unit_state("bootvine") == "inactive", timeout_seconds=120)
+    wait_for_unit_state("bootvine", "inactive", timeout_seconds=120)
     machine.sleep(5)
     handover_journal = machine.succeed(
         "journalctl -b -o short-monotonic -u bootvine -u plasmalogin "

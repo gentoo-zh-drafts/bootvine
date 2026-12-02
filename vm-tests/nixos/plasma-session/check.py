@@ -1,7 +1,3 @@
-def unit_state(unit):
-    return machine.succeed(f"systemctl is-active {unit} || true").strip()
-
-
 machine.start()
 machine.wait_until_succeeds("pgrep -u sample-user plasmashell", timeout=300)
 machine.wait_until_succeeds("pgrep -u sample-user -f kwin_wayland", timeout=60)
@@ -15,19 +11,11 @@ machine.wait_for_unit("sample-database.service")
 print(machine.succeed("systemd-cgls --full --no-pager -u session-1.scope"))
 machine.succeed("systemd-cgls --full --no-pager -u session-1.scope | grep -q slow-session-exit")
 machine.succeed("systemctl poweroff --no-block")
-retry(lambda _: unit_state("sample-database") == "deactivating", timeout_seconds=120)
+wait_for_unit_state("sample-database", "deactivating", timeout_seconds=120)
 wait_for_screen("Shutdown", "sample-database")
 
 
-def bootvine_reached_front(_):
-    return foreground_terminal() == f"tty{BOOTVINE_TERMINAL}"
-
-
-reached_front = True
-try:
-    retry(bootvine_reached_front, timeout_seconds=30)
-except Exception:
-    reached_front = False
+reached_front = bootvine_reaches_front(timeout_seconds=30)
 
 machine.screenshot("shutdown")
 print(machine.succeed("journalctl -b -o short-monotonic -u systemd-logind -u display-manager -u bootvine-shutdown"))

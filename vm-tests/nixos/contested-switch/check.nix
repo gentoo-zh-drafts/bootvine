@@ -15,5 +15,6 @@
       };
     };
 
-  testScript = builtins.readFile ../shared/console.py + builtins.readFile ./check.py;
+  testScript = builtins.readFile ../shared/console.py
+    + builtins.readFile ../shared/unit_states.py + builtins.readFile ./check.py;
 }

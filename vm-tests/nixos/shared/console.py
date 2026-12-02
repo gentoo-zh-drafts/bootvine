@@ -113,6 +113,15 @@ def assert_bootvine_in_front():
     assert active == f"tty{BOOTVINE_TERMINAL}", f"bootvine is not in front: {active}"
 
 
+def bootvine_reaches_front(timeout_seconds):
+    deadline = monotonic() + timeout_seconds
+    while monotonic() < deadline:
+        if foreground_terminal() == f"tty{BOOTVINE_TERMINAL}":
+            return True
+        sleep(SCREEN_READ_INTERVAL_SECONDS)
+    return False
+
+
 def wait_for_bootvine_message(text, occurrences=1, timeout_seconds=60):
     follow = (
         f"count=0; while IFS= read -r line; do "
