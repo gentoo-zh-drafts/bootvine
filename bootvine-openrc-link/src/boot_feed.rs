@@ -16,8 +16,8 @@ use crate::{
     openrc_error::OpenrcError,
     openrc_vocabulary::milestone_runlevels,
     state_directory::{
-        OpenrcPaths, Runlevel, RunlevelChange, ServiceState, StateSnapshot, read_dependency_cache,
-        read_snapshot, runlevel_members, state_changes,
+        OpenrcPaths, Runlevel, RunlevelChange, ServiceState, StateSnapshot, entry_names,
+        read_dependency_cache, read_snapshot, state_changes,
     },
 };
 
@@ -311,11 +311,14 @@ pub(crate) fn boot_change_stream(
     paths: OpenrcPaths,
     phase: Phase,
 ) -> impl Stream<Item = FeedBatch> + 'static {
-    let Ok(dependency_tree) = read_dependency_cache(&paths).parse();
+    let dependency_tree = DependencyTree::from(read_dependency_cache(&paths).as_str());
     let mut openrc_feed = BootFeed::new(dependency_tree, phase);
     let at = monotonic_now();
     let opening_changes = openrc_feed
-        .opening_changes(|runlevel| runlevel_members(&paths, runlevel), at)
+        .opening_changes(
+            |runlevel| entry_names(&paths.runlevel_root.join(runlevel)),
+            at,
+        )
         .into_iter()
         .chain(openrc_feed.changes_towards(read_snapshot(&paths), at))
         .collect();

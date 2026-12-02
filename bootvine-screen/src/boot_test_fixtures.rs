@@ -165,10 +165,10 @@ pub(crate) fn waiting_rows(state: &BootState) -> Vec<TreeRow> {
 pub(crate) fn tree_outline(rows: &[TreeRow]) -> Vec<String> {
     rows.iter()
         .map(|row| {
-            let chain = once(row.label.as_str())
+            let chained_labels: Vec<_> = once(row.label.as_str())
                 .chain(row.chain.iter().map(String::as_str))
-                .collect::<Vec<_>>()
-                .join(" > ");
+                .collect();
+            let chain = chained_labels.join(" > ");
             format!("{}{chain}", "  ".repeat(row.depth))
         })
         .collect()

@@ -120,7 +120,9 @@ impl BootState {
                     .map(move |dependency| WaitingEdge { waiter, dependency })
             })
             .collect();
-        graph.extend(edges.into_iter().map(|edge| (edge.waiter, edge.dependency)));
+        edges.into_iter().for_each(|edge| {
+            graph.add_edge(edge.waiter, edge.dependency, ());
+        });
         let root = self.root.unit().filter(|root| graph.contains_node(root));
         let stages: Vec<&str> = self
             .milestone_targets

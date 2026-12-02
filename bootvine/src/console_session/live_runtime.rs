@@ -40,7 +40,7 @@ enum ConsoleContents {
 }
 
 impl ConsoleContents {
-    fn of(stdin_terminal: StdinTerminal) -> Self {
+    fn open_for_terminal(stdin_terminal: StdinTerminal) -> Self {
         let StdinTerminal::VirtualConsole(console_number) = stdin_terminal else {
             info!("not on a virtual console, not watching for writes by other programs");
             return Self::Unwatched;
@@ -50,6 +50,11 @@ impl ConsoleContents {
                 .expect("the contents of bootvine's virtual console are readable"),
         )
     }
+}
+
+pub struct StartedScreen<Manager: ServiceManager> {
+    pub runtime: LiveRuntime<Manager>,
+    pub model: Model,
 }
 
 pub struct LiveSettings {
@@ -72,11 +77,13 @@ pub struct LiveRuntime<Manager: ServiceManager> {
     hosted_look: ConsoleLook,
 }
 
-fn foreground_of(held_terminal: &HeldTerminal) -> Foreground {
-    match held_terminal {
-        HeldTerminal::Holding(_) => Foreground::Switching,
-        HeldTerminal::Hosted => Foreground::Holding,
-        HeldTerminal::StayingBehind => Foreground::StayingBehind,
+impl From<&HeldTerminal> for Foreground {
+    fn from(held_terminal: &HeldTerminal) -> Self {
+        match held_terminal {
+            HeldTerminal::Holding(_) => Self::Switching,
+            HeldTerminal::Hosted => Self::Holding,
+            HeldTerminal::StayingBehind => Self::StayingBehind,
+        }
     }
 }
 
@@ -117,7 +124,7 @@ async fn ask_manager<Manager: ServiceManager>(
 
 impl<Manager: ServiceManager> LiveRuntime<Manager> {
     #[must_use]
-    pub fn start(service_manager: Manager, settings: LiveSettings) -> (Self, Model) {
+    pub fn start(service_manager: Manager, settings: LiveSettings) -> StartedScreen<Manager> {
         let stdin_terminal = StdinTerminal::try_from(stdin())
             .expect("naming the terminal on stdin fails only when there is none");
         let (kernel, held_terminal) = match settings.scope {
@@ -150,7 +157,7 @@ impl<Manager: ServiceManager> LiveRuntime<Manager> {
             prompt: Prompt::default(),
             console: ConsoleClaim::new(
                 own_console,
-                foreground_of(&held_terminal),
+                Foreground::from(&held_terminal),
                 resume_marker_presence(),
                 console_look(stdin_terminal, hosted_look),
             ),
@@ -164,10 +171,10 @@ impl<Manager: ServiceManager> LiveRuntime<Manager> {
             stdin_terminal,
             held_terminal,
             kernel,
-            console_contents: ConsoleContents::of(stdin_terminal),
+            console_contents: ConsoleContents::open_for_terminal(stdin_terminal),
             hosted_look,
         };
-        (runtime, model)
+        StartedScreen { runtime, model }
     }
 }
 
@@ -202,7 +209,7 @@ where
                 HeldTerminal::Hosted | HeldTerminal::StayingBehind => Vec::new(),
             }),
             Command::QuietKernel => {
-                let _ = self.kernel.keep_quiet();
+                self.kernel.keep_quiet();
                 Performed::Now(Vec::new())
             }
             Command::InspectConsole => Performed::Now(vec![Message::ConsoleInspected {

@@ -96,23 +96,25 @@ fn console_finding_for(unpacked_initramfs: &Path) -> io::Result<HealthFinding> {
         read => read?,
     };
     let ordered_units = units_ordered_around(&packed_unit);
-    let blocked_units = UNIT_DIRECTORIES_IN_INITRAMFS
+    let console_units = UNIT_DIRECTORIES_IN_INITRAMFS
         .iter()
         .map(|unit_directory| console_units_in(&unpacked_initramfs.join(unit_directory)))
-        .collect::<io::Result<Vec<_>>>()?
+        .collect::<io::Result<Vec<_>>>()?;
+    let blocked_units: BTreeSet<_> = console_units
         .into_iter()
         .flatten()
         .filter(|console_unit| !ordered_units.contains(console_unit))
-        .collect::<BTreeSet<_>>();
+        .collect();
     if blocked_units.is_empty() {
         return Ok(HealthFinding::healthy(
             "every unit in the initramfs that reads the console runs before bootvine".to_owned(),
         ));
     }
+    let blocked_unit_names: Vec<_> = blocked_units.into_iter().collect();
     Ok(HealthFinding::unhealthy(
         format!(
             "the initramfs has units that would wait for the console bootvine holds: {}",
-            blocked_units.into_iter().collect::<Vec<_>>().join(", ")
+            blocked_unit_names.join(", ")
         ),
         format!("{REBUILD_INITRAMFS}; if they remain, report them at {ISSUE_TRACKER}"),
     ))

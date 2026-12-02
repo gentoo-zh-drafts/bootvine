@@ -407,7 +407,9 @@ fn shutdown_announces_the_handover_once_the_manager_exits() {
 
 #[test]
 fn the_timeline_keeps_only_the_slowest_finished_runs() {
-    let quick_units: Vec<String> = (0..10).map(|n| format!("run{n:02}.service")).collect();
+    let quick_units: Vec<String> = (0..10)
+        .map(|index| format!("run{index:02}.service"))
+        .collect();
     let after: Vec<&str> = quick_units
         .iter()
         .map(String::as_str)

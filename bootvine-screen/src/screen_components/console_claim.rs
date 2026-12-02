@@ -143,10 +143,6 @@ impl ConsoleClaim {
         };
     }
 
-    pub fn reclaimed(&mut self) {
-        self.request(Refresh::Repaint);
-    }
-
     pub fn marker_seen(&mut self, marker: MarkerPresence) {
         self.lending = match (marker, self.lending) {
             (MarkerPresence::Present, _) => Lending::Lent,
@@ -190,10 +186,6 @@ impl ConsoleClaim {
             self.request(Refresh::Clear);
         }
     }
-
-    pub fn release(&mut self) {
-        self.foreground = Foreground::StayingBehind;
-    }
 }
 
 #[cfg(test)]
@@ -217,7 +209,7 @@ mod tests {
         console.marker_seen(MarkerPresence::Present);
         assert_eq!(console.terminal_switched(1), TerminalSwitch::Ignored);
         console.marker_seen(MarkerPresence::Absent);
-        console.release();
+        console.foreground = Foreground::StayingBehind;
         assert_eq!(console.terminal_switched(1), TerminalSwitch::Ignored);
     }
 
@@ -252,7 +244,7 @@ mod tests {
     #[test]
     fn coming_forward_after_another_agents_prompt_clears_the_screen() {
         let mut console = holding_console();
-        console.release();
+        console.foreground = Foreground::StayingBehind;
         assert_eq!(console.foreground_move(1), ForegroundMove::Stay);
         assert_eq!(console.foreground_move(0), ForegroundMove::TakeForeground);
         console.foreground_taken(ForegroundOutcome::Taken);
@@ -279,7 +271,7 @@ mod tests {
     #[test]
     fn a_console_left_behind_stays_behind_whatever_the_placement() {
         let mut console = holding_console();
-        console.release();
+        console.foreground = Foreground::StayingBehind;
         console.own_terminal_placed(OwnTerminalPlacement::Behind);
         assert_eq!(console.own_terminal_switch(), OwnTerminalSwitch::Settled);
         console.own_terminal_placed(OwnTerminalPlacement::InFront);

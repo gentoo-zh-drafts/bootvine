@@ -62,12 +62,6 @@ pub(super) enum KernelConsole {
     LeftAsIs,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum KernelLoudness {
-    Unchanged,
-    QuietedAgain,
-}
-
 pub(crate) fn console_level() -> io::Result<String> {
     let levels = fs::read_to_string(KERNEL_PRINTK)?;
     Ok(levels
@@ -84,15 +78,14 @@ impl QuietKernelConsole {
         Ok(Self { previous_level })
     }
 
-    fn keep_quiet(&mut self) -> KernelLoudness {
+    fn keep_quiet(&mut self) {
         let level = console_level().expect("printk stays readable once bootvine quieted it");
         if level == ALERTS_ONLY {
-            return KernelLoudness::Unchanged;
+            return;
         }
         fs::write(KERNEL_PRINTK, ALERTS_ONLY)
             .expect("printk stays writable once bootvine quieted it");
         self.previous_level = level;
-        KernelLoudness::QuietedAgain
     }
 }
 
@@ -106,10 +99,10 @@ impl KernelConsole {
         }
     }
 
-    pub(super) fn keep_quiet(&mut self) -> KernelLoudness {
+    pub(super) fn keep_quiet(&mut self) {
         match self {
             Self::Quieted(quiet) => quiet.keep_quiet(),
-            Self::LeftAsIs => KernelLoudness::Unchanged,
+            Self::LeftAsIs => {}
         }
     }
 

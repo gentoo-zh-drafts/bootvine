@@ -1,8 +1,3 @@
-#![expect(
-    unsafe_code,
-    reason = "the virtual console ioctls have no safe binding in rustix"
-)]
-
 use std::ptr;
 
 use rustix::{
@@ -40,6 +35,10 @@ enum UnicodeMapRead {
     NeedsRoom { pair_count: u16 },
 }
 
+#[expect(
+    unsafe_code,
+    reason = "the virtual console ioctls have no safe binding in rustix"
+)]
 fn read_unicode_map(unicode_pairs: &mut [UnicodePair]) -> Result<UnicodeMapRead, Errno> {
     let mut unicode_map = UnicodeMap {
         count: u16::try_from(unicode_pairs.len())
@@ -83,11 +82,19 @@ pub(super) fn console_unicode_pairs() -> Result<Vec<UnicodePair>, Errno> {
     }
 }
 
+#[expect(
+    unsafe_code,
+    reason = "the virtual console ioctls have no safe binding in rustix"
+)]
 pub(super) fn active_virtual_console() -> Result<u16, Errno> {
     let state: VtState = unsafe { ioctl(stdin(), Getter::<VT_GETSTATE, VtState>::new()) }?;
     Ok(state.active)
 }
 
+#[expect(
+    unsafe_code,
+    reason = "the virtual console ioctls have no safe binding in rustix"
+)]
 pub(super) fn activate_virtual_console(number: u16) -> Result<(), Errno> {
     unsafe {
         ioctl(

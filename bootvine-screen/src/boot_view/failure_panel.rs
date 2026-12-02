@@ -1,12 +1,6 @@
 use std::iter::once;
 
-use ratatui_core::{
-    buffer::Buffer,
-    layout::Rect,
-    style::Stylize,
-    text::{Line, Span},
-    widgets::Widget,
-};
+use ratatui_core::{buffer::Buffer, layout::Rect, style::Stylize, text::Line, widgets::Widget};
 use ratatui_widgets::paragraph::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
@@ -77,15 +71,13 @@ impl FailurePanel<'_> {
         };
         let reason_span =
             (!reason.is_empty()).then(|| format!("{TEXT_GAP}{reason}").fg(self.colors.reason));
-        Line::from(
-            [
-                marker.fg(self.colors.unit),
-                label.fg(self.colors.unit).bold(),
-            ]
-            .into_iter()
-            .chain(reason_span)
-            .collect::<Vec<Span>>(),
-        )
+        [
+            marker.fg(self.colors.unit),
+            label.fg(self.colors.unit).bold(),
+        ]
+        .into_iter()
+        .chain(reason_span)
+        .collect()
     }
 
     fn block(&self, failed: &FailedUnit, width: usize) -> Vec<Line<'static>> {

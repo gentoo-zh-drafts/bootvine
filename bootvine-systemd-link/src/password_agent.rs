@@ -24,16 +24,20 @@ use rustix::{
     io::Errno,
     process::{Pid, PidfdFlags, pidfd_open, test_kill_process},
 };
-use tokio::{io::unix::AsyncFd, time::sleep};
+use tokio::{
+    io::{Interest, unix::AsyncFd},
+    time::sleep,
+};
 use tracing::{info, warn};
 use zeroize::Zeroizing;
 
 use crate::{
     descriptor_streams::{
         BACKGROUND_CHECK_INTERVAL, DirectoryChange, DirectoryWatch, items_when_readable,
-        periodic_inputs, readable_source,
+        periodic_inputs,
     },
     monotonic_clock::monotonic_now,
+    stable_descriptor_registration::register_descriptor,
 };
 
 const REQUESTS: &str = "/run/systemd/ask-password";
@@ -239,8 +243,11 @@ pub(crate) fn until_abandoned(
         Some(asker) => match pidfd_open(asker, PidfdFlags::NONBLOCK) {
             Err(Errno::SRCH) => AskerWatch::AlreadyGone,
             opened => AskerWatch::Watching(
-                readable_source(opened.expect("a pidfd opens for any live process"))
-                    .expect("the runtime accepts a pidfd"),
+                register_descriptor(
+                    opened.expect("a pidfd opens for any live process"),
+                    Interest::READABLE,
+                )
+                .expect("the runtime accepts a pidfd"),
             ),
         },
     };

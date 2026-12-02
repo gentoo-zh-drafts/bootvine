@@ -39,13 +39,13 @@ impl From<&[String]> for HookPlacement {
 }
 
 fn hook_assignments(config_text: &str) -> Vec<Vec<String>> {
-    let uncommented = config_text
+    let uncommented: String = config_text
         .lines()
         .map(str::trim_start)
         .filter(|line| !line.starts_with('#'))
-        .collect::<Vec<_>>()
-        .join("\n");
-    format!("\n{uncommented}")
+        .flat_map(|line| ["\n", line])
+        .collect();
+    uncommented
         .split("\nHOOKS=(")
         .skip(1)
         .map(|assignment| {
@@ -89,8 +89,8 @@ fn drop_in_paths() -> Result<BTreeSet<PathBuf>, InstallError> {
                 .then_some(path))
         })
         .filter_map(Result::transpose)
-        .collect::<io::Result<_>>()
-        .map_err(directory_error)
+        .map(|path| path.map_err(directory_error))
+        .collect()
 }
 
 fn config_texts() -> Result<Vec<String>, InstallError> {

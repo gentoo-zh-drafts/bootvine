@@ -12,7 +12,10 @@ use std::{
 use clap::{Args, ValueEnum};
 use rustix::process::geteuid;
 
-use crate::system_install::install_error::{InstallError, InstallProgram};
+use crate::{
+    console_session::service_manager::OPENRC_RUNLEVEL_FILE,
+    system_install::install_error::{InstallError, InstallProgram},
+};
 
 pub(super) const DRACUT_MODULE_DIR: &str = "/usr/lib/dracut/modules.d/90bootvine";
 const DRACUT_CONF: &str = "/etc/dracut.conf.d/bootvine.conf";
@@ -53,7 +56,6 @@ pub(super) const OPENRC_SCRIPT: PackagedUnit = PackagedUnit {
 };
 pub(super) const OPENRC_SERVICE: &str = "bootvine";
 pub(super) const OPENRC_RUNLEVEL: &str = "sysinit";
-const OPENRC_RUNLEVEL_FILE: &str = "/run/openrc/softlevel";
 
 #[derive(Args)]
 pub struct InstallTarget {

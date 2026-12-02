@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, convert::Infallible, str::FromStr};
+use std::collections::BTreeMap;
 
 const LINE_PREFIX: &str = "depinfo_";
 const SERVICE_FIELD: &str = "service";
@@ -104,10 +104,8 @@ impl<'cache> IndexedServices<'cache> {
     }
 }
 
-impl FromStr for DependencyTree {
-    type Err = Infallible;
-
-    fn from_str(cache: &str) -> Result<Self, Infallible> {
+impl From<&str> for DependencyTree {
+    fn from(cache: &str) -> Self {
         let indexed_services = cache
             .lines()
             .filter_map(cache_line)
@@ -125,7 +123,7 @@ impl FromStr for DependencyTree {
                 );
                 services
             });
-        Ok(Self { services })
+        Self { services }
     }
 }
 
@@ -145,8 +143,7 @@ depinfo_1_keyword_0='-docker'
 ";
 
     fn parsed() -> DependencyTree {
-        let Ok(dependency_tree) = SAMPLE_CACHE.parse();
-        dependency_tree
+        DependencyTree::from(SAMPLE_CACHE)
     }
 
     #[test]

@@ -240,7 +240,7 @@ fn follow_console_prompt(model: &mut Model, prompt: ConsolePrompt) -> Vec<Comman
     match prompt {
         ConsolePrompt::Showing if model.console.foreground != Foreground::StayingBehind => {
             info!("another program is prompting on the console, stepping aside");
-            model.console.release();
+            model.console.foreground = Foreground::StayingBehind;
             vec![Command::StepAside]
         }
         ConsolePrompt::Absent
@@ -254,7 +254,7 @@ fn follow_console_prompt(model: &mut Model, prompt: ConsolePrompt) -> Vec<Comman
 
 fn leave_console_to_another_program(model: &mut Model) -> Vec<Command> {
     info!("another program took the console, leaving it there");
-    model.console.release();
+    model.console.foreground = Foreground::StayingBehind;
     model.handover = Handover::Ended(WatchEnding::BootCompleted);
     vec![Command::StayInFront]
 }
@@ -286,7 +286,7 @@ fn display_manager_answered(model: &mut Model, display_manager: DisplayManager) 
     match display_manager {
         DisplayManager::Running => leave_console_to_another_program(model),
         DisplayManager::NotRunning => {
-            model.console.reclaimed();
+            model.console.request(Refresh::Repaint);
             vec![Command::ActivateOwnTerminal]
         }
     }
@@ -644,7 +644,7 @@ mod tests {
     #[test]
     fn bootvine_comes_forward_once_another_agents_prompt_is_gone() {
         let mut model = watching_model();
-        model.console.release();
+        model.console.foreground = Foreground::StayingBehind;
         assert_eq!(
             update(
                 &mut model,

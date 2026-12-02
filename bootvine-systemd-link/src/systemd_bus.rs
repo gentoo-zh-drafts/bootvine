@@ -1,7 +1,7 @@
 use std::{
     fmt::{self, Display, Formatter},
     future::{Future, pending, ready},
-    io, mem,
+    io, iter, mem,
     num::NonZeroUsize,
     pin::pin,
     time::Duration,
@@ -526,11 +526,15 @@ impl BusConnection {
     }
 
     pub(crate) fn take_signals(&mut self) -> SignalBatch {
-        while let SignalStreamState::Open = self.signal_stream_state
-            && let Some(next_message) = self.signal_stream.next().now_or_never()
-        {
-            self.keep_arrived_signal(SignalArrival::from(next_message));
-        }
+        iter::from_fn(|| match self.signal_stream_state {
+            SignalStreamState::Open => {
+                let next_message = self.signal_stream.next().now_or_never()?;
+                self.keep_arrived_signal(SignalArrival::from(next_message));
+                Some(())
+            }
+            SignalStreamState::Ended => None,
+        })
+        .for_each(drop);
         let signals = mem::take(&mut self.early_signals);
         match self.signal_stream_state {
             SignalStreamState::Open => SignalBatch::Open(signals),

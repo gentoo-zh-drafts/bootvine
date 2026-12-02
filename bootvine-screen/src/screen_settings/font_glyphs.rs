@@ -269,7 +269,7 @@ impl Glyphs {
                 growing_tip: [block::NINE_LEVELS, block::THREE_LEVELS]
                     .iter()
                     .map(growing_tip_from)
-                    .find(|tip| tip.iter().all(|eighth| covers(*eighth)))
+                    .find(|tip| tip.iter().copied().all(&covers))
                     .map_or(GrowingTip::Missing, GrowingTip::Eighths),
                 stage_done_mark: symbol(&BEAD),
             }
@@ -298,7 +298,7 @@ impl Glyphs {
             ellipsis: text(&ELLIPSIS),
             chain_link: text(&CHAIN_LINK),
             separator: text(&SEPARATOR),
-            spinner: if NERD_FONT_SPINNER.iter().all(|frame| covers(*frame)) {
+            spinner: if NERD_FONT_SPINNER.iter().copied().all(&covers) {
                 &NERD_FONT_SPINNER
             } else {
                 &PLAIN_SPINNER

@@ -309,7 +309,7 @@ impl BootState {
                 .finished_stages
                 .iter()
                 .map(|stage| stage.finished_units)
-                .sum::<usize>(),
+                .sum(),
             failed: self.failed.len(),
             ..Tally::default()
         };
@@ -340,11 +340,20 @@ mod tests {
         },
     };
 
-    fn failure_kinds(state: &BootState) -> Vec<(&str, FailureKind)> {
+    #[derive(Debug, PartialEq, Eq)]
+    struct KindOfFailure<'state> {
+        unit: &'state str,
+        kind: FailureKind,
+    }
+
+    fn failure_kinds(state: &BootState) -> Vec<KindOfFailure<'_>> {
         state
             .failed
             .iter()
-            .map(|failed| (failed.unit.as_str(), failed.kind))
+            .map(|failed| KindOfFailure {
+                unit: &failed.unit,
+                kind: failed.kind,
+            })
             .collect()
     }
 
@@ -356,8 +365,14 @@ mod tests {
         assert_eq!(
             failure_kinds(&state),
             [
-                ("nm.service", FailureKind::TimedOut),
-                ("nm-wait.service", FailureKind::DependencyFailed),
+                KindOfFailure {
+                    unit: "nm.service",
+                    kind: FailureKind::TimedOut
+                },
+                KindOfFailure {
+                    unit: "nm-wait.service",
+                    kind: FailureKind::DependencyFailed
+                },
             ]
         );
     }
@@ -386,11 +401,20 @@ mod tests {
                 ..Activity::default()
             },
         );
-        assert_eq!(failure_kinds(&state), [("nm.service", FailureKind::Broke)]);
+        assert_eq!(
+            failure_kinds(&state),
+            [KindOfFailure {
+                unit: "nm.service",
+                kind: FailureKind::Broke
+            }]
+        );
         state.finish_job(4, JobResult::Timeout, 2000 * MS);
         assert_eq!(
             failure_kinds(&state),
-            [("nm.service", FailureKind::TimedOut)]
+            [KindOfFailure {
+                unit: "nm.service",
+                kind: FailureKind::TimedOut
+            }]
         );
         assert_eq!(state.tally().failed, 1);
     }

@@ -225,13 +225,8 @@ impl Widget for Timeline<'_> {
             .collect();
         let [_, entry_labels_area] =
             label_area.layout(&Layout::vertical([Length(TEXT_ROW_HEIGHT), Fill(1)]));
-        Paragraph::new(
-            entries
-                .iter()
-                .map(|entry| entry.label.clone())
-                .collect::<Vec<_>>(),
-        )
-        .render(entry_labels_area, buf);
+        let entry_labels: Vec<_> = entries.iter().map(|entry| entry.label.clone()).collect();
+        Paragraph::new(entry_labels).render(entry_labels_area, buf);
         let axis = TimeAxis::new(self.origin, self.now, bar_area.width);
         #[expect(
             clippy::disallowed_methods,

@@ -1,8 +1,3 @@
-#![expect(
-    unsafe_code,
-    reason = "tokio registers descriptors only through an unsafe constructor"
-)]
-
 use std::{
     io,
     os::fd::{AsRawFd, OwnedFd},
@@ -24,6 +19,10 @@ impl StableDescriptor for OwnedFd {}
 impl sealed_descriptor::SealedDescriptor for DirectoryWatch {}
 impl StableDescriptor for DirectoryWatch {}
 
+#[expect(
+    unsafe_code,
+    reason = "tokio registers descriptors only through an unsafe constructor"
+)]
 pub(crate) fn register_descriptor<Descriptor: StableDescriptor>(
     descriptor: Descriptor,
     interest: Interest,

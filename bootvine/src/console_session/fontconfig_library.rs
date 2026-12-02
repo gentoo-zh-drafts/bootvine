@@ -1,5 +1,3 @@
-#![expect(unsafe_code, reason = "fontconfig is only reachable through its C API")]
-
 use std::{
     ffi::{CString, NulError, OsStr},
     os::unix::ffi::OsStrExt,
@@ -46,6 +44,7 @@ impl<Object> FontconfigObject<Object> {
 }
 
 impl<Object> Drop for FontconfigObject<Object> {
+    #[expect(unsafe_code, reason = "fontconfig is only reachable through its C API")]
     fn drop(&mut self) {
         unsafe { (self.destroy)(self.pointer.as_ptr()) }
     }
@@ -57,6 +56,7 @@ pub(super) struct FontCoverage {
 }
 
 impl FontCoverage {
+    #[expect(unsafe_code, reason = "fontconfig is only reachable through its C API")]
     pub(super) fn contains(&self, symbol: char) -> bool {
         unsafe {
             (self.library.FcCharSetHasChar)(self.character_set.as_ptr(), u32::from(symbol)) != 0
@@ -74,6 +74,7 @@ fn loaded_library() -> Result<&'static Fc, FontProbeError> {
     }
 }
 
+#[expect(unsafe_code, reason = "fontconfig is only reachable through its C API")]
 pub(super) fn sorted_font_coverage(font_name: &OsStr) -> Result<FontCoverage, FontProbeError> {
     let library = loaded_library()?;
     let family = CString::new(font_name.as_bytes())?;

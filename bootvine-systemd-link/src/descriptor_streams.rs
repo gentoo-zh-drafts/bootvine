@@ -12,7 +12,7 @@ use rustix::{
     io::{Errno, read},
 };
 use tokio::{
-    io::{Interest, unix::AsyncFd},
+    io::Interest,
     time::{Interval, MissedTickBehavior, interval},
 };
 
@@ -88,17 +88,11 @@ where
     })
 }
 
-pub(crate) fn readable_source<Source: StableDescriptor>(
-    source: Source,
-) -> io::Result<AsyncFd<Source>> {
-    register_descriptor(source, Interest::READABLE)
-}
-
 pub(crate) fn items_when_readable<Source: StableDescriptor, Item>(
     source: Source,
     read: impl Fn(&Source) -> Item,
 ) -> io::Result<impl Stream<Item = Item>> {
-    let readiness = readable_source(source)?;
+    let readiness = register_descriptor(source, Interest::READABLE)?;
     Ok(stream::poll_fn(move |context| {
         readiness.poll_read_ready(context).map(|ready| {
             let mut guard = ready.expect("the runtime keeps polling a registered descriptor");

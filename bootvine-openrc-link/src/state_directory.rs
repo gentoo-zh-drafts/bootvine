@@ -99,7 +99,7 @@ pub(crate) struct ListedService {
     pub(crate) state: ServiceState,
 }
 
-fn entry_names(directory: &Path) -> Vec<String> {
+pub(crate) fn entry_names(directory: &Path) -> Vec<String> {
     let entries = match fs::read_dir(directory) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Vec::new(),
         listing => listing.expect("OpenRC's state and runlevel directories are readable"),
@@ -175,10 +175,6 @@ pub(crate) fn read_dependency_cache(paths: &OpenrcPaths) -> String {
             String::new()
         }
     }
-}
-
-pub(crate) fn runlevel_members(paths: &OpenrcPaths, runlevel: &str) -> Vec<String> {
-    entry_names(&paths.runlevel_root.join(runlevel))
 }
 
 const WATCHED_EVENTS: WatchMask = WatchMask::CREATE

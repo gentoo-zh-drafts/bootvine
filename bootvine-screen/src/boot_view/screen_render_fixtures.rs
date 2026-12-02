@@ -106,9 +106,9 @@ pub(super) fn ryzen_origin() -> BootOrigin {
 pub(super) fn screen_lines(buffer: &Buffer) -> Vec<String> {
     let area = buffer.area;
     (0..area.height)
-        .map(|y| {
+        .map(|row| {
             let line: String = (0..area.width)
-                .map(|x| buffer[(x, y)].symbol().to_owned())
+                .map(|column| buffer[(column, row)].symbol().to_owned())
                 .collect();
             line.trim_end().to_owned()
         })

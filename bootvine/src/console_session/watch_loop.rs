@@ -10,7 +10,7 @@ use tokio::runtime::Builder;
 use tracing::{info, warn};
 
 use crate::console_session::{
-    live_runtime::{LiveRuntime, LiveSettings},
+    live_runtime::{LiveRuntime, LiveSettings, StartedScreen},
     run_error::RunError,
     screen_loop::{ScreenRuntime, print_shell_summary, run_screen},
     service_manager::DetectedManager,
@@ -89,7 +89,10 @@ async fn watch_on_console<Manager: ServiceManager>(
 where
     Manager::ManagerError: Into<RunError>,
 {
-    let (mut runtime, mut model) = LiveRuntime::start(
+    let StartedScreen {
+        mut runtime,
+        mut model,
+    } = LiveRuntime::start(
         service_manager,
         LiveSettings {
             scope: settings.scope,

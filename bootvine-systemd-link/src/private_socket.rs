@@ -1,5 +1,5 @@
 use std::{
-    io,
+    io, iter,
     os::fd::{BorrowedFd, OwnedFd},
 };
 
@@ -185,46 +185,71 @@ fn framed_message_length(bytes: &[u8]) -> FramedBytes {
     }
 }
 
+struct TextValue {
+    start: usize,
+    length: usize,
+}
+
+struct HeaderField {
+    code: u8,
+    text: TextValue,
+    next_start: usize,
+}
+
+fn header_field_at(message: &[u8], start: usize, order: &ByteOrder) -> Option<HeaderField> {
+    let &[code, 1, value_type, 0] = message.get(start..start + 4)? else {
+        return None;
+    };
+    let value_start = start + 4;
+    let text = match value_type {
+        b's' | b'o' => TextValue {
+            start: value_start + 4,
+            length: read_u32(message, value_start, order)?,
+        },
+        b'g' => TextValue {
+            start: value_start + 1,
+            length: usize::from(*message.get(value_start)?),
+        },
+        b'u' => TextValue {
+            start: value_start,
+            length: 4,
+        },
+        _ => return None,
+    };
+    let value_end = match value_type {
+        b'u' => text.start + text.length,
+        _ => text.start + text.length + 1,
+    };
+    Some(HeaderField {
+        code,
+        text,
+        next_start: value_end.next_multiple_of(8),
+    })
+}
+
+fn sender_name_in(message: &[u8]) -> Option<TextValue> {
+    let order = byte_order_of(message)?;
+    let fields_end = PRIMARY_HEADER_LENGTH + read_u32(message, 12, &order)?;
+    let field_within = |start: usize| {
+        (start + 4 <= fields_end)
+            .then(|| header_field_at(message, start, &order))
+            .flatten()
+    };
+    iter::successors(field_within(PRIMARY_HEADER_LENGTH), |field| {
+        field_within(field.next_start)
+    })
+    .find(|field| field.code == SENDER_FIELD_CODE)
+    .map(|field| field.text)
+}
+
 fn relabel_well_known_sender(message: &mut [u8]) {
-    let Some(order) = byte_order_of(message) else {
-        return;
-    };
-    let Some(fields_length) = read_u32(message, 12, &order) else {
-        return;
-    };
-    let fields_end = PRIMARY_HEADER_LENGTH + fields_length;
-    let mut field_start = PRIMARY_HEADER_LENGTH;
-    while field_start + 4 <= fields_end {
-        let Some(&[code, 1, value_type, 0]) = message.get(field_start..field_start + 4) else {
-            return;
-        };
-        let value_start = field_start + 4;
-        let value_end = match value_type {
-            b's' | b'o' => {
-                let Some(text_length) = read_u32(message, value_start, &order) else {
-                    return;
-                };
-                if code == SENDER_FIELD_CODE
-                    && text_length >= 2
-                    && let Some(name) =
-                        message.get_mut(value_start + 4..value_start + 4 + text_length)
-                    && name[0] != UNIQUE_NAME_MARKER
-                    && name[1] != b'.'
-                {
-                    name[0] = UNIQUE_NAME_MARKER;
-                }
-                value_start + 4 + text_length + 1
-            }
-            b'g' => {
-                let Some(&signature_length) = message.get(value_start) else {
-                    return;
-                };
-                value_start + 1 + usize::from(signature_length) + 1
-            }
-            b'u' => value_start + 4,
-            _ => return,
-        };
-        field_start = value_end.next_multiple_of(8);
+    if let Some(TextValue { start, length }) = sender_name_in(message)
+        && length >= 2
+        && let Some(name) = message.get_mut(start..start + length)
+        && name[0] != UNIQUE_NAME_MARKER
+        && name[1] != b'.'
+    {
+        name[0] = UNIQUE_NAME_MARKER;
     }
 }
 

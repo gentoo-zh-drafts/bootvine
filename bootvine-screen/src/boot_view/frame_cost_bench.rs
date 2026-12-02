@@ -1,8 +1,4 @@
 #![cfg(test)]
-#![expect(
-    clippy::print_stdout,
-    reason = "the benchmark reports its timings when run by hand"
-)]
 
 use std::{
     hint::black_box,
@@ -57,6 +53,10 @@ fn crowded_boot() -> BootState {
     state
 }
 
+#[expect(
+    clippy::print_stdout,
+    reason = "the benchmark reports its timings when run by hand"
+)]
 fn report_timed_draws(label: &str, mut work: impl FnMut(Duration)) {
     let mut timings: Vec<Duration> = (0..DRAW_COUNT)
         .map(|draw| {

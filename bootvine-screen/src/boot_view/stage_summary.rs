@@ -166,6 +166,7 @@ impl Stages<'_> {
 
 impl Widget for Stages<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        Paragraph::new(self.finished_phases().collect::<Vec<_>>()).render(area, buf);
+        let finished_phases: Vec<_> = self.finished_phases().collect();
+        Paragraph::new(finished_phases).render(area, buf);
     }
 }

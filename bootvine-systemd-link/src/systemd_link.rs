@@ -32,12 +32,18 @@ use crate::{
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SystemdLink;
 
-async fn system_connection() -> Result<BusConnection, LinkFailure> {
-    BusConnection::open(Scope::System).await
+async fn queried_boot_progress() -> Result<BootProgress, LinkFailure> {
+    BusConnection::open(Scope::System)
+        .await?
+        .boot_progress()
+        .await
 }
 
 async fn queried_shell_start() -> Result<ShellStart, LinkFailure> {
-    let jobs = system_connection().await?.list_jobs().await?;
+    let jobs = BusConnection::open(Scope::System)
+        .await?
+        .list_jobs()
+        .await?;
     let starting = jobs
         .iter()
         .any(|job| job.kind == JobKind::BringsUp && SHELL_UNITS.contains(&job.unit.as_str()));
@@ -49,7 +55,10 @@ async fn queried_shell_start() -> Result<ShellStart, LinkFailure> {
 }
 
 async fn queried_display_manager() -> Result<DisplayManager, LinkFailure> {
-    let UnitLookup::Loaded(fetched) = system_connection().await?.fetch_unit(HANDOFF_UNIT).await?
+    let UnitLookup::Loaded(fetched) = BusConnection::open(Scope::System)
+        .await?
+        .fetch_unit(HANDOFF_UNIT)
+        .await?
     else {
         return Ok(DisplayManager::NotRunning);
     };
@@ -83,11 +92,7 @@ impl ServiceManager for SystemdLink {
     }
 
     async fn boot_progress(&self) -> BootProgress {
-        let asked_progress = match system_connection().await {
-            Ok(mut connection) => connection.boot_progress().await,
-            Err(unreachable) => Err(unreachable),
-        };
-        match asked_progress {
+        match queried_boot_progress().await {
             Ok(boot_progress) => boot_progress,
             Err(error) => {
                 warn!(error = %error, "could not ask systemd whether the boot finished");

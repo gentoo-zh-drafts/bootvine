@@ -308,10 +308,10 @@ impl UnitTree<'_> {
 
     fn chained_label(&self, row: &TreeRow, room: usize) -> String {
         let link = format!(" {} ", self.glyphs.chain_link);
-        let full: String = once(row.label.as_str())
+        let chained_labels: Vec<_> = once(row.label.as_str())
             .chain(row.chain.iter().map(String::as_str))
-            .collect::<Vec<_>>()
-            .join(&link);
+            .collect();
+        let full = chained_labels.join(&link);
         let label = match row.chain.as_slice() {
             [_, .., last] if full.width() > room => {
                 format!("{}{link}{}{link}{last}", row.label, self.glyphs.ellipsis)

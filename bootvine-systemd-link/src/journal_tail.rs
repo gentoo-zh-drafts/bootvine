@@ -193,12 +193,12 @@ impl From<&EntryRef> for EntryRole {
 }
 
 fn printable_line(message: &str) -> String {
-    strip_ansi_escapes::strip_str(message.lines().next().unwrap_or_default())
-        .chars()
-        .filter(|character| !character.is_control())
-        .collect::<String>()
-        .trim_end()
-        .to_owned()
+    let printable: String =
+        strip_ansi_escapes::strip_str(message.lines().next().unwrap_or_default())
+            .chars()
+            .filter(|character| !character.is_control())
+            .collect();
+    printable.trim_end().to_owned()
 }
 
 #[cfg(test)]

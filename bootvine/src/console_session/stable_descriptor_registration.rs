@@ -1,8 +1,3 @@
-#![expect(
-    unsafe_code,
-    reason = "tokio registers descriptors only through an unsafe constructor"
-)]
-
 use std::{
     fs::File,
     io::{self, Stdin},
@@ -23,6 +18,10 @@ impl StableDescriptor for File {}
 impl sealed_descriptor::SealedDescriptor for Stdin {}
 impl StableDescriptor for Stdin {}
 
+#[expect(
+    unsafe_code,
+    reason = "tokio registers descriptors only through an unsafe constructor"
+)]
 pub(crate) fn register_descriptor<Descriptor: StableDescriptor>(
     descriptor: Descriptor,
     interest: Interest,
