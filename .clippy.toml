@@ -1,4 +1,13 @@
+allowed-idents-below-min-chars = []
+max-fn-params-bools = 0
+max-struct-bools = 0
+
 disallowed-methods = [
+  { path = "core::result::Result::is_err", reason = "this drops the error without a decision; match the expected error or pass it on with ?" },
+  { path = "core::result::Result::is_ok", reason = "this drops the error without a decision; match the expected error or pass it on with ?" },
+  { path = "core::result::Result::unwrap_or", reason = "this replaces an error silently; match the expected error, pass it on with ?, or bound the value first and expect" },
+  { path = "core::result::Result::unwrap_or_default", reason = "this replaces an error silently; match the expected error, pass it on with ?, or bound the value first and expect" },
+  { path = "ratatui::restore", reason = "this prints and drops its error; use try_restore", replacement = "ratatui::try_restore" },
   { path = "u8::saturating_add", reason = "saturating hides an overflow or underflow behind a clamped value; use checked_* and pass the error on or expect, or #[expect] it with the reason clamping is the meaning", replacement = "checked_add" },
   { path = "u8::saturating_sub", reason = "saturating hides an overflow or underflow behind a clamped value; use checked_* and pass the error on or expect, or #[expect] it with the reason clamping is the meaning", replacement = "checked_sub" },
   { path = "u8::saturating_mul", reason = "saturating hides an overflow or underflow behind a clamped value; use checked_* and pass the error on or expect, or #[expect] it with the reason clamping is the meaning", replacement = "checked_mul" },

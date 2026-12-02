@@ -1,0 +1,52 @@
+id: string-in-error
+language: rust
+severity: error
+message: "An error that carries a string cannot be matched on."
+note: "Use a variant per cause, carrying the typed source."
+files:
+  - "*/src/**/*.rs"
+rule:
+  any:
+    - kind: field_declaration
+      has:
+        field: type
+        pattern:
+          context: "fn text() -> String {}"
+          selector: type_identifier
+    - kind: ordered_field_declaration_list
+      has:
+        pattern:
+          context: "fn text() -> String {}"
+          selector: type_identifier
+        stopBy: end
+  inside:
+    stopBy: end
+    any:
+      - kind: struct_item
+      - kind: enum_item
+    all:
+      - any:
+          - follows:
+              kind: attribute_item
+              has:
+                pattern: Error
+                stopBy: end
+              stopBy:
+                not:
+                  kind: attribute_item
+          - all:
+              - has:
+                  field: name
+                  pattern: $ERROR
+              - precedes:
+                  kind: impl_item
+                  all:
+                    - has:
+                        field: trait
+                        pattern:
+                          context: "fn failed() -> Error {}"
+                          selector: type_identifier
+                    - has:
+                        field: type
+                        pattern: $ERROR
+                  stopBy: end

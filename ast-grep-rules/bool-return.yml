@@ -1,0 +1,33 @@
+id: bool-return
+language: rust
+severity: error
+message: "A bool return value does not say what true means."
+note: "Return an enum that names the outcomes, or compare the variant at the use site; is_empty and contains stay, as do methods a trait dictates."
+files:
+  - "*/src/**/*.rs"
+rule:
+  any:
+    - kind: function_item
+    - kind: function_signature_item
+  all:
+    - has:
+        field: return_type
+        pattern:
+          context: "fn answer() -> bool {}"
+          selector: primitive_type
+    - not:
+        has:
+          field: name
+          any:
+            - pattern: is_empty
+            - pattern: contains
+    - not:
+        inside:
+          kind: impl_item
+          has:
+            field: trait
+            any:
+              - kind: type_identifier
+              - kind: generic_type
+              - kind: scoped_type_identifier
+          stopBy: end

@@ -1,0 +1,7 @@
+id: explicit-loop
+valid:
+  - "fn total(list: &[u32]) -> u32 { list.iter().sum() }"
+  - "async fn fill(reader: Reader) { while reader.is_empty() { reader.read().await; } }"
+invalid:
+  - "fn total(list: &[u32]) { for entry in list { count(entry); } }"
+  - "fn drain(queue: &mut Queue) { while let Some(entry) = queue.pop() { count(entry); } }"

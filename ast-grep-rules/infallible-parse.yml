@@ -1,0 +1,11 @@
+id: infallible-parse
+language: rust
+severity: error
+message: "A conversion that always succeeds is not a parse."
+note: "Implement From instead of FromStr."
+files:
+  - "*/src/**/*.rs"
+rule:
+  any:
+    - pattern: type Err = Infallible;
+    - pattern: type Err = std::convert::Infallible;

@@ -1,0 +1,12 @@
+id: hand-written-saturation
+language: rust
+severity: error
+message: "This is saturating arithmetic under another name."
+note: "Use the saturating method with an expect attribute that says why clamping is right, or handle the None."
+files:
+  - "*/src/**/*.rs"
+rule:
+  any:
+    - pattern: $LEFT.checked_sub($RIGHT).unwrap_or($FALLBACK)
+    - pattern: $LEFT.checked_sub($RIGHT).unwrap_or_default()
+    - pattern: $LEFT.checked_add($RIGHT).unwrap_or($FALLBACK)

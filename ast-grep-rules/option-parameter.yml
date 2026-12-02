@@ -1,0 +1,24 @@
+id: option-parameter
+language: rust
+severity: error
+message: "An Option parameter makes the callee branch on what the caller knows."
+note: "Split the function per call path, or pass an enum that names the cases."
+files:
+  - "*/src/**/*.rs"
+rule:
+  kind: parameter
+  has:
+    field: type
+    pattern:
+      context: "struct Holder { held: Option<$INNER> }"
+      selector: generic_type
+  not:
+    inside:
+      kind: impl_item
+      has:
+        field: trait
+        any:
+          - kind: type_identifier
+          - kind: generic_type
+          - kind: scoped_type_identifier
+      stopBy: end

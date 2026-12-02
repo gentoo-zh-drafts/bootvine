@@ -1,0 +1,5 @@
+id: hand-written-saturation
+valid:
+  - "fn rest(end: Duration, now: Duration) -> Duration { end.checked_sub(now).expect(\"in order\") }"
+invalid:
+  - "fn rest(end: Duration, now: Duration) -> Duration { end.checked_sub(now).unwrap_or(Duration::ZERO) }"

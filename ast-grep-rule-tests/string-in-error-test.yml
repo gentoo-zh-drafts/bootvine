@@ -1,0 +1,10 @@
+id: string-in-error
+valid:
+  - "#[derive(Debug, thiserror::Error)]\nenum InstallError { File { path: PathBuf, source: io::Error } }"
+  - "struct FailureCause { reason: String }"
+  - "#[derive(Debug)]\nstruct Failure { reason: String }\nimpl Display for Failure {}"
+invalid:
+  - "#[derive(Debug, thiserror::Error)]\nenum InstallError { Spawn { program: String, source: io::Error } }"
+  - "#[derive(Debug, thiserror::Error)]\n#[error(\"other\")]\nenum LoadError { Other(String) }"
+  - "struct WatchFailure { pub reason: String }\nimpl Display for WatchFailure {}\nimpl Error for WatchFailure {}"
+  - "pub struct UnknownPhaseLabel(pub String);\nimpl Error for UnknownPhaseLabel {}"

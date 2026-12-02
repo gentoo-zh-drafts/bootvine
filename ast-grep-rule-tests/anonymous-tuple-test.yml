@@ -1,0 +1,11 @@
+id: anonymous-tuple
+valid:
+  - "fn start() -> StartedScreen { StartedScreen { runtime, model } }"
+  - "fn stream() { stream::unfold(watch, |watch| (item, watch)) }"
+  - "impl ReadHalf for Reader { fn recvmsg(&mut self) -> (usize, Vec<OwnedFd>) { (0, Vec::new()) } }"
+  - "fn paint() { backend.draw(cells.map(|cell| (column, row, cell))) }"
+invalid:
+  - "fn start() -> (Runtime, Model) { (runtime, model) }"
+  - "fn edges(list: Vec<Edge>) -> Vec<(u32, u32)> { Vec::new() }"
+  - "fn pairs() { list.iter().map(|edge| (edge.waiter, edge.dependency)) }"
+  - "fn pairs() { list.iter().map(|(key, value)| { let value = turn(value); (key, value) }) }"

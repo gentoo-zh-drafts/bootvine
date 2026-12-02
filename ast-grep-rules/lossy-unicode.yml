@@ -1,0 +1,9 @@
+id: lossy-unicode
+language: rust
+severity: error
+message: "This replaces invalid unicode silently, also on a CStr, which clippy cannot name."
+note: "Use to_str and pass the error on, or display() for text only shown to people."
+files:
+  - "*/src/**/*.rs"
+rule:
+  pattern: $TEXT.to_string_lossy()

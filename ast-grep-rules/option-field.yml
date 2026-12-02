@@ -1,0 +1,33 @@
+id: option-field
+language: rust
+severity: error
+message: "An Option field squeezes two kinds of value into one type."
+note: "Use an enum variant per state; structs that mirror an external format through Deserialize or clap are exempt."
+files:
+  - "*/src/**/*.rs"
+rule:
+  kind: field_declaration
+  has:
+    field: type
+    pattern:
+      context: "struct Holder { held: Option<$INNER> }"
+      selector: generic_type
+  not:
+    inside:
+      any:
+        - kind: struct_item
+        - kind: enum_item
+      stopBy: end
+      follows:
+        kind: attribute_item
+        has:
+          any:
+            - pattern: Deserialize
+            - pattern: DeserializeDict
+            - pattern: Parser
+            - pattern: Args
+            - pattern: Subcommand
+          stopBy: end
+        stopBy:
+          not:
+            kind: attribute_item

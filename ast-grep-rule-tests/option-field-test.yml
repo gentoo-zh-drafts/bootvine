@@ -1,0 +1,9 @@
+id: option-field
+valid:
+  - "struct Connection { address: SocketAddr }"
+  - "#[derive(Default, Deserialize)]\n#[serde(default)]\nstruct ConfigFile { colors: Option<Colors> }"
+  - "#[derive(Parser)]\nstruct CommandLine { target: Option<String> }"
+invalid:
+  - "struct Connection { socket: Option<TcpStream> }"
+  - "enum Shape { Circle { label: Option<Label> } }"
+  - "#[derive(Clone)]\npub struct Origin { pub system: Option<String> }"

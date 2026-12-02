@@ -12,11 +12,17 @@ rule:
         - not:
             pattern: $LOGGED.inspect_err($$$).ok()
     - kind: scoped_identifier
-      regex: ^Result::ok$
+      all:
+        - has:
+            field: path
+            pattern: Result
+        - has:
+            field: name
+            pattern: ok
   not:
     inside:
       kind: mod_item
       has:
         field: name
-        regex: ^tests$
+        pattern: tests
       stopBy: end

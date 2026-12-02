@@ -1,0 +1,12 @@
+id: collect-turbofish
+language: rust
+severity: error
+message: "A collect turbofish hides the target in the chain."
+note: "Let inference find the target, or annotate the binding; a Result collected straight into ? is exempt."
+files:
+  - "*/src/**/*.rs"
+rule:
+  pattern: $ITERATOR.collect::<$TARGET>()
+  not:
+    inside:
+      kind: try_expression

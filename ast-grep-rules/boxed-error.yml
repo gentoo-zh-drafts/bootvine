@@ -1,0 +1,25 @@
+id: boxed-error
+language: rust
+severity: error
+message: "A boxed error hides which errors can happen."
+note: "Add a variant to an error enum with a From conversion."
+files:
+  - "*/src/**/*.rs"
+rule:
+  any:
+    - kind: generic_type
+      all:
+        - has:
+            field: type
+            pattern:
+              context: "fn boxed() -> Box {}"
+              selector: type_identifier
+        - has:
+            kind: dynamic_type
+            stopBy: end
+            has:
+              pattern:
+                context: "fn failed() -> Error {}"
+                selector: type_identifier
+              stopBy: end
+    - pattern: io::Error::other

@@ -1,0 +1,8 @@
+id: boxed-error
+valid:
+  - "fn load() -> Result<Config, ConfigError> { read()? }"
+  - "fn load() -> Box<dyn Stream> { read() }"
+invalid:
+  - "fn load() -> Result<Config, Box<dyn Error>> { read()? }"
+  - "fn load() -> Box<dyn std::error::Error + Send> { read() }"
+  - "fn load() -> io::Result<Config> { read().map_err(io::Error::other) }"

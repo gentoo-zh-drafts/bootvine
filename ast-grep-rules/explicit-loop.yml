@@ -1,0 +1,15 @@
+id: explicit-loop
+language: rust
+severity: error
+message: "An explicit loop hides the data flow."
+note: "Use an iterator chain with for_each or try_for_each, or iter::from_fn for a drain; a while loop that awaits is exempt."
+files:
+  - "*/src/**/*.rs"
+rule:
+  any:
+    - kind: for_expression
+    - kind: while_expression
+      not:
+        has:
+          kind: await_expression
+          stopBy: end

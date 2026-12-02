@@ -1,0 +1,6 @@
+id: collect-turbofish
+valid:
+  - "fn names(list: &[Unit]) -> Vec<String> { list.iter().map(name).collect() }"
+  - "fn names(list: &[Unit]) -> io::Result<Vec<String>> { Ok(list.iter().map(name).collect::<io::Result<Vec<_>>>()?) }"
+invalid:
+  - "fn names(list: &[Unit]) -> String { list.iter().map(name).collect::<Vec<_>>().join(\", \") }"

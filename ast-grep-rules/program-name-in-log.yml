@@ -1,0 +1,23 @@
+id: program-name-in-log
+language: rust
+severity: error
+message: "The journal already records the program name."
+note: "Leave bootvine out of log messages; journald sets SYSLOG_IDENTIFIER."
+files:
+  - "*/src/**/*.rs"
+rule:
+  kind: macro_invocation
+  all:
+    - has:
+        field: macro
+        any:
+          - pattern: trace
+          - pattern: debug
+          - pattern: info
+          - pattern: warn
+          - pattern: error
+          - pattern: tracing::$LEVEL
+    - has:
+        kind: string_content
+        regex: \bbootvine\b
+        stopBy: end

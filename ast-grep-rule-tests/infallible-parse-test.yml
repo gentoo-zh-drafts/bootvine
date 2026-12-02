@@ -1,0 +1,5 @@
+id: infallible-parse
+valid:
+  - "impl FromStr for Phase { type Err = UnknownPhase; }"
+invalid:
+  - "impl FromStr for Tree { type Err = Infallible; }"

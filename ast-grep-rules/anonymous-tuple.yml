@@ -1,0 +1,45 @@
+id: anonymous-tuple
+language: rust
+severity: error
+message: "An anonymous tuple leaves its fields unnamed."
+note: "Return a struct with named fields; trait methods, stream::unfold and Backend::draw dictate theirs."
+files:
+  - "*/src/**/*.rs"
+rule:
+  any:
+    - kind: function_item
+      has:
+        field: return_type
+        any:
+          - kind: tuple_type
+          - has:
+              kind: tuple_type
+              stopBy: end
+      not:
+        inside:
+          kind: impl_item
+          has:
+            field: trait
+            any:
+              - kind: type_identifier
+              - kind: generic_type
+              - kind: scoped_type_identifier
+          stopBy: end
+    - kind: closure_expression
+      has:
+        field: body
+        any:
+          - kind: tuple_expression
+          - kind: block
+            has:
+              kind: tuple_expression
+              nthChild:
+                position: 1
+                reverse: true
+      not:
+        inside:
+          any:
+            - pattern: stream::unfold($$$)
+            - pattern: unfold($$$)
+            - pattern: $BACKEND.draw($$$)
+          stopBy: end

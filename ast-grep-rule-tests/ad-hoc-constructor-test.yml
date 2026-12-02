@@ -1,0 +1,5 @@
+id: ad-hoc-constructor
+valid:
+  - "impl From<Reading> for State { fn from(reading: Reading) -> Self { Self } }"
+invalid:
+  - "impl State { fn of(reading: Reading) -> Self { Self } }"

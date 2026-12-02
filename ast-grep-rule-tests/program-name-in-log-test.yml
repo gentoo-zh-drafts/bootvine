@@ -1,0 +1,5 @@
+id: program-name-in-log
+valid:
+  - "fn report() { info!(unit = reached, \"reached\"); }"
+invalid:
+  - "fn report() { info!(\"the kernel switched to bootvine's console\"); }"

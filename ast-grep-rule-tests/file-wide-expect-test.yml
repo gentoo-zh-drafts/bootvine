@@ -1,0 +1,5 @@
+id: file-wide-expect
+valid:
+  - "#[expect(unsafe_code, reason = \"ioctl\")]\nfn control() {}"
+invalid:
+  - "#![expect(unsafe_code, reason = \"ioctl\")]\nfn control() {}"

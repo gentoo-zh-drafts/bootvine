@@ -1,0 +1,13 @@
+id: file-wide-expect
+language: rust
+severity: error
+message: "A file-wide suppression covers sites its reason was not written for."
+note: "Put the expect on the statement or function that needs it."
+files:
+  - "*/src/**/*.rs"
+rule:
+  kind: inner_attribute_item
+  has:
+    kind: attribute
+    has:
+      pattern: expect

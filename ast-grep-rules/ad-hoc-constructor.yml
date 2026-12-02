@@ -1,0 +1,16 @@
+id: ad-hoc-constructor
+language: rust
+severity: error
+message: "A constructor named of hides a standard conversion."
+note: "Implement From, TryFrom or FromStr, or name the IO the function performs."
+files:
+  - "*/src/**/*.rs"
+rule:
+  kind: function_item
+  has:
+    field: name
+    regex: ^of(_.+)?$
+  inside:
+    kind: declaration_list
+    inside:
+      kind: impl_item

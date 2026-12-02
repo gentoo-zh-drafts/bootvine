@@ -1,0 +1,5 @@
+id: lossy-unicode
+valid:
+  - "fn host(name: &CStr) -> Result<&str, Utf8Error> { name.to_str() }"
+invalid:
+  - "fn host(name: &CStr) -> String { name.to_string_lossy().into_owned() }"

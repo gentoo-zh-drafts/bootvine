@@ -1,0 +1,24 @@
+id: ignored-error
+language: rust
+severity: error
+message: "This discards an error without a decision."
+note: "Match the expected error, pass the rest on with ?, or log it."
+files:
+  - "*/src/**/*.rs"
+rule:
+  any:
+    - kind: match_arm
+      has:
+        field: pattern
+        has:
+          pattern:
+            context: "match outcome { Err(_) => {} }"
+            selector: tuple_struct_pattern
+    - kind: let_condition
+      has:
+        field: pattern
+        pattern:
+          context: "if let Ok($VALUE) = outcome {}"
+          selector: tuple_struct_pattern
+    - pattern: $RESULT.unwrap_or_else(|_| $FALLBACK)
+    - pattern: $STREAM.ready_chunks($SIZE).map(drop)

@@ -1,0 +1,6 @@
+id: option-parameter
+valid:
+  - "fn send(message: Message) {}"
+  - "impl From<Option<Message>> for Arrival { fn from(next: Option<Message>) -> Self { Self::Ended } }"
+invalid:
+  - "fn send(message: Message, attachment: Option<Attachment>) {}"
