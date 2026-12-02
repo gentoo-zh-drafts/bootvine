@@ -27,13 +27,13 @@ use zbus::OwnedObjectPath;
 use crate::{
     bootvine_runs::WATCHING_MESSAGE,
     descriptor_streams::{BACKGROUND_CHECK_INTERVAL, CarriedItem, unfold_carrying},
+    failure_reason::FailureReason,
     journal_tail::settled_unit_messages,
     link_error::{LinkError, LinkFailure},
     monotonic_clock::monotonic_now,
     switch_root::Sysroot,
     systemd_bus::{
-        BusConnection, FailureReason, FetchedUnit, JobListing, Signal, SignalBatch, StatusOutput,
-        UnitLookup,
+        BusConnection, FetchedUnit, JobListing, Signal, SignalBatch, StatusOutput, UnitLookup,
     },
     systemd_names::systemd_unit_facts,
     systemd_vocabulary::{HANDOFF_UNIT, systemd_vocabulary},

@@ -1,43 +1,35 @@
 use std::{
     fmt::{self, Display, Formatter},
-    future::{Future, pending, ready},
-    io, iter, mem,
+    future::Future,
+    iter, mem,
     num::NonZeroUsize,
     pin::pin,
     time::Duration,
 };
 
-use bootvine_screen::{
-    boot_model::{
-        ActiveState, Activity, BootProgress, JobKind, JobResult, Scope, TimeLimit, TransitionTime,
-        UnitDescription, UnitFacts, UnitKind, UnitTimeouts,
-    },
-    screen_components::handover::StatusRelease,
-};
+use bootvine_screen::boot_model::{Activity, BootProgress, JobKind, JobResult, Scope, UnitFacts};
 use futures::{
     FutureExt, Stream, StreamExt,
     future::{Either, select},
     stream,
 };
 use serde::{Deserialize, Serialize};
-use tokio::{
-    net::UnixStream,
-    signal::unix::{Signal as OsSignal, SignalKind, signal},
-    time::timeout,
-};
-use tracing::{error, info, warn};
+use tokio::{net::UnixStream, time::timeout};
+use tracing::{info, warn};
 use zbus::{
-    Connection, DeserializeDict, DynamicType, MatchRule, Message, MessageStream, OwnedObjectPath,
-    OwnedVariant, Type, connection::Builder as ConnectionBuilder, message::Type as MessageType,
+    Connection, DynamicType, MatchRule, Message, MessageStream, OwnedObjectPath, OwnedVariant,
+    Type, connection::Builder as ConnectionBuilder, message::Type as MessageType,
     wire::DynamicDeserialize,
 };
 
 use crate::{
     descriptor_streams::{CarriedItem, unfold_carrying},
-    link_error::{LinkError, LinkFailure},
+    failure_reason::FailureReason,
+    link_error::LinkFailure,
     private_socket::SystemdPrivateSocket,
-    systemd_names::{
-        active_state_from, job_kind_from, job_result_from, systemd_unit_facts, unit_kind_of,
+    systemd_names::{job_kind_from, job_result_from, unit_kind_of},
+    unit_properties::{
+        UnitKindProperties, UnitProperties, kind_interface, unit_facts_from, unit_id,
     },
 };
 
@@ -45,41 +37,11 @@ const DESTINATION: &str = "org.freedesktop.systemd1";
 const MANAGER_PATH: &str = "/org/freedesktop/systemd1";
 const MANAGER_INTERFACE: &str = "org.freedesktop.systemd1.Manager";
 const UNIT_INTERFACE: &str = "org.freedesktop.systemd1.Unit";
-const SERVICE_INTERFACE: &str = "org.freedesktop.systemd1.Service";
-const MOUNT_INTERFACE: &str = "org.freedesktop.systemd1.Mount";
-const SWAP_INTERFACE: &str = "org.freedesktop.systemd1.Swap";
-const SOCKET_INTERFACE: &str = "org.freedesktop.systemd1.Socket";
 const JOB_INTERFACE: &str = "org.freedesktop.systemd1.Job";
 const PROPERTIES_INTERFACE: &str = "org.freedesktop.DBus.Properties";
 const PRIVATE_SOCKET: &str = "/run/systemd/private";
 const SIGNAL_QUEUE_CAPACITY: NonZeroUsize = NonZeroUsize::new(4096).expect("4096 is not zero");
 const CALL_TIMEOUT: Duration = Duration::from_secs(1);
-
-#[derive(Debug, Default, DeserializeDict, Type)]
-#[zbus(signature = "dict", rename_all = "PascalCase")]
-struct UnitProperties {
-    id: Option<String>,
-    description: Option<String>,
-    after: Option<Vec<String>>,
-    before: Option<Vec<String>>,
-    active_state: Option<String>,
-    inactive_exit_timestamp_monotonic: Option<u64>,
-    active_enter_timestamp_monotonic: Option<u64>,
-    active_exit_timestamp_monotonic: Option<u64>,
-    job_timeout_u_sec: Option<u64>,
-    job_running_timeout_u_sec: Option<u64>,
-}
-
-#[derive(Debug, Default, DeserializeDict, Type)]
-#[zbus(signature = "dict", rename_all = "PascalCase")]
-struct UnitKindProperties {
-    timeout_start_u_sec: Option<u64>,
-    timeout_stop_u_sec: Option<u64>,
-    timeout_u_sec: Option<u64>,
-    result: Option<String>,
-    exec_main_status: Option<i32>,
-    status_text: Option<String>,
-}
 
 pub(crate) enum SignalBatch {
     Open(Vec<Signal>),
@@ -198,67 +160,6 @@ impl From<Option<zbus::Result<Message>>> for SignalArrival {
 enum CallProgress<Answer> {
     Answered(Answer),
     SignalArrived(SignalArrival),
-}
-
-async fn boot_finish_or_lost_connection() -> Result<(), LinkFailure> {
-    let mut connection = BusConnection::open(Scope::System).await?;
-    connection.subscribe().await?;
-    if connection.boot_progress().await? == BootProgress::InProgress {
-        connection
-            .into_signals()
-            .any(|signal| ready(matches!(signal, Signal::BootFinished)))
-            .await;
-    }
-    Ok(())
-}
-
-async fn termination_request(listener: io::Result<OsSignal>) {
-    match listener {
-        Ok(mut listener) => {
-            listener.recv().await;
-        }
-        Err(error) => {
-            warn!(error = %error, "could not listen for SIGTERM, waiting for the boot only");
-            pending::<()>().await;
-        }
-    }
-}
-
-async fn termination_or_boot_finish(terminated: impl Future<Output = ()>) {
-    if let Either::Right((Err(error), _)) =
-        select(pin!(terminated), pin!(boot_finish_or_lost_connection())).await
-    {
-        warn!(error = %error, "could not follow the boot to its end");
-    }
-}
-
-pub(crate) async fn restore_status_after_watch<Failure: From<LinkError>>(
-    watch: impl Future<Output = Result<StatusRelease, Failure>>,
-) -> Result<(), Failure> {
-    let terminated = termination_request(signal(SignalKind::terminate()));
-    match watch.await {
-        Ok(StatusRelease::Immediately) => {
-            change_status_output(StatusOutput::Configured)
-                .await
-                .map_err(LinkError::from)?;
-        }
-        Ok(StatusRelease::AtShutdown) => termination_or_boot_finish(terminated).await,
-        Err(watch_error) => {
-            termination_or_boot_finish(terminated).await;
-            if let Err(error) = change_status_output(StatusOutput::Configured).await {
-                error!(error = %error, "could not restore the status output of systemd");
-            }
-            return Err(watch_error);
-        }
-    }
-    Ok(())
-}
-
-pub(crate) async fn change_status_output(output: StatusOutput) -> Result<(), LinkFailure> {
-    BusConnection::open(Scope::System)
-        .await?
-        .change_status_output(output)
-        .await
 }
 
 async fn private_socket_connection() -> Result<Connection, LinkFailure> {
@@ -547,7 +448,7 @@ impl BusConnection {
         self.take_signals()
     }
 
-    fn into_signals(self) -> impl Stream<Item = Signal> {
+    pub(crate) fn into_signals(self) -> impl Stream<Item = Signal> {
         unfold_carrying(self, |mut connection| async move {
             match connection.next_signals().await {
                 SignalBatch::Open(signals) => Some(CarriedItem {
@@ -559,154 +460,6 @@ impl BusConnection {
         })
         .flat_map(stream::iter)
     }
-}
-
-enum ExitSignal {
-    Named(&'static str),
-    Numbered(i32),
-}
-
-impl From<i32> for ExitSignal {
-    fn from(number: i32) -> Self {
-        match number {
-            1 => Self::Named("SIGHUP"),
-            2 => Self::Named("SIGINT"),
-            3 => Self::Named("SIGQUIT"),
-            4 => Self::Named("SIGILL"),
-            5 => Self::Named("SIGTRAP"),
-            6 => Self::Named("SIGABRT"),
-            7 => Self::Named("SIGBUS"),
-            8 => Self::Named("SIGFPE"),
-            9 => Self::Named("SIGKILL"),
-            11 => Self::Named("SIGSEGV"),
-            13 => Self::Named("SIGPIPE"),
-            14 => Self::Named("SIGALRM"),
-            15 => Self::Named("SIGTERM"),
-            other => Self::Numbered(other),
-        }
-    }
-}
-
-impl Display for ExitSignal {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Named(name) => formatter.write_str(name),
-            Self::Numbered(number) => write!(formatter, "signal {number}"),
-        }
-    }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum FailureReason {
-    Explained(String),
-    Unexplained,
-}
-
-impl From<&UnitKindProperties> for FailureReason {
-    fn from(properties: &UnitKindProperties) -> Self {
-        let Some(result) = properties
-            .result
-            .as_deref()
-            .filter(|result| *result != "success")
-        else {
-            return Self::Unexplained;
-        };
-        let reason = match (result, properties.exec_main_status) {
-            ("exit-code", Some(status)) if status != 0 => format!("exited with status {status}"),
-            ("exit-code", _) => "exited with an error".to_owned(),
-            ("signal", Some(signal)) => format!("killed by {}", ExitSignal::from(signal)),
-            ("core-dump", Some(signal)) => format!("dumped core on {}", ExitSignal::from(signal)),
-            ("timeout", _) => "timed out".to_owned(),
-            ("watchdog", _) => "stopped answering the watchdog".to_owned(),
-            ("start-limit-hit", _) => "restarted too often".to_owned(),
-            ("oom-kill", _) => "killed for running out of memory".to_owned(),
-            ("resources", _) => "could not set up its resources".to_owned(),
-            ("protocol", _) => "broke the start-up protocol".to_owned(),
-            (other, _) => other.to_owned(),
-        };
-        Self::Explained(
-            match properties
-                .status_text
-                .as_deref()
-                .filter(|text| !text.is_empty())
-            {
-                Some(status_text) => format!("{reason}: {status_text}"),
-                None => reason,
-            },
-        )
-    }
-}
-
-fn unit_id(name: &str, properties: &UnitProperties) -> String {
-    properties.id.clone().unwrap_or_else(|| name.to_owned())
-}
-
-fn kind_interface(kind: UnitKind) -> Option<&'static str> {
-    match kind {
-        UnitKind::Service => Some(SERVICE_INTERFACE),
-        UnitKind::Mount => Some(MOUNT_INTERFACE),
-        UnitKind::Swap => Some(SWAP_INTERFACE),
-        UnitKind::Socket => Some(SOCKET_INTERFACE),
-        _ => None,
-    }
-}
-
-fn time_limit(micros: u64) -> TimeLimit {
-    match micros {
-        0 | u64::MAX => TimeLimit::Unlimited,
-        limited => TimeLimit::Within(Duration::from_micros(limited)),
-    }
-}
-
-fn transition_time(micros: u64) -> TransitionTime {
-    match micros {
-        0 => TransitionTime::Unreported,
-        reported => TransitionTime::At(Duration::from_micros(reported)),
-    }
-}
-
-fn timeouts_from(
-    kind: UnitKind,
-    unit: &UnitProperties,
-    kind_specific: &UnitKindProperties,
-) -> UnitTimeouts {
-    let (start, stop) = if kind == UnitKind::Service {
-        (
-            kind_specific.timeout_start_u_sec,
-            kind_specific.timeout_stop_u_sec,
-        )
-    } else {
-        (kind_specific.timeout_u_sec, kind_specific.timeout_u_sec)
-    };
-    UnitTimeouts {
-        start: start.map_or(TimeLimit::Unlimited, time_limit),
-        stop: stop.map_or(TimeLimit::Unlimited, time_limit),
-        job: unit
-            .job_timeout_u_sec
-            .map_or(TimeLimit::Unlimited, time_limit),
-        job_running: unit
-            .job_running_timeout_u_sec
-            .map_or(TimeLimit::Unlimited, time_limit),
-    }
-}
-
-fn unit_facts_from(
-    name: &str,
-    properties: UnitProperties,
-    kind_properties: &UnitKindProperties,
-) -> UnitFacts {
-    let id = unit_id(name, &properties);
-    let timeouts = timeouts_from(unit_kind_of(&id), &properties, kind_properties);
-    systemd_unit_facts(
-        id,
-        match properties.description.as_deref() {
-            None | Some("") => UnitDescription::Missing,
-            Some(description) => UnitDescription::Text(description.to_owned()),
-        },
-        properties.after.unwrap_or_default(),
-        properties.before.unwrap_or_default(),
-        timeouts,
-    )
 }
 
 fn parse_signal(message: &Message) -> BusMessage {
@@ -757,32 +510,8 @@ fn parse_signal(message: &Message) -> BusMessage {
     }
 }
 
-impl From<&UnitProperties> for Activity {
-    fn from(properties: &UnitProperties) -> Self {
-        Activity {
-            state: properties
-                .active_state
-                .as_deref()
-                .map_or(ActiveState::Unknown, active_state_from),
-            inactive_exit: properties
-                .inactive_exit_timestamp_monotonic
-                .map_or(TransitionTime::Unreported, transition_time),
-            active_enter: properties
-                .active_enter_timestamp_monotonic
-                .map_or(TransitionTime::Unreported, transition_time),
-            active_exit: properties
-                .active_exit_timestamp_monotonic
-                .map_or(TransitionTime::Unreported, transition_time),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-
-    use zbus::Variant;
-
     use super::*;
 
     #[test]
@@ -794,117 +523,5 @@ mod tests {
             parse_signal(&startup_finished),
             BusMessage::Signal(Signal::BootFinished)
         ));
-    }
-
-    #[test]
-    fn unit_properties_decode_from_a_dictionary_of_variants() {
-        let properties_changed =
-            Message::signal(MANAGER_PATH, PROPERTIES_INTERFACE, "PropertiesChanged")
-                .build(&HashMap::from([
-                    ("Id", Variant::from("slow.service")),
-                    (
-                        "After",
-                        Variant::from(vec!["basic.target", "network.target"]),
-                    ),
-                    ("JobTimeoutUSec", Variant::from(u64::MAX)),
-                    (
-                        "ActiveEnterTimestampMonotonic",
-                        Variant::from(4_000_000_u64),
-                    ),
-                    ("Unrelated", Variant::from(true)),
-                ]))
-                .expect("a dictionary of variants builds");
-        let properties: UnitProperties = properties_changed
-            .body()
-            .deserialize()
-            .expect("the dictionary decodes");
-        assert_eq!(properties.id.as_deref(), Some("slow.service"));
-        assert_eq!(
-            properties.after,
-            Some(vec!["basic.target".to_owned(), "network.target".to_owned()])
-        );
-        assert_eq!(properties.job_timeout_u_sec, Some(u64::MAX));
-        assert_eq!(
-            Activity::from(&properties).active_enter,
-            TransitionTime::At(Duration::from_secs(4))
-        );
-        assert_eq!(properties.description, None);
-    }
-
-    #[test]
-    fn unlimited_timeouts_are_absent() {
-        let unit = UnitProperties {
-            job_timeout_u_sec: Some(u64::MAX),
-            job_running_timeout_u_sec: Some(0),
-            ..UnitProperties::default()
-        };
-        let service = UnitKindProperties {
-            timeout_start_u_sec: Some(u64::MAX),
-            timeout_stop_u_sec: Some(90_000_000),
-            ..UnitKindProperties::default()
-        };
-        assert_eq!(
-            timeouts_from(UnitKind::Service, &unit, &service),
-            UnitTimeouts {
-                stop: TimeLimit::Within(Duration::from_secs(90)),
-                ..UnitTimeouts::default()
-            }
-        );
-    }
-
-    fn reason_properties(result: &str, status: i32, status_text: &str) -> UnitKindProperties {
-        UnitKindProperties {
-            result: Some(result.to_owned()),
-            exec_main_status: Some(status),
-            status_text: Some(status_text.to_owned()),
-            ..UnitKindProperties::default()
-        }
-    }
-
-    #[test]
-    fn exit_codes_and_signals_become_a_reason() {
-        assert_eq!(
-            FailureReason::from(&reason_properties("exit-code", 1, "")),
-            FailureReason::Explained("exited with status 1".to_owned())
-        );
-        assert_eq!(
-            FailureReason::from(&reason_properties("signal", 11, "")),
-            FailureReason::Explained("killed by SIGSEGV".to_owned())
-        );
-    }
-
-    #[test]
-    fn unnamed_signals_keep_their_number() {
-        assert_eq!(
-            FailureReason::from(&reason_properties("signal", 42, "")),
-            FailureReason::Explained("killed by signal 42".to_owned())
-        );
-    }
-
-    #[test]
-    fn status_text_follows_the_reason() {
-        assert_eq!(
-            FailureReason::from(&reason_properties("timeout", 0, "waiting for the disk")),
-            FailureReason::Explained("timed out: waiting for the disk".to_owned())
-        );
-    }
-
-    #[test]
-    fn success_has_no_reason() {
-        assert_eq!(
-            FailureReason::from(&reason_properties("success", 0, "")),
-            FailureReason::Unexplained
-        );
-    }
-
-    #[test]
-    fn mounts_use_one_timeout_for_both_directions() {
-        let mount = UnitKindProperties {
-            timeout_u_sec: Some(20_000_000),
-            ..UnitKindProperties::default()
-        };
-        let timeouts = timeouts_from(UnitKind::Mount, &UnitProperties::default(), &mount);
-        assert_eq!(timeouts.start, TimeLimit::Within(Duration::from_secs(20)));
-        assert_eq!(timeouts.stop, TimeLimit::Within(Duration::from_secs(20)));
     }
 }

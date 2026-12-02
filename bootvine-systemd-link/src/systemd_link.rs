@@ -22,10 +22,9 @@ use crate::{
     boot_feed::boot_change_stream,
     link_error::{LinkError, LinkFailure},
     password_agent::{console_prompt, password_request_stream, send_answer, until_abandoned},
+    status_output::{change_status_output, restore_status_after_watch},
     switch_root::INITRD_RELEASE,
-    systemd_bus::{
-        BusConnection, StatusOutput, UnitLookup, change_status_output, restore_status_after_watch,
-    },
+    systemd_bus::{BusConnection, StatusOutput, UnitLookup},
     systemd_vocabulary::{HANDOFF_UNIT, SHELL_UNITS, systemd_vocabulary},
 };
 
