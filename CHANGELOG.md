@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0](https://codeberg.org/wvhulle/bootvine/compare/v0.1.7...v0.2.0) - 2026-12-02
+
+### Changed
+
+- [**breaking**] carry typed errors instead of strings to the end of the watch
+- [**breaking**] name states with enums instead of bools and Options
+- [**breaking**] return watch errors from the screen loop instead of through its model
+- [**breaking**] poll the inputs in one place, without boxes, channels or a status thread
+- drop loops, tuples, trivial helpers and file-wide suppressions
+
+### Fixed
+
+- pass on errors that were dropped or overwritten
+- make the terminal raw again after PID 1 resets it in the real root
+- end the hand-over under kmscon when a display manager takes the console
+
+### Testing
+
+- name VM checks after the flow and the machine it runs on
+
 ## [0.1.7](https://codeberg.org/wvhulle/bootvine/compare/v0.1.6...v0.1.7) - 2026-12-01
 
 ### Added
