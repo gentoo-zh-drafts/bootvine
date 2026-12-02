@@ -22,6 +22,15 @@ let
     kmscon-encrypted-volume = "the LUKS volume machine with bootvine drawn by kmscon in a TrueType font without Nerd Font glyphs";
   };
 
+  heldBootChecks = [
+    "manager-restart"
+    "leaving-early"
+    "console-interference"
+    "password-prompts"
+    "stage-two-emergency"
+    "soft-reboot"
+  ];
+
   machines = lib.mapAttrs (machineName: _: machineModule machineName) machineDescriptions;
 in
 {
@@ -58,6 +67,17 @@ in
           inherit pkgs;
         }
       );
+    }
+    // lib.genAttrs heldBootChecks (
+      checkName:
+      pkgs.testers.runNixOSTest (
+        import ./${checkName}/check.nix {
+          machine = machines.text-console;
+          inherit pkgs;
+        }
+      )
+    )
+    // {
       contested-switch = pkgs.testers.runNixOSTest (
         import ./contested-switch/check.nix {
           machine = machines.text-console;

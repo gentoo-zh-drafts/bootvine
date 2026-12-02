@@ -9,10 +9,16 @@ in
 
     testing.initrdBackdoor = true;
 
-    boot.kernelParams = [ "systemd.show_status=yes" ];
+    boot.kernelParams = pkgs.lib.mkAfter [
+      "systemd.show_status=yes"
+      "console=tty0"
+    ];
 
     virtualisation.qemu.drives = [ secretDisk.qemuDrive ];
   };
 
-  testScript = builtins.readFile ./check.py;
+  testScript = ''
+    PASSPHRASE = "${secretDisk.passphrase}"
+  ''
+  + builtins.readFile ./check.py;
 }
