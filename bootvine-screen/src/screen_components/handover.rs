@@ -10,19 +10,18 @@ use crate::{
 pub const LATE_FAILURES_PATIENCE: Duration = Duration::from_millis(1200);
 
 #[derive(Debug)]
-pub enum WatchEnding<WatchError> {
+pub enum WatchEnding {
     BootCompleted,
     ViewerLeft,
     ShellTookOver,
-    Failed(WatchError),
 }
 
 #[derive(Debug)]
-pub enum Handover<WatchError> {
+pub enum Handover {
     Watching,
     HandingOver { deadline: Duration },
     SettlingForShell { deadline: Duration },
-    Ended(WatchEnding<WatchError>),
+    Ended(WatchEnding),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,7 +42,7 @@ pub enum DisplayManager {
     NotRunning,
 }
 
-impl<WatchError> Handover<WatchError> {
+impl Handover {
     #[must_use]
     pub fn deadline(&self) -> Option<Duration> {
         match self {
@@ -81,8 +80,6 @@ impl<WatchError> Handover<WatchError> {
 
 #[cfg(test)]
 mod tests {
-    use std::convert::Infallible;
-
     use super::*;
     use crate::{
         boot_model::{ActiveState, Activity, BootChange},
@@ -94,7 +91,7 @@ mod tests {
         let mut state = nested_boot_sample();
         queue_unit(&mut state, 20, waiting(HANDOFF_UNIT, &[]), 500 * MS);
         let timing = Timing::default();
-        let mut handover = Handover::<Infallible>::Watching;
+        let mut handover = Handover::Watching;
         handover.follow_boot(&state, &timing, 1000 * MS);
         assert!(matches!(handover, Handover::Watching));
         state.apply(BootChange::UpdateActivity {

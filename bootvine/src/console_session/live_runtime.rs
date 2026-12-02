@@ -78,13 +78,13 @@ fn foreground_of(held_terminal: &HeldTerminal) -> Foreground {
     }
 }
 
-fn failure_stream(error: io::Error) -> LocalBoxStream<'static, Message<RunError>> {
-    stream::once(ready(Message::Failed(RunError::from(error)))).boxed_local()
+fn failure_stream(error: io::Error) -> LocalBoxStream<'static, Result<Message, RunError>> {
+    stream::once(ready(Err(error.into()))).boxed_local()
 }
 
 impl<Manager: ServiceManager> LiveRuntime<Manager> {
     #[must_use]
-    pub fn start(service_manager: Manager, settings: LiveSettings) -> (Self, Model<RunError>) {
+    pub fn start(service_manager: Manager, settings: LiveSettings) -> (Self, Model) {
         let stdin_terminal = StdinTerminal::try_from(stdin())
             .expect("naming the terminal on stdin fails only when there is none");
         let (kernel, held_terminal) = match settings.scope {
@@ -227,29 +227,27 @@ where
     fn subscribe(
         &mut self,
         subscription: &Subscription,
-    ) -> LocalBoxStream<'static, Message<RunError>> {
+    ) -> LocalBoxStream<'static, Result<Message, RunError>> {
         match subscription {
             Subscription::BootFeed => self
                 .service_manager
                 .boot_changes(self.phase, self.scope, self.target.clone())
-                .map(|batch| match batch {
-                    Ok(changes) => Message::Boot(changes),
-                    Err(manager_error) => Message::Failed(manager_error.into()),
-                })
+                .map(|batch| batch.map(Message::Boot).map_err(Into::into))
                 .boxed_local(),
             Subscription::Keys => key_inputs().map_or_else(failure_stream, StreamExt::boxed_local),
-            Subscription::Termination => {
-                termination_inputs().map_or_else(failure_stream, StreamExt::boxed_local)
-            }
+            Subscription::Termination => termination_inputs()
+                .map_or_else(failure_stream, |inputs| inputs.map(Ok).boxed_local()),
             Subscription::ConsolePrompts => self
                 .service_manager
                 .console_prompts()
                 .map(Message::ConsolePromptChanged)
+                .map(Ok)
                 .boxed_local(),
             Subscription::PasswordRequests => self
                 .service_manager
                 .password_requests()
                 .map(Message::PasswordRequestsListed)
+                .map(Ok)
                 .boxed_local(),
             Subscription::AbandonmentOf {
                 file,
@@ -262,22 +260,27 @@ where
                         .password_abandoned(*deadline, *asker)
                         .map(move |()| Message::PromptAbandoned(file)),
                 )
+                .map(Ok)
                 .boxed_local()
             }
-            Subscription::TerminalSwitches => terminal_switch_inputs().boxed_local(),
-            Subscription::ResumeMarker => resume_marker_inputs().boxed_local(),
+            Subscription::TerminalSwitches => terminal_switch_inputs().map(Ok).boxed_local(),
+            Subscription::ResumeMarker => resume_marker_inputs().map(Ok).boxed_local(),
             Subscription::ConsoleWrites => match self.console_contents.clone() {
-                ConsoleContents::Watched(watch) => console_overwrite_inputs(watch).boxed_local(),
-                ConsoleContents::Unwatched => stream::pending().boxed_local(),
+                ConsoleContents::Watched(watch) => {
+                    console_overwrite_inputs(watch).map(Ok).boxed_local()
+                }
+                ConsoleContents::Unwatched => stream::pending().map(Ok).boxed_local(),
             },
-            Subscription::FrameTicks => frame_inputs().boxed_local(),
+            Subscription::FrameTicks => frame_inputs().map(Ok).boxed_local(),
             Subscription::DeadlineAt(deadline) => {
                 #[expect(
                     clippy::disallowed_methods,
                     reason = "a deadline already behind the clock passes at once"
                 )]
                 let remaining = deadline.saturating_sub(monotonic_now());
-                stream::once(sleep(remaining).map(|()| Message::DeadlinePassed)).boxed_local()
+                stream::once(sleep(remaining).map(|()| Message::DeadlinePassed))
+                    .map(Ok)
+                    .boxed_local()
             }
         }
     }

@@ -25,7 +25,7 @@ use bootvine_screen::{
     boot_view::console_palette::{ConsoleLook, ConsolePalette},
     screen_components::{
         console_claim::{ConsoleClaim, Foreground, MarkerPresence, OwnConsole},
-        handover::{Handover, WatchEnding},
+        handover::Handover,
         password_request::{
             PasswordRequest, PromptAsker, PromptDeadline, RequestHint, TypingDisplay,
         },
@@ -478,7 +478,7 @@ impl DemoBoot {
             .collect()
     }
 
-    fn advance(&mut self, now: Duration) -> Vec<Message<RunError>> {
+    fn advance(&mut self, now: Duration) -> Vec<Message> {
         let changes: Vec<BootChange> = self
             .script
             .advance(now)
@@ -519,7 +519,7 @@ impl DemoBoot {
             .collect()
     }
 
-    fn ending(&mut self, now: Duration) -> Vec<Message<RunError>> {
+    fn ending(&mut self, now: Duration) -> Vec<Message> {
         match (self.script.progress(), self.settled) {
             (ScriptProgress::Running, _) => Vec::new(),
             (ScriptProgress::Finished, SettledState::Running) => {
@@ -576,7 +576,7 @@ impl ScreenRuntime for DemoRuntime {
     fn subscribe(
         &mut self,
         subscription: &Subscription,
-    ) -> LocalBoxStream<'static, Message<RunError>> {
+    ) -> LocalBoxStream<'static, Result<Message, RunError>> {
         let epoch = self.epoch;
         match subscription {
             Subscription::BootFeed => {
@@ -584,20 +584,22 @@ impl ScreenRuntime for DemoRuntime {
                 let mut ticks = interval(FRAME_TICK);
                 stream::poll_fn(move |context| ticks.poll_tick(context).map(|_| Some(())))
                     .flat_map(move |()| stream::iter(boot.borrow_mut().advance(demo_now(epoch))))
+                    .map(Ok)
                     .boxed_local()
             }
             Subscription::Keys => match key_inputs() {
                 Ok(keys) => keys.boxed_local(),
-                Err(error) => stream::once(async move { Message::Failed(RunError::from(error)) })
-                    .boxed_local(),
+                Err(error) => stream::once(ready(Err(error.into()))).boxed_local(),
             },
-            Subscription::FrameTicks => frame_inputs().boxed_local(),
+            Subscription::FrameTicks => frame_inputs().map(Ok).boxed_local(),
             Subscription::DeadlineAt(deadline) => {
                 let passing = match deadline.checked_sub(demo_now(epoch)) {
                     Some(remaining) => sleep(remaining).left_future(),
                     None => ready(()).right_future(),
                 };
-                stream::once(passing.map(|()| Message::DeadlinePassed)).boxed_local()
+                stream::once(passing.map(|()| Message::DeadlinePassed))
+                    .map(Ok)
+                    .boxed_local()
             }
             Subscription::Termination
             | Subscription::PasswordRequests
@@ -605,7 +607,7 @@ impl ScreenRuntime for DemoRuntime {
             | Subscription::AbandonmentOf { .. }
             | Subscription::TerminalSwitches
             | Subscription::ResumeMarker
-            | Subscription::ConsoleWrites => stream::pending().boxed_local(),
+            | Subscription::ConsoleWrites => stream::pending().map(Ok).boxed_local(),
         }
     }
 
@@ -697,14 +699,7 @@ async fn play_scenario(
         })),
         epoch: monotonic_now(),
     };
-    run_screen(&mut model, &mut runtime, terminal).await?;
-    match model.handover {
-        Handover::Ended(WatchEnding::Failed(error)) => Err(error),
-        Handover::Ended(_)
-        | Handover::Watching
-        | Handover::HandingOver { .. }
-        | Handover::SettlingForShell { .. } => Ok(()),
-    }
+    run_screen(&mut model, &mut runtime, terminal).await
 }
 
 pub fn play(terminal: &mut DefaultTerminal, scenario: &Scenario) -> Result<(), RunError> {
