@@ -8,7 +8,7 @@ use super::{
     systemctl_output,
 };
 use crate::system_install::{
-    install_error::InstallError,
+    install_error::{InstallError, InstallProgram},
     install_files::{PACKAGED_BINARY_PATH, PackagedUnit},
 };
 
@@ -36,7 +36,7 @@ fn unit_fragment(unit_name: &str) -> Result<UnitFragment, InstallError> {
     let shown = systemctl_output(&["show", "--property=FragmentPath", "--value", unit_name])?;
     if !shown.status.success() {
         return Err(InstallError::Failed {
-            program: "systemctl".to_owned(),
+            program: InstallProgram::Systemctl,
             status: shown.status,
         });
     }

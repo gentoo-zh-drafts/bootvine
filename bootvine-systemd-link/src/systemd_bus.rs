@@ -28,14 +28,14 @@ use tokio::{
 };
 use tracing::{error, info, warn};
 use zbus::{
-    Connection, DBusError, DeserializeDict, DynamicType, MatchRule, Message, MessageStream,
-    OwnedObjectPath, OwnedVariant, Type, connection::Builder as ConnectionBuilder,
-    message::Type as MessageType, wire::DynamicDeserialize,
+    Connection, DeserializeDict, DynamicType, MatchRule, Message, MessageStream, OwnedObjectPath,
+    OwnedVariant, Type, connection::Builder as ConnectionBuilder, message::Type as MessageType,
+    wire::DynamicDeserialize,
 };
 
 use crate::{
     descriptor_streams::{CarriedItem, unfold_carrying},
-    link_error::{BusRefusal, LinkError, LinkFailure},
+    link_error::{LinkError, LinkFailure},
     private_socket::SystemdPrivateSocket,
     systemd_names::{
         active_state_from, job_kind_from, job_result_from, systemd_unit_facts, unit_kind_of,
@@ -56,8 +56,6 @@ const PRIVATE_SOCKET: &str = "/run/systemd/private";
 const SIGNAL_QUEUE_CAPACITY: NonZeroUsize = NonZeroUsize::new(4096).expect("4096 is not zero");
 const CALL_TIMEOUT: Duration = Duration::from_secs(1);
 const UNLIMITED: Duration = Duration::from_micros(u64::MAX);
-const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
-const UNKNOWN_OBJECT: &str = "org.freedesktop.DBus.Error.UnknownObject";
 
 #[derive(Debug, Default, DeserializeDict, Type)]
 #[zbus(signature = "dict", rename_all = "PascalCase")]
@@ -291,7 +289,9 @@ pub(crate) fn change_status_output_now(output: StatusOutput) -> Result<(), LinkF
 }
 
 async fn private_socket_connection() -> Result<Connection, LinkFailure> {
-    let stream = UnixStream::connect(PRIVATE_SOCKET).await?;
+    let stream = UnixStream::connect(PRIVATE_SOCKET)
+        .await
+        .map_err(LinkFailure::PrivateSocket)?;
     Ok(ConnectionBuilder::socket(SystemdPrivateSocket(stream))
         .p2p()
         .build()
@@ -396,22 +396,7 @@ impl BusConnection {
         let connection = self.connection.clone();
         let pending_reply =
             connection.call_method(Some(DESTINATION), path, Some(interface), member, arguments);
-        let Ok(call_answer) =
-            timeout(CALL_TIMEOUT, self.keeping_signals_until(pending_reply)).await
-        else {
-            return Err(LinkFailure::CallTimedOut);
-        };
-        call_answer.map_err(|call_error| match call_error {
-            zbus::Error::MethodError(name, description, _) => LinkFailure::Refused(BusRefusal {
-                name: name.to_string(),
-                description: description.unwrap_or_default(),
-            }),
-            zbus::Error::FDO(standard_error) => LinkFailure::Refused(BusRefusal {
-                name: standard_error.name().to_string(),
-                description: standard_error.description().unwrap_or_default().to_owned(),
-            }),
-            other => LinkFailure::Bus(other),
-        })
+        Ok(timeout(CALL_TIMEOUT, self.keeping_signals_until(pending_reply)).await??)
     }
 
     async fn manager_call<Arguments: Serialize + DynamicType>(
@@ -472,7 +457,7 @@ impl BusConnection {
 
     pub(crate) async fn job_kind(&mut self, job: &OwnedObjectPath) -> Result<JobKind, LinkFailure> {
         let kind = match self.property(job.as_str(), JOB_INTERFACE, "JobType").await {
-            Err(LinkFailure::Refused(refusal)) if refusal.name == UNKNOWN_OBJECT => {
+            Err(LinkFailure::UnknownObject) => {
                 return Ok(JobKind::Unknown);
             }
             call_answer => call_answer?,
@@ -482,7 +467,7 @@ impl BusConnection {
 
     pub(crate) async fn fetch_unit(&mut self, name: &str) -> Result<UnitLookup, LinkFailure> {
         let path: OwnedObjectPath = match self.manager_call("GetUnit", &(name,)).await {
-            Err(LinkFailure::Refused(refusal)) if refusal.name == NO_SUCH_UNIT => {
+            Err(LinkFailure::NoSuchUnit) => {
                 return Ok(UnitLookup::NotLoaded);
             }
             call_answer => call_answer?.body().deserialize()?,
@@ -505,9 +490,7 @@ impl BusConnection {
         path: OwnedObjectPath,
     ) -> Result<UnitLookup, LinkFailure> {
         match self.unit_at(name, path).await {
-            Err(LinkFailure::Refused(refusal)) if refusal.name == UNKNOWN_OBJECT => {
-                Ok(UnitLookup::NotLoaded)
-            }
+            Err(LinkFailure::UnknownObject) => Ok(UnitLookup::NotLoaded),
             fetched => Ok(UnitLookup::Loaded(Box::new(fetched?))),
         }
     }
@@ -537,15 +520,13 @@ impl BusConnection {
             return Ok(FailureReason::Unexplained);
         };
         let path: OwnedObjectPath = match self.manager_call("GetUnit", &(name,)).await {
-            Err(LinkFailure::Refused(refusal)) if refusal.name == NO_SUCH_UNIT => {
+            Err(LinkFailure::NoSuchUnit) => {
                 return Ok(FailureReason::Unexplained);
             }
             call_answer => call_answer?.body().deserialize()?,
         };
         match self.all_properties(&path, interface).await {
-            Err(LinkFailure::Refused(refusal)) if refusal.name == UNKNOWN_OBJECT => {
-                Ok(FailureReason::Unexplained)
-            }
+            Err(LinkFailure::UnknownObject) => Ok(FailureReason::Unexplained),
             properties => Ok(FailureReason::from(&properties?)),
         }
     }

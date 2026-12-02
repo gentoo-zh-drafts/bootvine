@@ -1,4 +1,4 @@
-use std::{error::Error, fmt, time::Duration};
+use std::time::Duration;
 
 use tracing::info;
 
@@ -6,33 +6,20 @@ use crate::{boot_model::BootState, screen_settings::config_file::Timing};
 
 pub const LATE_FAILURES_PATIENCE: Duration = Duration::from_millis(1200);
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WatchFailure {
-    pub reason: String,
-}
-
-impl fmt::Display for WatchFailure {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.reason)
-    }
-}
-
-impl Error for WatchFailure {}
-
 #[derive(Debug)]
-pub enum WatchEnding {
+pub enum WatchEnding<WatchError> {
     BootCompleted,
     ViewerLeft,
     ShellTookOver,
-    Failed(WatchFailure),
+    Failed(WatchError),
 }
 
 #[derive(Debug)]
-pub enum Handover {
+pub enum Handover<WatchError> {
     Watching,
     HandingOver { deadline: Duration },
     SettlingForShell { deadline: Duration },
-    Ended(WatchEnding),
+    Ended(WatchEnding<WatchError>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,7 +46,7 @@ pub enum ShellReadiness {
     Waiting,
 }
 
-impl Handover {
+impl<WatchError> Handover<WatchError> {
     #[must_use]
     pub fn deadline(&self) -> Option<Duration> {
         match self {
@@ -78,7 +65,7 @@ impl Handover {
         matches!(self, Self::Ended(_))
     }
 
-    pub fn end(&mut self, ending: WatchEnding) {
+    pub fn end(&mut self, ending: WatchEnding<WatchError>) {
         *self = Self::Ended(ending);
     }
 
@@ -125,6 +112,8 @@ pub fn shell_readiness(boot: &BootState) -> ShellReadiness {
 
 #[cfg(test)]
 mod tests {
+    use std::convert::Infallible;
+
     use super::*;
     use crate::{
         boot_model::{ActiveState, Activity, BootChange},
@@ -136,7 +125,7 @@ mod tests {
         let mut state = nested_boot_sample();
         queue_unit(&mut state, 20, waiting(HANDOFF_UNIT, &[]), 500 * MS);
         let timing = Timing::default();
-        let mut handover = Handover::Watching;
+        let mut handover = Handover::<Infallible>::Watching;
         handover.follow_boot(&state, &timing, 1000 * MS);
         assert!(matches!(handover, Handover::Watching));
         state.apply(BootChange::UpdateActivity {

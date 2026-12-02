@@ -9,7 +9,7 @@ use bootvine_screen::{
         Scope,
     },
     screen_components::{
-        handover::{DisplayManager, ShellStart, StatusRelease, WatchFailure},
+        handover::{DisplayManager, ShellStart, StatusRelease},
         password_request::{PasswordAnswer, PasswordRequest, PromptAsker, PromptDeadline},
     },
     service_manager::ServiceManager,
@@ -58,7 +58,7 @@ impl From<&StateSnapshot> for BootProgress {
 }
 
 impl ServiceManager for OpenrcLink {
-    type Failure = OpenrcError;
+    type ManagerError = OpenrcError;
 
     fn vocabulary(&self) -> ManagerVocabulary {
         openrc_vocabulary()
@@ -81,7 +81,7 @@ impl ServiceManager for OpenrcLink {
         phase: Phase,
         _scope: Scope,
         _root: RootRequest,
-    ) -> impl Stream<Item = Result<Vec<BootChange>, WatchFailure>> + 'static {
+    ) -> impl Stream<Item = Result<Vec<BootChange>, OpenrcError>> + 'static {
         boot_change_stream(self.paths.clone(), phase)
     }
 

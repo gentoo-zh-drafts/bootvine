@@ -401,7 +401,7 @@ impl DemoBoot {
             .collect()
     }
 
-    fn advance(&mut self, now: Duration) -> Vec<Message> {
+    fn advance(&mut self, now: Duration) -> Vec<Message<RunError>> {
         let changes: Vec<BootChange> = self
             .script
             .advance(now)
@@ -471,7 +471,10 @@ impl ScreenRuntime for DemoRuntime {
         })
     }
 
-    fn subscribe(&mut self, subscription: &Subscription) -> LocalBoxStream<'static, Message> {
+    fn subscribe(
+        &mut self,
+        subscription: &Subscription,
+    ) -> LocalBoxStream<'static, Message<RunError>> {
         let epoch = self.epoch;
         match subscription {
             Subscription::BootFeed => {
@@ -483,10 +486,8 @@ impl ScreenRuntime for DemoRuntime {
             }
             Subscription::Keys => match key_inputs() {
                 Ok(keys) => keys.boxed_local(),
-                Err(error) => {
-                    stream::once(async move { Message::Failed(RunError::from(error).into()) })
-                        .boxed_local()
-                }
+                Err(error) => stream::once(async move { Message::Failed(RunError::from(error)) })
+                    .boxed_local(),
             },
             Subscription::FrameTicks => frame_inputs().boxed_local(),
             Subscription::DeadlineAt(deadline) => {
@@ -597,7 +598,7 @@ async fn play_scenario(
     };
     run_screen(&mut model, &mut runtime, terminal).await?;
     match model.handover {
-        Handover::Ended(WatchEnding::Failed(error)) => Err(RunError::Watch(error)),
+        Handover::Ended(WatchEnding::Failed(error)) => Err(error),
         Handover::Ended(_)
         | Handover::Watching
         | Handover::HandingOver { .. }

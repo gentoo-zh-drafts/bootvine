@@ -67,11 +67,11 @@ impl Phase {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnknownPhaseLabel(pub String);
+pub struct UnknownPhaseLabel;
 
 impl fmt::Display for UnknownPhaseLabel {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "no phase is labelled {:?}", self.0)
+        formatter.write_str("no phase has this label")
     }
 }
 
@@ -84,7 +84,7 @@ impl FromStr for Phase {
         Self::ALL
             .into_iter()
             .find(|phase| phase.label() == label)
-            .ok_or_else(|| UnknownPhaseLabel(label.to_owned()))
+            .ok_or(UnknownPhaseLabel)
     }
 }
 

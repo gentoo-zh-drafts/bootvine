@@ -4,12 +4,8 @@ use std::{
     time::Duration,
 };
 
-use bootvine_screen::{
-    boot_model::{
-        ActiveState, Activity, BootChange, JobKind, JobResult, Phase, UnitFacts, UnitKind,
-        UnitTimeouts,
-    },
-    screen_components::handover::WatchFailure,
+use bootvine_screen::boot_model::{
+    ActiveState, Activity, BootChange, JobKind, JobResult, Phase, UnitFacts, UnitKind, UnitTimeouts,
 };
 use futures::{Stream, StreamExt, stream};
 
@@ -24,7 +20,7 @@ use crate::{
     },
 };
 
-type FeedBatch = Result<Vec<BootChange>, WatchFailure>;
+type FeedBatch = Result<Vec<BootChange>, OpenrcError>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum BootCompletion {
@@ -325,7 +321,7 @@ pub(crate) fn boot_change_stream(
     let opening_batch = stream::iter([Ok(opening_changes)]);
     match state_changes(&paths) {
         Err(error) => opening_batch
-            .chain(stream::iter([Err(OpenrcError::from(error).into())]))
+            .chain(stream::iter([Err(OpenrcError::from(error))]))
             .left_stream(),
         Ok(state_change_events) => opening_batch
             .chain(
@@ -333,7 +329,7 @@ pub(crate) fn boot_change_stream(
                     Ok(()) => {
                         Ok(openrc_feed.changes_towards(read_snapshot(&paths), monotonic_now()))
                     }
-                    Err(error) => Err(OpenrcError::from(error).into()),
+                    Err(error) => Err(OpenrcError::from(error)),
                 }),
             )
             .filter(|batch| ready(!matches!(batch, Ok(changes) if changes.is_empty())))

@@ -41,19 +41,22 @@ const PROJECTION_REFRESH: Duration = Duration::from_millis(100);
 const ROWS_LEFT_FOR_SHELL: u16 = 8;
 
 pub enum Performed {
-    Now(Vec<Message>),
-    Later(LocalBoxFuture<'static, Vec<Message>>),
+    Now(Vec<Message<RunError>>),
+    Later(LocalBoxFuture<'static, Vec<Message<RunError>>>),
 }
 
 pub trait ScreenRuntime {
     fn perform(&mut self, command: Command) -> Performed;
-    fn subscribe(&mut self, subscription: &Subscription) -> LocalBoxStream<'static, Message>;
+    fn subscribe(
+        &mut self,
+        subscription: &Subscription,
+    ) -> LocalBoxStream<'static, Message<RunError>>;
     fn now(&self) -> Duration;
     fn drawn(&mut self) {}
 }
 
 enum SubscriptionSource {
-    Running(LocalBoxStream<'static, Message>),
+    Running(LocalBoxStream<'static, Message<RunError>>),
     Exhausted,
 }
 
@@ -94,9 +97,9 @@ impl SubscriptionSet {
     }
 
     fn drain_source(
-        source: &mut LocalBoxStream<'static, Message>,
+        source: &mut LocalBoxStream<'static, Message<RunError>>,
         context: &mut Context<'_>,
-        ready: &mut Vec<Message>,
+        ready: &mut Vec<Message<RunError>>,
     ) -> SourcePoll {
         while ready.len() < INPUT_BATCH {
             match source.poll_next_unpin(context) {
@@ -112,7 +115,7 @@ impl SubscriptionSet {
         &mut self,
         context: &mut Context<'_>,
         commands: &mut PendingCommands,
-    ) -> Poll<Vec<Message>> {
+    ) -> Poll<Vec<Message<RunError>>> {
         let count = self.active.len();
         let mut ready = Vec::new();
         commands.poll_finished(context, &mut ready);
@@ -138,11 +141,11 @@ impl SubscriptionSet {
 
 #[derive(Default)]
 struct PendingCommands {
-    running: FuturesUnordered<LocalBoxFuture<'static, Vec<Message>>>,
+    running: FuturesUnordered<LocalBoxFuture<'static, Vec<Message<RunError>>>>,
 }
 
 impl PendingCommands {
-    fn poll_finished(&mut self, context: &mut Context<'_>, ready: &mut Vec<Message>) {
+    fn poll_finished(&mut self, context: &mut Context<'_>, ready: &mut Vec<Message<RunError>>) {
         while let Poll::Ready(Some(messages)) = self.running.poll_next_unpin(context) {
             ready.extend(messages);
         }
@@ -163,7 +166,7 @@ impl ProjectionCache {
         reason = "boot timestamps mix systemd samples with this process's clock reads and can \
                   arrive out of order; treating such a projection as fresh keeps the screen up"
     )]
-    fn current(&mut self, model: &Model, now: Duration) -> &BootProjection {
+    fn current(&mut self, model: &Model<RunError>, now: Duration) -> &BootProjection {
         if let Self::Built { built_at, .. } = self
             && now.saturating_sub(*built_at) >= PROJECTION_REFRESH
         {
@@ -183,7 +186,7 @@ impl ProjectionCache {
 }
 
 pub async fn run_screen<Runtime: ScreenRuntime, Console: Backend>(
-    model: &mut Model,
+    model: &mut Model<RunError>,
     runtime: &mut Runtime,
     terminal: &mut Terminal<Console>,
 ) -> Result<(), RunError>
@@ -220,7 +223,7 @@ where
 }
 
 fn draw_screen<Runtime: ScreenRuntime, Console: Backend>(
-    model: &mut Model,
+    model: &mut Model<RunError>,
     runtime: &mut Runtime,
     terminal: &mut Terminal<Console>,
     projection: &mut ProjectionCache,
@@ -250,7 +253,7 @@ where
     Ok(())
 }
 
-pub fn print_shell_summary(model: &Model, now: Duration) -> io::Result<()> {
+pub fn print_shell_summary(model: &Model<RunError>, now: Duration) -> io::Result<()> {
     let unused_projection = BootProjection::default();
     let ScreenView::ShellSummary(summary) = view(model, &unused_projection, now) else {
         return Ok(());

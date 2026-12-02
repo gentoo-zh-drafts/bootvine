@@ -6,12 +6,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use bootvine_screen::{
-    boot_model::{
-        ActiveState, Activity, BootChange, BootProgress, FailureCause, JobKind, JobResult, Phase,
-        RootRequest, Scope, UnitFacts, UnitTimeouts,
-    },
-    screen_components::handover::WatchFailure,
+use bootvine_screen::boot_model::{
+    ActiveState, Activity, BootChange, BootProgress, FailureCause, JobKind, JobResult, Phase,
+    RootRequest, Scope, UnitFacts, UnitTimeouts,
 };
 use futures::{
     FutureExt, Stream, StreamExt, TryStreamExt,
@@ -28,7 +25,7 @@ use crate::{
     bootvine_runs::WATCHING_MESSAGE,
     descriptor_streams::{BACKGROUND_CHECK_INTERVAL, CarriedItem, unfold_carrying},
     journal_tail::settled_unit_messages,
-    link_error::LinkFailure,
+    link_error::{LinkError, LinkFailure},
     monotonic_clock::monotonic_now,
     switch_root::Sysroot,
     systemd_bus::{
@@ -116,7 +113,7 @@ fn queued_units(signals: &[Signal]) -> impl Iterator<Item = &str> {
     })
 }
 
-pub(crate) type FeedBatch = Result<Vec<BootChange>, WatchFailure>;
+pub(crate) type FeedBatch = Result<Vec<BootChange>, LinkError>;
 
 fn connected_inputs(changes: Vec<BootChange>) -> Vec<FeedBatch> {
     (!changes.is_empty())

@@ -46,7 +46,7 @@ async fn watch_with<Manager: ServiceManager>(
     settings: &Settings,
 ) -> Result<(), RunError>
 where
-    RunError: From<Manager::Failure>,
+    RunError: From<Manager::ManagerError>,
 {
     let request = settings.request;
     if settings.scope == Scope::System
@@ -66,7 +66,7 @@ async fn watch_live_boot<Manager: ServiceManager>(
     phase: Phase,
 ) -> Result<(), RunError>
 where
-    RunError: From<Manager::Failure>,
+    RunError: From<Manager::ManagerError>,
 {
     match settings.scope {
         Scope::System => {
@@ -85,7 +85,10 @@ async fn watch_on_console<Manager: ServiceManager>(
     service_manager: Manager,
     settings: &Settings,
     phase: Phase,
-) -> Result<StatusRelease, RunError> {
+) -> Result<StatusRelease, RunError>
+where
+    Manager::ManagerError: Into<RunError>,
+{
     let (mut runtime, mut model) = LiveRuntime::start(
         service_manager,
         LiveSettings {
@@ -106,7 +109,7 @@ async fn watch_on_console<Manager: ServiceManager>(
     restored?;
     print_shell_summary(&model, runtime.now())?;
     match mem::replace(&mut model.handover, Handover::Watching) {
-        Handover::Ended(WatchEnding::Failed(failure)) => Err(RunError::Watch(failure)),
+        Handover::Ended(WatchEnding::Failed(watch_error)) => Err(watch_error),
         Handover::Ended(WatchEnding::BootCompleted) => Ok(StatusRelease::AtShutdown),
         Handover::Ended(WatchEnding::ViewerLeft | WatchEnding::ShellTookOver) => {
             Ok(StatusRelease::Immediately)

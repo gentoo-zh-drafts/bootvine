@@ -86,13 +86,13 @@ fn marker_presence() -> MarkerPresence {
     }
 }
 
-fn failure_stream(error: io::Error) -> LocalBoxStream<'static, Message> {
-    stream::once(ready(Message::Failed(RunError::from(error).into()))).boxed_local()
+fn failure_stream(error: io::Error) -> LocalBoxStream<'static, Message<RunError>> {
+    stream::once(ready(Message::Failed(RunError::from(error)))).boxed_local()
 }
 
 impl<Manager: ServiceManager> LiveRuntime<Manager> {
     #[must_use]
-    pub fn start(service_manager: Manager, settings: LiveSettings) -> (Self, Model) {
+    pub fn start(service_manager: Manager, settings: LiveSettings) -> (Self, Model<RunError>) {
         let stdin_terminal = StdinTerminal::try_from(stdin())
             .expect("naming the terminal on stdin fails only when there is none");
         let (kernel, held_terminal) = match settings.scope {
@@ -155,7 +155,10 @@ impl<Manager: ServiceManager> Drop for LiveRuntime<Manager> {
     }
 }
 
-impl<Manager: ServiceManager> ScreenRuntime for LiveRuntime<Manager> {
+impl<Manager: ServiceManager> ScreenRuntime for LiveRuntime<Manager>
+where
+    Manager::ManagerError: Into<RunError>,
+{
     fn perform(&mut self, command: Command) -> Performed {
         match command {
             Command::TakeForeground => {
@@ -229,14 +232,17 @@ impl<Manager: ServiceManager> ScreenRuntime for LiveRuntime<Manager> {
         }
     }
 
-    fn subscribe(&mut self, subscription: &Subscription) -> LocalBoxStream<'static, Message> {
+    fn subscribe(
+        &mut self,
+        subscription: &Subscription,
+    ) -> LocalBoxStream<'static, Message<RunError>> {
         match subscription {
             Subscription::BootFeed => self
                 .service_manager
                 .boot_changes(self.phase, self.scope, self.target.clone())
                 .map(|batch| match batch {
                     Ok(changes) => Message::Boot(changes),
-                    Err(failure) => Message::Failed(failure),
+                    Err(manager_error) => Message::Failed(manager_error.into()),
                 })
                 .boxed_local(),
             Subscription::Keys => key_inputs().map_or_else(failure_stream, StreamExt::boxed_local),

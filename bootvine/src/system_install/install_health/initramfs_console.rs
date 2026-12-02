@@ -3,11 +3,14 @@ use std::{
     env, fs,
     io::{self, ErrorKind},
     path::{Path, PathBuf},
-    process::{self, Command},
+    process,
 };
 
 use super::{ISSUE_TRACKER, REBUILD_INITRAMFS, health_findings::HealthFinding};
-use crate::system_install::install_error::InstallError;
+use crate::system_install::{
+    install_error::{InstallError, InstallProgram},
+    install_files::run_program,
+};
 
 const UNIT_DIRECTORIES_IN_INITRAMFS: [&str; 2] = ["usr/lib/systemd/system", "etc/systemd/system"];
 const BOOT_UNIT_IN_INITRAMFS: &str = "usr/lib/systemd/system/bootvine.service";
@@ -115,25 +118,10 @@ fn console_finding_for(unpacked_initramfs: &Path) -> io::Result<HealthFinding> {
     ))
 }
 
-fn unpack_current_initramfs(unpacked_initramfs: &Path) -> Result<(), InstallError> {
-    let program = "lsinitrd".to_owned();
-    let status = Command::new(&program)
-        .arg("--unpack")
-        .current_dir(unpacked_initramfs)
-        .status()
-        .map_err(|source| InstallError::Spawn {
-            program: program.clone(),
-            source,
-        })?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(InstallError::Failed { program, status })
-    }
-}
-
 fn unpacked_console_finding(unpacked_initramfs: &Path) -> Result<HealthFinding, InstallError> {
-    unpack_current_initramfs(unpacked_initramfs)?;
+    run_program(InstallProgram::Lsinitrd, |command| {
+        command.arg("--unpack").current_dir(unpacked_initramfs)
+    })?;
     console_finding_for(unpacked_initramfs).map_err(|source| InstallError::File {
         path: unpacked_initramfs.to_owned(),
         source,

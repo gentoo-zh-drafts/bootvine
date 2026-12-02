@@ -8,13 +8,13 @@ use crate::{
         Scope,
     },
     screen_components::{
-        handover::{DisplayManager, ShellStart, StatusRelease, WatchFailure},
+        handover::{DisplayManager, ShellStart, StatusRelease},
         password_request::{PasswordAnswer, PasswordRequest, PromptAsker, PromptDeadline},
     },
 };
 
 pub trait ServiceManager: Clone + 'static {
-    type Failure: Error + 'static;
+    type ManagerError: Error + 'static;
 
     fn vocabulary(&self) -> ManagerVocabulary;
 
@@ -27,7 +27,7 @@ pub trait ServiceManager: Clone + 'static {
         phase: Phase,
         scope: Scope,
         root: RootRequest,
-    ) -> impl Stream<Item = Result<Vec<BootChange>, WatchFailure>> + 'static;
+    ) -> impl Stream<Item = Result<Vec<BootChange>, Self::ManagerError>> + 'static;
 
     fn password_requests(&self) -> impl Stream<Item = Vec<PasswordRequest>> + 'static;
 
@@ -47,11 +47,11 @@ pub trait ServiceManager: Clone + 'static {
 
     fn display_manager(&self) -> impl Future<Output = DisplayManager>;
 
-    fn restore_status_output(&self) -> Result<(), Self::Failure>;
+    fn restore_status_output(&self) -> Result<(), Self::ManagerError>;
 
-    fn silence_status_output(&self) -> Result<(), Self::Failure>;
+    fn silence_status_output(&self) -> Result<(), Self::ManagerError>;
 
-    fn quiet_status_output_during<Outer: From<Self::Failure>>(
+    fn quiet_status_output_during<Outer: From<Self::ManagerError>>(
         &self,
         watch: impl Future<Output = Result<StatusRelease, Outer>>,
     ) -> impl Future<Output = Result<(), Outer>>;

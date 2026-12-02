@@ -1,6 +1,4 @@
-use std::{
-    error::Error, fmt::Display, io::ErrorKind, path::PathBuf, process::ExitCode, time::Duration,
-};
+use std::{fmt::Display, io::ErrorKind, path::PathBuf, process::ExitCode, time::Duration};
 
 use bootvine::{
     config_reading::{ConfigError, read_config_file},
@@ -24,6 +22,8 @@ use bootvine_screen::{
 use bootvine_systemd_link::STARTING_MESSAGE;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use jiff::fmt::friendly::SpanParser;
+use ser_nix::Error as NixError;
+use toml::ser::Error as TomlError;
 #[cfg(feature = "systemd")]
 use tracing::info;
 use tracing::warn;
@@ -153,8 +153,11 @@ fn main() -> ExitCode {
         ),
         Some(Command::Check(options)) => report_outcome(
             read_config_file(&options.path)
-                .map(|_| ())
-                .map_err(|error| format!("{}: {error}", options.path.display())),
+                .map(drop)
+                .map_err(|source| CheckError {
+                    path: options.path,
+                    source,
+                }),
         ),
         Some(Command::Install(options)) => report_outcome(install_files(&options)),
         Some(Command::Uninstall(options)) => report_outcome(uninstall_files(&options)),
@@ -184,7 +187,22 @@ fn report_outcome(outcome: Result<(), impl Display>) -> ExitCode {
     }
 }
 
-fn render_defaults(format: DefaultsFormat) -> Result<String, Box<dyn Error>> {
+#[derive(Debug, thiserror::Error)]
+#[error("{}: {source}", path.display())]
+struct CheckError {
+    path: PathBuf,
+    source: ConfigError,
+}
+
+#[derive(Debug, thiserror::Error)]
+enum DefaultsError {
+    #[error(transparent)]
+    Toml(#[from] TomlError),
+    #[error(transparent)]
+    Nix(#[from] NixError),
+}
+
+fn render_defaults(format: DefaultsFormat) -> Result<String, DefaultsError> {
     let defaults = default_config_table()?;
     Ok(match format {
         DefaultsFormat::Toml => toml::to_string_pretty(&defaults)?,

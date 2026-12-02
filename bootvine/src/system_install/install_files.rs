@@ -12,7 +12,7 @@ use std::{
 use clap::{Args, ValueEnum};
 use rustix::process::geteuid;
 
-use crate::system_install::install_error::InstallError;
+use crate::system_install::install_error::{InstallError, InstallProgram};
 
 pub(super) const DRACUT_MODULE_DIR: &str = "/usr/lib/dracut/modules.d/90bootvine";
 const DRACUT_CONF: &str = "/etc/dracut.conf.d/bootvine.conf";
@@ -329,12 +329,13 @@ fn remove_if_present(path: PathBuf) -> Result<(), InstallError> {
     }
 }
 
-fn run_command(command: &mut Command) -> Result<(), InstallError> {
-    let program = command.get_program().display().to_string();
-    let status = command.status().map_err(|source| InstallError::Spawn {
-        program: program.clone(),
-        source,
-    })?;
+pub(super) fn run_program(
+    program: InstallProgram,
+    configure: impl FnOnce(&mut Command) -> &mut Command,
+) -> Result<(), InstallError> {
+    let status = configure(&mut Command::new(program.executable()))
+        .status()
+        .map_err(|source| InstallError::Spawn { program, source })?;
     if status.success() {
         Ok(())
     } else {
@@ -343,11 +344,11 @@ fn run_command(command: &mut Command) -> Result<(), InstallError> {
 }
 
 fn systemctl<'a>(arguments: impl IntoIterator<Item = &'a str>) -> Result<(), InstallError> {
-    run_command(Command::new("systemctl").args(arguments))
+    run_program(InstallProgram::Systemctl, |command| command.args(arguments))
 }
 
 fn rc_update<'a>(arguments: impl IntoIterator<Item = &'a str>) -> Result<(), InstallError> {
-    run_command(Command::new("rc-update").args(arguments))
+    run_program(InstallProgram::RcUpdate, |command| command.args(arguments))
 }
 
 fn unit_names() -> impl Iterator<Item = &'static str> {
@@ -355,11 +356,10 @@ fn unit_names() -> impl Iterator<Item = &'static str> {
 }
 
 fn rerun_with_sudo() -> Result<(), InstallError> {
-    run_command(
-        Command::new("sudo")
-            .arg(running_binary()?)
-            .args(env::args_os().skip(1)),
-    )
+    let binary = running_binary()?;
+    run_program(InstallProgram::Sudo, |command| {
+        command.arg(binary).args(env::args_os().skip(1))
+    })
 }
 
 pub fn install_files(options: &InstallOptions) -> Result<(), InstallError> {

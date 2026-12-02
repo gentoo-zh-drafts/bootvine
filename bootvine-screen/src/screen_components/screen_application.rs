@@ -11,8 +11,7 @@ use crate::{
             OwnTerminalPlacement, Refresh, TerminalSwitch,
         },
         handover::{
-            DisplayManager, Handover, ShellReadiness, ShellStart, WatchEnding, WatchFailure,
-            shell_readiness,
+            DisplayManager, Handover, ShellReadiness, ShellStart, WatchEnding, shell_readiness,
         },
         passphrase_input::{KeyPress, asks_to_quit},
         password_request::{PasswordAnswer, PasswordRequest, PromptAsker, PromptDeadline},
@@ -21,7 +20,7 @@ use crate::{
     screen_settings::{color_scheme::ColorChoice, config_file::Timing},
 };
 
-pub struct Model {
+pub struct Model<WatchError> {
     pub boot: BootState,
     pub origin: BootOrigin,
     pub colors: ColorChoice,
@@ -29,11 +28,11 @@ pub struct Model {
     pub scope: Scope,
     pub prompt: Prompt,
     pub console: ConsoleClaim,
-    pub handover: Handover,
+    pub handover: Handover<WatchError>,
 }
 
 #[derive(Debug)]
-pub enum Message {
+pub enum Message<WatchError> {
     Boot(Vec<BootChange>),
     Tick,
     KeyPressed(KeyPress),
@@ -57,7 +56,7 @@ pub enum Message {
     DeadlinePassed,
     Terminated,
     BootSourceEnded,
-    Failed(WatchFailure),
+    Failed(WatchError),
     ConsolePromptChanged(ConsolePrompt),
     Drawn,
 }
@@ -111,7 +110,11 @@ pub enum ScreenView<'a> {
     Unchanged,
 }
 
-pub fn update(model: &mut Model, message: Message, now: Duration) -> Vec<Command> {
+pub fn update<WatchError>(
+    model: &mut Model<WatchError>,
+    message: Message<WatchError>,
+    now: Duration,
+) -> Vec<Command> {
     match message {
         Message::Boot(changes) => apply_boot_changes(model, changes, now),
         Message::Tick | Message::AnswerUndelivered(_) => Vec::new(),
@@ -184,7 +187,11 @@ pub fn update(model: &mut Model, message: Message, now: Duration) -> Vec<Command
     }
 }
 
-fn apply_boot_changes(model: &mut Model, changes: Vec<BootChange>, now: Duration) -> Vec<Command> {
+fn apply_boot_changes<WatchError>(
+    model: &mut Model<WatchError>,
+    changes: Vec<BootChange>,
+    now: Duration,
+) -> Vec<Command> {
     let phase_before = model.boot.phase;
     changes
         .into_iter()
@@ -203,7 +210,7 @@ fn apply_boot_changes(model: &mut Model, changes: Vec<BootChange>, now: Duration
         .collect()
 }
 
-fn finish_when_settled(model: &mut Model) -> Vec<Command> {
+fn finish_when_settled<WatchError>(model: &mut Model<WatchError>) -> Vec<Command> {
     if model.handover.is_settling() && shell_readiness(&model.boot) == ShellReadiness::Settled {
         model.handover.end(WatchEnding::ShellTookOver);
         return vec![Command::StayInFront];
@@ -211,7 +218,7 @@ fn finish_when_settled(model: &mut Model) -> Vec<Command> {
     Vec::new()
 }
 
-fn press_key(model: &mut Model, key: KeyPress) -> Vec<Command> {
+fn press_key<WatchError>(model: &mut Model<WatchError>, key: KeyPress) -> Vec<Command> {
     if asks_to_quit(key, model.prompt.is_asking()) {
         model.handover.end(WatchEnding::ViewerLeft);
         return Vec::new();
@@ -231,7 +238,10 @@ fn press_key(model: &mut Model, key: KeyPress) -> Vec<Command> {
     }
 }
 
-fn follow_requests(model: &mut Model, listed: Vec<PasswordRequest>) -> Vec<Command> {
+fn follow_requests<WatchError>(
+    model: &mut Model<WatchError>,
+    listed: Vec<PasswordRequest>,
+) -> Vec<Command> {
     if model.scope != Scope::System {
         return Vec::new();
     }
@@ -248,7 +258,10 @@ fn follow_requests(model: &mut Model, listed: Vec<PasswordRequest>) -> Vec<Comma
     }
 }
 
-fn follow_console_prompt(model: &mut Model, prompt: ConsolePrompt) -> Vec<Command> {
+fn follow_console_prompt<WatchError>(
+    model: &mut Model<WatchError>,
+    prompt: ConsolePrompt,
+) -> Vec<Command> {
     match prompt {
         ConsolePrompt::Showing if model.console.is_holding() => {
             info!("another program is prompting on the console, stepping aside");
@@ -260,14 +273,14 @@ fn follow_console_prompt(model: &mut Model, prompt: ConsolePrompt) -> Vec<Comman
     }
 }
 
-fn leave_console_to_another_program(model: &mut Model) -> Vec<Command> {
+fn leave_console_to_another_program<WatchError>(model: &mut Model<WatchError>) -> Vec<Command> {
     info!("another program took the console, leaving it there");
     model.console.release();
     model.handover.end(WatchEnding::BootCompleted);
     vec![Command::StayInFront]
 }
 
-fn switch_terminal(model: &mut Model, active: u16) -> Vec<Command> {
+fn switch_terminal<WatchError>(model: &mut Model<WatchError>, active: u16) -> Vec<Command> {
     if model.console.own_console == OwnConsole::Virtual(active) {
         model
             .console
@@ -284,7 +297,10 @@ fn switch_terminal(model: &mut Model, active: u16) -> Vec<Command> {
     }
 }
 
-fn display_manager_answered(model: &mut Model, display_manager: DisplayManager) -> Vec<Command> {
+fn display_manager_answered<WatchError>(
+    model: &mut Model<WatchError>,
+    display_manager: DisplayManager,
+) -> Vec<Command> {
     if !matches!(
         model.handover,
         Handover::Watching | Handover::HandingOver { .. }
@@ -300,7 +316,7 @@ fn display_manager_answered(model: &mut Model, display_manager: DisplayManager) 
     }
 }
 
-fn deadline_passed(model: &mut Model, now: Duration) -> Vec<Command> {
+fn deadline_passed<WatchError>(model: &mut Model<WatchError>, now: Duration) -> Vec<Command> {
     if model
         .handover
         .deadline()
@@ -322,7 +338,7 @@ fn deadline_passed(model: &mut Model, now: Duration) -> Vec<Command> {
     }
 }
 
-fn terminate(model: &mut Model) -> Vec<Command> {
+fn terminate<WatchError>(model: &mut Model<WatchError>) -> Vec<Command> {
     if model.scope == Scope::System
         && model.console.is_holding()
         && matches!(model.console.own_console, OwnConsole::Virtual(_))
@@ -335,7 +351,11 @@ fn terminate(model: &mut Model) -> Vec<Command> {
 }
 
 #[must_use]
-pub fn view<'a>(model: &'a Model, projection: &'a BootProjection, now: Duration) -> ScreenView<'a> {
+pub fn view<'a, WatchError>(
+    model: &'a Model<WatchError>,
+    projection: &'a BootProjection,
+    now: Duration,
+) -> ScreenView<'a> {
     let glyphs = &model.console.look.glyphs;
     let colors = model.colors.resolved(model.console.look.palette);
     match &model.handover {
@@ -368,7 +388,7 @@ pub fn view<'a>(model: &'a Model, projection: &'a BootProjection, now: Duration)
 }
 
 #[must_use]
-pub fn subscriptions(model: &Model) -> Vec<Subscription> {
+pub fn subscriptions<WatchError>(model: &Model<WatchError>) -> Vec<Subscription> {
     let animating =
         model.handover.is_live() && !model.console.is_lent() && !model.boot.is_complete();
     let system = model.scope == Scope::System;
@@ -400,6 +420,8 @@ pub fn subscriptions(model: &Model) -> Vec<Subscription> {
 
 #[cfg(test)]
 mod tests {
+    use std::convert::Infallible;
+
     use super::*;
     use crate::{
         boot_model::{Activity, JobKind, Phase},
@@ -413,7 +435,7 @@ mod tests {
         },
     };
 
-    fn watching_model() -> Model {
+    fn watching_model() -> Model<Infallible> {
         Model {
             boot: BootState::new(Phase::Host, &test_vocabulary()),
             origin: BootOrigin::default(),
@@ -481,7 +503,7 @@ mod tests {
         );
     }
 
-    fn shell_job_queued() -> Message {
+    fn shell_job_queued() -> Message<Infallible> {
         Message::Boot(vec![
             BootChange::TrackUnit {
                 facts: facts("emergency.service", &[]),
@@ -496,7 +518,7 @@ mod tests {
         ])
     }
 
-    fn press(key: KeyPress) -> Message {
+    fn press(key: KeyPress) -> Message<Infallible> {
         Message::KeyPressed(key)
     }
 

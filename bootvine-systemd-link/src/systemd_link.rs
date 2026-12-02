@@ -10,7 +10,7 @@ use bootvine_screen::{
         RootRequest, RunRequest, Scope,
     },
     screen_components::{
-        handover::{DisplayManager, ShellStart, StatusRelease, WatchFailure},
+        handover::{DisplayManager, ShellStart, StatusRelease},
         password_request::{PasswordAnswer, PasswordRequest, PromptAsker, PromptDeadline},
     },
     service_manager::ServiceManager,
@@ -63,7 +63,7 @@ async fn queried_display_manager() -> Result<DisplayManager, LinkFailure> {
 }
 
 impl ServiceManager for SystemdLink {
-    type Failure = LinkError;
+    type ManagerError = LinkError;
 
     fn vocabulary(&self) -> ManagerVocabulary {
         systemd_vocabulary()
@@ -99,7 +99,7 @@ impl ServiceManager for SystemdLink {
         phase: Phase,
         scope: Scope,
         root: RootRequest,
-    ) -> impl Stream<Item = Result<Vec<BootChange>, WatchFailure>> + 'static {
+    ) -> impl Stream<Item = Result<Vec<BootChange>, LinkError>> + 'static {
         boot_change_stream(phase, scope, root)
     }
 

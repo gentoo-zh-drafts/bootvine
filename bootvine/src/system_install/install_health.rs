@@ -28,7 +28,7 @@ use self::{
 use crate::{
     config_reading::{ConfigError, read_config_file},
     system_install::{
-        install_error::InstallError,
+        install_error::{InstallError, InstallProgram},
         install_files::{
             InitrdGenerator, InstalledManager, OPENRC_RUNLEVEL, OPENRC_SCRIPT, OPENRC_SERVICE,
             PACKAGED_UNITS, initrd_hook_files, running_manager,
@@ -124,11 +124,11 @@ fn hook_files(initramfs_tool: InitramfsTool) -> HookFiles {
 }
 
 fn systemctl_output(arguments: &[&str]) -> Result<Output, InstallError> {
-    Command::new("systemctl")
+    Command::new(InstallProgram::Systemctl.executable())
         .args(arguments)
         .output()
         .map_err(|source| InstallError::Spawn {
-            program: "systemctl".to_owned(),
+            program: InstallProgram::Systemctl,
             source,
         })
 }

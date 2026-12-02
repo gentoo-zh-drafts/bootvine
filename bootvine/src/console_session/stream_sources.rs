@@ -83,7 +83,9 @@ impl ConsoleContentWatch {
     }
 }
 
-pub fn console_overwrite_inputs(watch: Rc<ConsoleContentWatch>) -> impl Stream<Item = Message> {
+pub fn console_overwrite_inputs(
+    watch: Rc<ConsoleContentWatch>,
+) -> impl Stream<Item = Message<RunError>> {
     stream::unfold(watch, |watch| async move {
         loop {
             let mut readiness = watch
@@ -100,7 +102,7 @@ pub fn console_overwrite_inputs(watch: Rc<ConsoleContentWatch>) -> impl Stream<I
     })
 }
 
-pub fn terminal_switch_inputs() -> impl Stream<Item = Message> {
+pub fn terminal_switch_inputs() -> impl Stream<Item = Message<RunError>> {
     let watched = match watched_foreground_terminal() {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             info!("the kernel has no virtual consoles, not following console switches");
@@ -144,7 +146,7 @@ fn directory_changes(directory: &str) -> io::Result<impl Stream<Item = ()>> {
         }))
 }
 
-pub fn resume_marker_inputs() -> impl Stream<Item = Message> {
+pub fn resume_marker_inputs() -> impl Stream<Item = Message<RunError>> {
     let changes = match directory_changes(RESUME_CONSOLE_DIRECTORY) {
         Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
             info!(
@@ -168,7 +170,7 @@ pub fn resume_marker_inputs() -> impl Stream<Item = Message> {
         .left_stream()
 }
 
-pub fn frame_inputs() -> impl Stream<Item = Message> {
+pub fn frame_inputs() -> impl Stream<Item = Message<RunError>> {
     let mut ticks = interval(FRAME_INTERVAL);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     stream::poll_fn(move |context| ticks.poll_tick(context).map(|_| Some(Message::Tick)))
@@ -220,18 +222,18 @@ fn key_press_of(event: &Event) -> Option<KeyPress> {
     })
 }
 
-fn terminal_inputs(drained: io::Result<Vec<Event>>) -> Vec<Message> {
+fn terminal_inputs(drained: io::Result<Vec<Event>>) -> Vec<Message<RunError>> {
     match drained {
         Ok(events) => events
             .iter()
             .filter_map(key_press_of)
             .map(Message::KeyPressed)
             .collect(),
-        Err(error) => vec![Message::Failed(RunError::from(error).into())],
+        Err(error) => vec![Message::Failed(RunError::from(error))],
     }
 }
 
-pub fn key_inputs() -> io::Result<impl Stream<Item = Message>> {
+pub fn key_inputs() -> io::Result<impl Stream<Item = Message<RunError>>> {
     Ok(
         items_when_readable(io::stdin(), |_| drain_terminal_events())?
             .map(terminal_inputs)
@@ -239,7 +241,7 @@ pub fn key_inputs() -> io::Result<impl Stream<Item = Message>> {
     )
 }
 
-pub fn termination_inputs() -> io::Result<impl Stream<Item = Message>> {
+pub fn termination_inputs() -> io::Result<impl Stream<Item = Message<RunError>>> {
     let mut terminate = signal(SignalKind::terminate())?;
     Ok(stream::once(async move {
         terminate.recv().await;
