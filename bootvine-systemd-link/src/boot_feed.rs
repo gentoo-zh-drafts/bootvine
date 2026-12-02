@@ -1,5 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
+    io,
     iter::{self, once},
     pin::pin,
     process,
@@ -26,7 +27,7 @@ use zbus::OwnedObjectPath;
 
 use crate::{
     bootvine_runs::WATCHING_MESSAGE,
-    descriptor_streams::{BACKGROUND_CHECK_INTERVAL, CarriedItem, unfold_carrying},
+    descriptor_streams::{CarriedItem, DirectoryWatch, directory_changes, unfold_carrying},
     failure_reason::FailureReason,
     journal_tail::settled_unit_messages,
     link_error::{LinkError, LinkFailure},
@@ -39,6 +40,8 @@ use crate::{
     systemd_vocabulary::{HANDOFF_UNIT, systemd_vocabulary},
 };
 
+const PRIVATE_SOCKET_DIRECTORY: &str = "/run/systemd";
+const RECONNECT_BACKSTOP: Duration = Duration::from_millis(100);
 const RECONNECT_PATIENCE: Duration = Duration::from_secs(60);
 const JOURNAL_SETTLING_PATIENCE: Duration = Duration::from_secs(1);
 const LOG_LINES_KEPT: usize = 6;
@@ -153,6 +156,19 @@ struct BootTracker {
     pending_journal_reads: FuturesUnordered<JoinHandle<BootChange>>,
 }
 
+async fn reconnect_opportunity(socket_directory: io::Result<DirectoryWatch>) {
+    let backstop = pin!(sleep(RECONNECT_BACKSTOP));
+    match socket_directory.and_then(directory_changes) {
+        Ok(changes) => {
+            select(pin!(changes).next(), backstop).await;
+        }
+        Err(error) => {
+            debug!(error = %error, "cannot watch for the private socket, waiting instead");
+            backstop.await;
+        }
+    }
+}
+
 struct BusFeed {
     link: Link,
     tracker: BootTracker,
@@ -219,11 +235,12 @@ impl BusFeed {
     }
 
     async fn connect(&mut self, deadline: Instant, attempt: ConnectAttempt) -> Vec<FeedBatch> {
+        let socket_directory = DirectoryWatch::open(PRIVATE_SOCKET_DIRECTORY);
         match self.open_watched(attempt).await {
             Ok(changes) => vec![Ok(changes)],
             Err(error) if Instant::now() < deadline => {
                 debug!(error = %error, "systemd is not reachable yet, trying again");
-                sleep(BACKGROUND_CHECK_INTERVAL).await;
+                reconnect_opportunity(socket_directory).await;
                 Vec::new()
             }
             Err(error) => {

@@ -1,24 +1,19 @@
 use std::{
     fs,
-    future::Future,
+    future::{Future, ready},
     io, iter,
     os::fd::{AsRawFd, OwnedFd, RawFd},
-    time::Duration,
 };
 
-use futures::{FutureExt, Stream, stream};
+use futures::{FutureExt, Stream, StreamExt, stream};
 use rustix::{
     fs::inotify::{self, CreateFlags, WatchFlags},
     io::{Errno, read},
 };
-use tokio::{
-    io::Interest,
-    time::{Interval, MissedTickBehavior, interval},
-};
+use tokio::io::Interest;
 
 use crate::stable_descriptor_registration::{StableDescriptor, register_descriptor};
 
-pub(crate) const BACKGROUND_CHECK_INTERVAL: Duration = Duration::from_millis(100);
 const INOTIFY_BUFFER: usize = 4096;
 
 pub(crate) struct DirectoryWatch {
@@ -38,7 +33,8 @@ impl DirectoryWatch {
         inotify::add_watch(
             &inotify,
             directory,
-            WatchFlags::CLOSE_WRITE
+            WatchFlags::CREATE
+                | WatchFlags::CLOSE_WRITE
                 | WatchFlags::MOVED_TO
                 | WatchFlags::MOVED_FROM
                 | WatchFlags::DELETE
@@ -102,16 +98,8 @@ pub(crate) fn items_when_readable<Source: StableDescriptor, Item>(
     }))
 }
 
-fn steady_interval(period: Duration) -> Interval {
-    let mut ticks = interval(period);
-    ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    ticks
-}
-
-pub(crate) fn periodic_inputs<Item>(
-    period: Duration,
-    mut input: impl FnMut() -> Item,
-) -> impl Stream<Item = Item> {
-    let mut ticks = steady_interval(period);
-    stream::poll_fn(move |context| ticks.poll_tick(context).map(|_| Some(input())))
+pub(crate) fn directory_changes(watch: DirectoryWatch) -> io::Result<impl Stream<Item = ()>> {
+    Ok(items_when_readable(watch, DirectoryWatch::changed)?
+        .filter(|change| ready(*change == DirectoryChange::Changed))
+        .map(drop))
 }

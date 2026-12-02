@@ -28,18 +28,16 @@ use tokio::{
     io::{Interest, unix::AsyncFd},
     time::sleep,
 };
-use tracing::{info, warn};
+use tracing::warn;
 use zeroize::Zeroizing;
 
 use crate::{
-    descriptor_streams::{
-        BACKGROUND_CHECK_INTERVAL, DirectoryChange, DirectoryWatch, items_when_readable,
-        periodic_inputs,
-    },
+    descriptor_streams::{DirectoryWatch, directory_changes},
     monotonic_clock::monotonic_now,
     stable_descriptor_registration::register_descriptor,
 };
 
+const RUNTIME_DIRECTORY: &str = "/run/systemd";
 const REQUESTS: &str = "/run/systemd/ask-password";
 const REQUEST_PREFIX: &str = "ask.";
 const ASK_SECTION: &str = "Ask";
@@ -134,21 +132,31 @@ enum AskerWatch {
     NoAsker,
 }
 
+async fn request_directory() -> DirectoryWatch {
+    let runtime_changes = DirectoryWatch::open(RUNTIME_DIRECTORY)
+        .and_then(directory_changes)
+        .expect("the runtime directory of systemd can be watched");
+    let opened = stream::once(ready(()))
+        .chain(runtime_changes)
+        .filter_map(|()| {
+            ready(match DirectoryWatch::open(REQUESTS) {
+                Err(error) if error.kind() == io::ErrorKind::PermissionDenied => None,
+                watched => Some(watched.expect("the password request directory can be watched")),
+            })
+        });
+    pin!(opened)
+        .next()
+        .await
+        .expect("a directory watch never ends")
+}
+
 pub(crate) fn password_request_stream() -> impl Stream<Item = Vec<PasswordRequest>> + 'static {
-    let watch = match DirectoryWatch::open(REQUESTS) {
-        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
-            info!("not allowed to watch password prompts, polling for them instead");
-            return periodic_inputs(BACKGROUND_CHECK_INTERVAL, awaited_requests).right_stream();
-        }
-        watched => watched.expect("the password request directory can be watched"),
-    };
-    let changes = items_when_readable(watch, DirectoryWatch::changed)
-        .expect("the runtime accepts an inotify descriptor")
-        .filter(|change| ready(*change == DirectoryChange::Changed))
-        .map(|_| awaited_requests());
-    stream::once(ready(awaited_requests()))
-        .chain(changes)
-        .left_stream()
+    stream::once(request_directory()).flat_map(|watch| {
+        let changes = directory_changes(watch).expect("the runtime accepts an inotify descriptor");
+        stream::once(ready(()))
+            .chain(changes)
+            .map(|()| awaited_requests())
+    })
 }
 
 #[must_use]

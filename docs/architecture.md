@@ -519,8 +519,10 @@ since units such as `systemd-sysctl` and `systemd-vconsole-setup` change them.
 A switch to `tty12` that has not completed yet is asked for again at the same
 moment.
 Timers remain only where time itself is the point: frame ticks, deadlines, call
-timeouts and the retry every 100 ms while PID 1 re-executes. Without inotify,
-password requests fall back to a check every 100 ms.
+timeouts and, while PID 1 re-executes, a 100 ms backstop behind inotify on
+`/run/systemd`: the private socket appears there shortly before it accepts
+connections. Without permission to create the password request directory,
+inotify on `/run/systemd` shows when it appears.
 
 ## systemd's private socket
 
