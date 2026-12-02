@@ -110,8 +110,8 @@ impl UnitTree<'_> {
                   u16::MAX"
     )]
     pub(super) fn height_of(rows: usize, hidden: usize) -> u16 {
-        u16::try_from(rows + usize::from(hidden > 0))
-            .unwrap_or(u16::MAX)
+        u16::try_from((rows + usize::from(hidden > 0)).min(usize::from(u16::MAX)))
+            .expect("the height is capped at u16::MAX")
             .saturating_add(TEXT_ROW_HEIGHT)
     }
 

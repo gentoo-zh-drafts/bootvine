@@ -7,7 +7,7 @@ use bootvine_screen::{
     service_manager::ServiceManager,
 };
 use tokio::runtime::Builder;
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::console_session::{
     live_runtime::{LiveRuntime, LiveSettings},
@@ -98,8 +98,12 @@ async fn watch_on_console<Manager: ServiceManager>(
     );
     let mut terminal = ratatui::try_init()?;
     let outcome = run_screen(&mut model, &mut runtime, &mut terminal).await;
-    ratatui::restore();
+    let restored = ratatui::try_restore();
+    if let Err(error) = &restored {
+        warn!(error = %error, "could not restore the terminal");
+    }
     outcome?;
+    restored?;
     print_shell_summary(&model, runtime.now())?;
     match mem::replace(&mut model.handover, Handover::Watching) {
         Handover::Ended(WatchEnding::Failed(failure)) => Err(RunError::Watch(failure)),

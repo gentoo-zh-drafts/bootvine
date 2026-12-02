@@ -109,7 +109,10 @@ impl ServiceManager for OpenrcLink {
                 stream::pending().left_stream()
             }
             Ok(state_change_events) => state_change_events
-                .map(move |()| ConsolePrompt::from(&read_snapshot(&paths)))
+                .map(move |state_change| {
+                    state_change.expect("reading inotify events succeeds");
+                    ConsolePrompt::from(&read_snapshot(&paths))
+                })
                 .right_stream(),
         }
     }

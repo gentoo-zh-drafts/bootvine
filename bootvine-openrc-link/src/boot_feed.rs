@@ -328,9 +328,14 @@ pub(crate) fn boot_change_stream(
             .chain(stream::iter([Err(OpenrcError::from(error).into())]))
             .left_stream(),
         Ok(state_change_events) => opening_batch
-            .chain(state_change_events.map(move |()| {
-                Ok(openrc_feed.changes_towards(read_snapshot(&paths), monotonic_now()))
-            }))
+            .chain(
+                state_change_events.map(move |state_change| match state_change {
+                    Ok(()) => {
+                        Ok(openrc_feed.changes_towards(read_snapshot(&paths), monotonic_now()))
+                    }
+                    Err(error) => Err(OpenrcError::from(error).into()),
+                }),
+            )
             .filter(|batch| ready(!matches!(batch, Ok(changes) if changes.is_empty())))
             .right_stream(),
     }

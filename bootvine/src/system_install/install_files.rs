@@ -2,10 +2,10 @@ use std::{
     env,
     ffi::OsString,
     fs::{self, Permissions},
-    io::ErrorKind,
+    io::{self, ErrorKind},
     iter::once,
     os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     process::Command,
 };
 
@@ -135,7 +135,13 @@ pub(super) struct InstalledFile {
 impl InstallTarget {
     fn staged(&self, path: &Path) -> PathBuf {
         match &self.destdir {
-            Some(root) => root.join(path.strip_prefix("/").unwrap_or(path)),
+            Some(root) => root
+                .components()
+                .chain(
+                    path.components()
+                        .filter(|component| *component != Component::RootDir),
+                )
+                .collect(),
             None => path.to_owned(),
         }
     }
@@ -303,21 +309,23 @@ fn sibling_for_replacement(path: &Path) -> PathBuf {
 fn write_installed_file(target: &InstallTarget, file: &InstalledFile) -> Result<(), InstallError> {
     let path = target.staged(&file.destination);
     let replacement = sibling_for_replacement(&path);
-    path.parent()
-        .map_or(Ok(()), fs::create_dir_all)
-        .and_then(|()| fs::write(&replacement, &file.contents))
-        .and_then(|()| fs::set_permissions(&replacement, Permissions::from_mode(file.mode)))
-        .and_then(|()| fs::rename(&replacement, &path))
-        .map_err(|source| InstallError::File { path, source })
+    replace_file(&path, &replacement, file).map_err(|source| InstallError::File { path, source })
+}
+
+fn replace_file(path: &Path, replacement: &Path, file: &InstalledFile) -> io::Result<()> {
+    if let Some(directory) = path.parent() {
+        fs::create_dir_all(directory)?;
+    }
+    fs::write(replacement, &file.contents)?;
+    fs::set_permissions(replacement, Permissions::from_mode(file.mode))?;
+    fs::rename(replacement, path)
 }
 
 fn remove_if_present(path: PathBuf) -> Result<(), InstallError> {
     match fs::remove_file(&path) {
-        Err(error) if error.kind() != ErrorKind::NotFound => Err(InstallError::File {
-            path,
-            source: error,
-        }),
-        _ => Ok(()),
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(source) => Err(InstallError::File { path, source }),
     }
 }
 

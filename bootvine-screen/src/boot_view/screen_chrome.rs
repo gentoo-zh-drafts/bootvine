@@ -323,11 +323,12 @@ impl Widget for PasswordPopup<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         buf.set_style(area, Style::new().fg(self.colors.backdrop));
         let paragraph = self.paragraph();
-        let width = u16::try_from(paragraph.line_width())
-            .unwrap_or(u16::MAX)
+        let width = u16::try_from(paragraph.line_width().min(usize::from(u16::MAX)))
+            .expect("the width is capped at u16::MAX")
             .max(Self::MIN_WIDTH)
             .min(area.width);
-        let height = u16::try_from(paragraph.line_count(width)).unwrap_or(u16::MAX);
+        let height = u16::try_from(paragraph.line_count(width).min(usize::from(u16::MAX)))
+            .expect("the height is capped at u16::MAX");
         let popup = area.centered(Constraint::Length(width), Constraint::Length(height));
         Clear.render(popup, buf);
         paragraph.render(popup, buf);

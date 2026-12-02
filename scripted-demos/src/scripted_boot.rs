@@ -1,7 +1,7 @@
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
-    env, io,
+    env,
     iter::once,
     mem,
     path::PathBuf,
@@ -490,9 +490,11 @@ impl ScreenRuntime for DemoRuntime {
             },
             Subscription::FrameTicks => frame_inputs().boxed_local(),
             Subscription::DeadlineAt(deadline) => {
-                let remaining = deadline
-                    .checked_sub(demo_now(epoch))
-                    .unwrap_or(Duration::ZERO);
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "a deadline already behind the clock passes at once"
+                )]
+                let remaining = deadline.saturating_sub(demo_now(epoch));
                 stream::once(sleep(remaining).map(|()| Message::DeadlinePassed)).boxed_local()
             }
             Subscription::Termination
@@ -554,7 +556,10 @@ impl DemoFont {
     }
 }
 
-async fn play_scenario(terminal: &mut DefaultTerminal, scenario: &Scenario) -> io::Result<()> {
+async fn play_scenario(
+    terminal: &mut DefaultTerminal,
+    scenario: &Scenario,
+) -> Result<(), RunError> {
     let script = Script::begin(scenario.steps, 1);
     let mut boot = BootState::new(scenario.phase, &systemd_vocabulary());
     script
@@ -590,11 +595,9 @@ async fn play_scenario(terminal: &mut DefaultTerminal, scenario: &Scenario) -> i
         })),
         epoch: monotonic_now(),
     };
-    run_screen(&mut model, &mut runtime, terminal)
-        .await
-        .map_err(io::Error::other)?;
+    run_screen(&mut model, &mut runtime, terminal).await?;
     match model.handover {
-        Handover::Ended(WatchEnding::Failed(error)) => Err(io::Error::other(error)),
+        Handover::Ended(WatchEnding::Failed(error)) => Err(RunError::Watch(error)),
         Handover::Ended(_)
         | Handover::Watching
         | Handover::HandingOver { .. }
@@ -602,7 +605,7 @@ async fn play_scenario(terminal: &mut DefaultTerminal, scenario: &Scenario) -> i
     }
 }
 
-pub fn play(terminal: &mut DefaultTerminal, scenario: &Scenario) -> io::Result<()> {
+pub fn play(terminal: &mut DefaultTerminal, scenario: &Scenario) -> Result<(), RunError> {
     Builder::new_current_thread()
         .enable_io()
         .enable_time()

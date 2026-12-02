@@ -16,7 +16,9 @@ mod systemd_names;
 mod systemd_vocabulary;
 
 pub use crate::{
-    bootvine_runs::{BootvineRun, LoggedVersion, STARTING_MESSAGE, this_boot_bootvine_runs},
+    bootvine_runs::{
+        BootvineRun, LoggedVersion, RunRecordError, STARTING_MESSAGE, this_boot_bootvine_runs,
+    },
     journal_tail::JournalReadError,
     link_error::LinkError,
     systemd_link::SystemdLink,

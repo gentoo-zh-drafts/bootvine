@@ -188,7 +188,9 @@ const WATCHED_EVENTS: WatchMask = WatchMask::CREATE
     .union(WatchMask::CLOSE_WRITE)
     .union(WatchMask::ONLYDIR);
 
-pub(crate) fn state_changes(paths: &OpenrcPaths) -> io::Result<impl Stream<Item = ()> + use<>> {
+pub(crate) fn state_changes(
+    paths: &OpenrcPaths,
+) -> io::Result<impl Stream<Item = io::Result<()>> + use<>> {
     let inotify = Inotify::init()?;
     inotify.watches().add(&paths.run_root, WATCHED_EVENTS)?;
     ServiceState::ALL
@@ -199,5 +201,5 @@ pub(crate) fn state_changes(paths: &OpenrcPaths) -> io::Result<impl Stream<Item 
     Ok(inotify
         .into_event_stream([0_u8; INOTIFY_BUFFER])?
         .ready_chunks(EVENTS_PER_REFRESH)
-        .map(drop))
+        .map(|events| events.into_iter().try_for_each(|event| event.map(drop))))
 }

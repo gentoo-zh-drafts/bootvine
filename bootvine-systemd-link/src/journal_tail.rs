@@ -8,6 +8,8 @@ use sdjournal::{EntryRef, Journal, JournalConfig, LiveJournal, LiveSubscription,
 use tokio::task::spawn_blocking;
 use tracing::warn;
 
+use crate::bootvine_runs::RunRecordError;
+
 const BOOT_ID_PATH: &str = "/proc/sys/kernel/random/boot_id";
 const UNIT_FIELDS: [&str; 4] = ["_SYSTEMD_UNIT", "UNIT", "_SYSTEMD_USER_UNIT", "USER_UNIT"];
 const MANAGER_SUMMARY_MESSAGE_IDS: [&str; 10] = [
@@ -31,6 +33,8 @@ pub enum JournalReadError {
     BootId(#[from] io::Error),
     #[error("reading the journal: {0}")]
     Journal(#[from] SdJournalError),
+    #[error(transparent)]
+    RunRecord(#[from] RunRecordError),
 }
 
 enum ManagerSummary {
@@ -195,7 +199,10 @@ fn printable_line(message: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::{env, process::Command};
+    use std::{
+        env::{self, VarError},
+        process::Command,
+    };
 
     use super::*;
 
@@ -203,8 +210,10 @@ mod tests {
     #[ignore = "reads this machine's journal: cargo test journal_of_this_boot -- --ignored \
                 --nocapture"]
     fn journal_of_this_boot_has_lines_for_journald() {
-        let unit = env::var("BOOTVINE_JOURNAL_UNIT")
-            .unwrap_or_else(|_| "systemd-journald.service".to_owned());
+        let unit = match env::var("BOOTVINE_JOURNAL_UNIT") {
+            Err(VarError::NotPresent) => "systemd-journald.service".to_owned(),
+            named_unit => named_unit.expect("the unit name is UTF-8"),
+        };
         let lines = read_settled_messages(&unit, 6, Instant::now()).expect("readable journal");
         lines.iter().for_each(|line| println!("{line}"));
         assert!(!lines.is_empty());

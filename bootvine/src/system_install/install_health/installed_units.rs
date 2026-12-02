@@ -4,7 +4,8 @@ use std::{
 };
 
 use super::{
-    INSTALL_GUIDE, RUNNING_VERSION, command_stdout, health_findings::HealthFinding, read_file,
+    INSTALL_GUIDE, RUNNING_VERSION, health_findings::HealthFinding, printed_text, read_file,
+    systemctl_output,
 };
 use crate::system_install::{
     install_error::InstallError,
@@ -32,10 +33,14 @@ impl From<&str> for UnitEnablement {
 }
 
 fn unit_fragment(unit_name: &str) -> Result<UnitFragment, InstallError> {
-    let fragment = command_stdout(
-        "systemctl",
-        &["show", "--property=FragmentPath", "--value", unit_name],
-    )?;
+    let shown = systemctl_output(&["show", "--property=FragmentPath", "--value", unit_name])?;
+    if !shown.status.success() {
+        return Err(InstallError::Failed {
+            program: "systemctl".to_owned(),
+            status: shown.status,
+        });
+    }
+    let fragment = printed_text(shown);
     if fragment.is_empty() {
         return Ok(UnitFragment::NotInstalled);
     }
@@ -86,7 +91,7 @@ pub(super) fn installed_unit_finding(unit: &PackagedUnit) -> Result<HealthFindin
 }
 
 pub(super) fn enabled_unit_finding(unit: &PackagedUnit) -> Result<HealthFinding, InstallError> {
-    let enablement_state = command_stdout("systemctl", &["is-enabled", unit.name])?;
+    let enablement_state = printed_text(systemctl_output(&["is-enabled", unit.name])?);
     let statement = format!("{} is {enablement_state}", unit.name);
     Ok(match UnitEnablement::from(enablement_state.as_str()) {
         UnitEnablement::Enabled => HealthFinding::healthy(statement),

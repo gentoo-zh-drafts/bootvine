@@ -132,20 +132,16 @@ mod tests {
 
     #[test]
     fn nonsense_durations_are_rejected() {
-        assert!(
-            "[timing]\nkeep-final-frame-for = \"soon\"\n"
-                .parse::<Config>()
-                .is_err()
-        );
+        "[timing]\nkeep-final-frame-for = \"soon\"\n"
+            .parse::<Config>()
+            .expect_err("a duration that is not one");
     }
 
     #[test]
     fn unknown_color_keys_are_rejected() {
-        assert!(
-            "[colors.tree]\nbogus = \"red\"\n"
-                .parse::<Config>()
-                .is_err()
-        );
+        "[colors.tree]\nbogus = \"red\"\n"
+            .parse::<Config>()
+            .expect_err("a color key that does not exist");
     }
 
     #[test]

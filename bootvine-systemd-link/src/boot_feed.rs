@@ -19,6 +19,7 @@ use futures::{
     stream,
     stream::FuturesUnordered,
 };
+use rustix::io::Errno;
 use tokio::time::sleep;
 use tracing::{debug, info, warn};
 use zbus::OwnedObjectPath;
@@ -265,7 +266,7 @@ impl BootTracker {
         let finished_reads = self.wait_for_bus_or_journal(connection).await;
         match connection.take_signals() {
             SignalBatch::Open(signals) => {
-                self.arm_root_switch(queued_units(&signals));
+                self.arm_root_switch(queued_units(&signals))?;
                 let mut changes = self
                     .collect_changes(connection, signals, async |tracker, connection, signal| {
                         tracker.changes_for(connection, signal).await
@@ -275,20 +276,26 @@ impl BootTracker {
                 Ok(changes)
             }
             SignalBatch::Closed(signals) => {
-                self.arm_root_switch(queued_units(&signals));
+                self.arm_root_switch(queued_units(&signals))?;
                 Err(LinkFailure::Disconnected)
             }
         }
     }
 
-    fn arm_root_switch<'unit>(&mut self, mut queued_units: impl Iterator<Item = &'unit str>) {
+    fn arm_root_switch<'unit>(
+        &mut self,
+        mut queued_units: impl Iterator<Item = &'unit str>,
+    ) -> Result<(), LinkFailure> {
         if self.phase == Phase::Initrd
             && matches!(self.root_switch, RootSwitch::NotQueued)
             && queued_units.any(|unit| unit == SWITCH_ROOT_UNIT)
-            && let Ok(sysroot) = Sysroot::hold()
         {
-            self.root_switch = RootSwitch::Queued(sysroot);
+            match Sysroot::hold() {
+                Err(Errno::NOENT) => warn!("the initrd has no new root to follow"),
+                held_sysroot => self.root_switch = RootSwitch::Queued(held_sysroot?),
+            }
         }
+        Ok(())
     }
 
     async fn collect_changes<Item>(
@@ -374,7 +381,7 @@ impl BootTracker {
             .into_iter()
             .filter(|job| shutting_down || job.kind == JobKind::BringsUp)
             .collect();
-        self.arm_root_switch(jobs.iter().map(|job| job.unit.as_str()));
+        self.arm_root_switch(jobs.iter().map(|job| job.unit.as_str()))?;
         let requested_root = self.requested_root(connection, &jobs).await?;
         let boot_progress = self.boot_progress_changes(connection, attempt).await?;
         let tracked_root = self.track(connection, &requested_root).await?;

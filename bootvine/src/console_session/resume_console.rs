@@ -21,12 +21,15 @@ use ratatui::{
 };
 use rustix::termios::tcgetwinsize;
 
-use crate::console_session::{screen_loop::overwrite_every_cell, stream_sources::FRAME_INTERVAL};
+use crate::console_session::{
+    console_takeover::{KERNEL_PRINTK, console_level},
+    screen_loop::overwrite_every_cell,
+    stream_sources::FRAME_INTERVAL,
+};
 
 pub const RESUME_CONSOLE_DIRECTORY: &str = "/run/bootvine";
 pub const RESUME_CONSOLE_MARKER: &str = "/run/bootvine/resume-console-open";
 const BOOTVINE_TERMINAL: &str = "/dev/tty12";
-const KERNEL_PRINTK: &str = "/proc/sys/kernel/printk";
 const KERNEL_TIMESTAMPS: &str = "/sys/module/printk/parameters/time";
 const KERNEL_INFO_VISIBLE: &str = "7";
 const TIMESTAMPS_HIDDEN: &str = "N";
@@ -98,46 +101,79 @@ fn restore_bootvine_terminal() -> io::Result<()> {
     terminal.flush()
 }
 
-pub fn open_resume_console() -> io::Result<()> {
-    let printk_levels = fs::read_to_string(KERNEL_PRINTK)?;
-    let previous_level = printk_levels.split_whitespace().next().unwrap_or_default();
-    let previous_timestamps = match fs::read_to_string(KERNEL_TIMESTAMPS) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
-        read_timestamps => read_timestamps?,
-    };
-    let marker = Path::new(RESUME_CONSOLE_MARKER);
-    if let Some(directory) = marker.parent() {
-        fs::create_dir_all(directory)?;
+enum KernelTimestamps {
+    Setting(String),
+    Unsupported,
+}
+
+impl KernelTimestamps {
+    fn recorded(&self) -> &str {
+        match self {
+            Self::Setting(setting) => setting,
+            Self::Unsupported => "",
+        }
     }
+}
+
+impl From<&str> for KernelTimestamps {
+    fn from(recorded: &str) -> Self {
+        match recorded.trim() {
+            "" => Self::Unsupported,
+            setting => Self::Setting(setting.to_owned()),
+        }
+    }
+}
+
+fn current_timestamps() -> io::Result<KernelTimestamps> {
+    match fs::read_to_string(KERNEL_TIMESTAMPS) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(KernelTimestamps::Unsupported),
+        setting => Ok(KernelTimestamps::from(setting?.as_str())),
+    }
+}
+
+pub fn open_resume_console() -> io::Result<()> {
+    let previous_level = console_level()?;
+    let previous_timestamps = current_timestamps()?;
+    fs::create_dir_all(RESUME_CONSOLE_DIRECTORY)?;
     fs::write(
-        marker,
-        format!("{previous_level}\n{}\n", previous_timestamps.trim()),
+        RESUME_CONSOLE_MARKER,
+        format!("{previous_level}\n{}\n", previous_timestamps.recorded()),
     )?;
     thread::sleep(FRAME_INTERVAL * FRAMES_TO_SETTLE);
-    if !previous_timestamps.is_empty() {
-        fs::write(KERNEL_TIMESTAMPS, TIMESTAMPS_HIDDEN)?;
+    match previous_timestamps {
+        KernelTimestamps::Setting(_) => fs::write(KERNEL_TIMESTAMPS, TIMESTAMPS_HIDDEN)?,
+        KernelTimestamps::Unsupported => {}
     }
     fs::write(KERNEL_PRINTK, KERNEL_INFO_VISIBLE)?;
     draw_progress_band()
 }
 
 pub fn close_resume_console() -> io::Result<()> {
-    let marker = Path::new(RESUME_CONSOLE_MARKER);
-    let recorded = fs::read_to_string(marker)?;
+    let recorded = fs::read_to_string(RESUME_CONSOLE_MARKER)?;
     let mut recorded_lines = recorded.lines();
-    let previous_level = recorded_lines.next().unwrap_or_default();
-    let previous_timestamps = recorded_lines.next().unwrap_or_default();
-    let terminal_restored = restore_bootvine_terminal();
-    let timestamps_restored = if previous_timestamps.is_empty() {
-        Ok(())
-    } else {
-        fs::write(KERNEL_TIMESTAMPS, previous_timestamps)
+    let previous_level = recorded_lines
+        .next()
+        .expect("the resume console marker records the kernel console level");
+    let previous_timestamps = recorded_lines
+        .next()
+        .map(KernelTimestamps::from)
+        .expect("the resume console marker records the kernel timestamps");
+    let mut restore_errors = [
+        restore_bootvine_terminal(),
+        match previous_timestamps {
+            KernelTimestamps::Setting(setting) => fs::write(KERNEL_TIMESTAMPS, setting),
+            KernelTimestamps::Unsupported => Ok(()),
+        },
+        fs::write(KERNEL_PRINTK, previous_level),
+        fs::remove_file(RESUME_CONSOLE_MARKER),
+    ]
+    .into_iter()
+    .filter_map(Result::err);
+    let Some(first_error) = restore_errors.next() else {
+        return Ok(());
     };
-    let level_restored = fs::write(KERNEL_PRINTK, previous_level);
-    fs::remove_file(marker)?;
-    terminal_restored
-        .and(timestamps_restored)
-        .and(level_restored)
+    restore_errors.for_each(|later_error| eprintln!("closing the resume console: {later_error}"));
+    Err(first_error)
 }
 
 #[cfg(test)]

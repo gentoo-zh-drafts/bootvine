@@ -91,7 +91,9 @@ impl Timeline<'_> {
         if entries == 0 {
             return 0;
         }
-        RULED_ROW_HEIGHT.saturating_add(u16::try_from(entries).unwrap_or(u16::MAX))
+        u16::try_from(entries.min(usize::from(u16::MAX)))
+            .expect("the height is capped at u16::MAX")
+            .saturating_add(RULED_ROW_HEIGHT)
     }
 
     #[expect(
@@ -309,7 +311,13 @@ impl TimeAxis {
             .into_iter()
             .find(|step| elapsed.as_nanos().div_ceil(step.as_nanos()) <= max_labels)
             .unwrap_or(AXIS_STEPS[AXIS_STEPS.len() - 1]);
-        let steps = u32::try_from(elapsed.as_nanos().div_ceil(step.as_nanos())).unwrap_or(u32::MAX);
+        let steps = u32::try_from(
+            elapsed
+                .as_nanos()
+                .div_ceil(step.as_nanos())
+                .min(u128::from(u32::MAX)),
+        )
+        .expect("the step count is capped at u32::MAX");
         Self {
             origin,
             span: step * steps.max(1),
@@ -337,7 +345,7 @@ impl TimeAxis {
             reason = "a run that started before the axis origin is drawn from the first column"
         )]
         let scaled = at.saturating_sub(self.origin).as_nanos() * last_column;
-        usize::try_from(scaled % span * 8 / span).unwrap_or_default()
+        usize::try_from(scaled % span * 8 / span).expect("an eighth is below eight")
     }
 
     fn columns_to_seconds(&self, columns: usize) -> f64 {
@@ -346,7 +354,8 @@ impl TimeAxis {
             reason = "a zero-width axis still maps every instant onto its first column"
         )]
         let last_column = self.width.saturating_sub(1).max(1);
-        let columns = u16::try_from(columns).unwrap_or(last_column);
+        let columns =
+            u16::try_from(columns).expect("a tick label is shorter than u16::MAX columns");
         self.span.as_secs_f64() * f64::from(columns) / f64::from(last_column)
     }
 

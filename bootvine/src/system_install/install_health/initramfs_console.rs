@@ -149,8 +149,17 @@ pub(super) fn initramfs_console_finding() -> Result<HealthFinding, InstallError>
     };
     fs::create_dir_all(&unpacked_initramfs).map_err(directory_error)?;
     let console_finding = unpacked_console_finding(&unpacked_initramfs);
-    fs::remove_dir_all(&unpacked_initramfs).map_err(directory_error)?;
-    console_finding
+    let removed = fs::remove_dir_all(&unpacked_initramfs).map_err(directory_error);
+    match (console_finding, removed) {
+        (Err(finding_error), Err(removal_error)) => {
+            eprintln!("{removal_error}");
+            Err(finding_error)
+        }
+        (console_finding, removed) => {
+            let console_finding = console_finding?;
+            removed.map(|()| console_finding)
+        }
+    }
 }
 
 #[cfg(test)]

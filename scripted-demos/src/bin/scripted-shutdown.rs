@@ -1,5 +1,6 @@
-use std::{io, time::Duration};
+use std::time::Duration;
 
+use bootvine::console_session::run_error::RunError;
 use bootvine_screen::boot_model::Phase;
 use scripted_demos::scripted_boot::{Scenario, Step, play, step, stopping};
 
@@ -82,7 +83,7 @@ fn description(unit: &str) -> Option<&'static str> {
     Some(description)
 }
 
-fn main() -> io::Result<()> {
+fn main() -> Result<(), RunError> {
     ratatui::run(|terminal| {
         play(
             terminal,

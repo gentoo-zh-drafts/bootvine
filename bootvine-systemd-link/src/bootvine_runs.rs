@@ -1,6 +1,6 @@
-use std::str;
+use std::str::{self, Utf8Error};
 
-use bootvine_screen::boot_model::Phase;
+use bootvine_screen::boot_model::{Phase, UnknownPhaseLabel};
 use sdjournal::{EntryRef, Journal};
 
 use crate::journal_tail::{JournalReadError, current_boot_id};
@@ -25,31 +25,44 @@ enum RunRecord {
     Watching { process_id: String, phase: Phase },
 }
 
-fn field_text(entry: &EntryRef, field: &str) -> String {
-    str::from_utf8(
-        entry
-            .get(field)
-            .unwrap_or_else(|| panic!("bootvine logs {field} with every run record")),
-    )
-    .expect("bootvine logs its run fields as ASCII")
-    .to_owned()
+#[derive(Debug, thiserror::Error)]
+pub enum RunRecordError {
+    #[error("a run record has no {field}")]
+    MissingField { field: &'static str },
+    #[error("{field} of a run record is not UTF-8: {source}")]
+    UnreadableField {
+        field: &'static str,
+        source: Utf8Error,
+    },
+    #[error("the phase of a run record: {0}")]
+    Phase(#[from] UnknownPhaseLabel),
 }
 
-impl From<&EntryRef> for RunRecord {
-    fn from(entry: &EntryRef) -> Self {
-        let process_id = field_text(entry, "_PID");
+fn field_text<'entry>(
+    entry: &'entry EntryRef,
+    field: &'static str,
+) -> Result<&'entry str, RunRecordError> {
+    let Some(field_bytes) = entry.get(field) else {
+        return Err(RunRecordError::MissingField { field });
+    };
+    str::from_utf8(field_bytes).map_err(|source| RunRecordError::UnreadableField { field, source })
+}
+
+impl TryFrom<&EntryRef> for RunRecord {
+    type Error = RunRecordError;
+
+    fn try_from(entry: &EntryRef) -> Result<Self, RunRecordError> {
+        let process_id = field_text(entry, "_PID")?.to_owned();
         if entry.get("MESSAGE") == Some(STARTING_MESSAGE.as_bytes()) {
-            Self::Started {
+            Ok(Self::Started {
                 process_id,
-                version: field_text(entry, "VERSION"),
-            }
+                version: field_text(entry, "VERSION")?.to_owned(),
+            })
         } else {
-            Self::Watching {
+            Ok(Self::Watching {
                 process_id,
-                phase: field_text(entry, "PHASE")
-                    .parse()
-                    .expect("bootvine logs one of its phase labels"),
-            }
+                phase: field_text(entry, "PHASE")?.parse()?,
+            })
         }
     }
 }
@@ -94,8 +107,8 @@ pub fn this_boot_bootvine_runs() -> Result<Vec<BootvineRun>, JournalReadError> {
         });
     let run_records = query
         .iter()?
-        .map(|entry| entry.map(|entry| RunRecord::from(&entry)))
-        .collect::<Result<Vec<_>, _>>()?;
+        .map(|entry| Ok(RunRecord::try_from(&entry?)?))
+        .collect::<Result<Vec<_>, JournalReadError>>()?;
     Ok(runs_from_records(&run_records))
 }
 

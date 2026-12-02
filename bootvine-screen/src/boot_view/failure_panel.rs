@@ -47,7 +47,9 @@ impl FailurePanel<'_> {
             .iter()
             .map(|failed| 1 + log_lines(failed).len())
             .sum();
-        TEXT_ROW_HEIGHT.saturating_add(u16::try_from(rows).unwrap_or(u16::MAX))
+        u16::try_from(rows.min(usize::from(u16::MAX)))
+            .expect("the height is capped at u16::MAX")
+            .saturating_add(TEXT_ROW_HEIGHT)
     }
 
     fn headline(&self, failed: &FailedUnit, width: usize) -> Line<'static> {

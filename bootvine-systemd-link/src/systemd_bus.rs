@@ -228,24 +228,32 @@ async fn termination_request(listener: io::Result<OsSignal>) {
     }
 }
 
+async fn termination_or_boot_finish(terminated: impl Future<Output = ()>) {
+    if let Either::Right((Err(error), _)) =
+        select(pin!(terminated), pin!(boot_finish_or_lost_connection())).await
+    {
+        warn!(error = %error, "could not follow the boot to its end");
+    }
+}
+
 pub(crate) async fn restore_status_after_watch<Failure: From<LinkError>>(
     watch: impl Future<Output = Result<StatusRelease, Failure>>,
 ) -> Result<(), Failure> {
     let silenced_status = SilencedStatus;
     let terminated = termination_request(signal(SignalKind::terminate()));
-    let watched = watch.await;
-    match watched {
+    match watch.await {
         Ok(StatusRelease::Immediately) => silenced_status.restore()?,
         Ok(StatusRelease::AtShutdown) => {
-            select(pin!(terminated), pin!(boot_finish_or_lost_connection())).await;
+            termination_or_boot_finish(terminated).await;
             mem::forget(silenced_status);
         }
-        Err(_) => {
-            select(pin!(terminated), pin!(boot_finish_or_lost_connection())).await;
-            silenced_status.restore()?;
+        Err(watch_error) => {
+            termination_or_boot_finish(terminated).await;
+            drop(silenced_status);
+            return Err(watch_error);
         }
     }
-    watched.map(drop)
+    Ok(())
 }
 
 struct SilencedStatus;

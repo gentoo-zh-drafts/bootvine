@@ -42,7 +42,8 @@ struct Conclusion<'a> {
 
 impl Stages<'_> {
     pub(super) fn height(&self) -> u16 {
-        u16::try_from(self.state.finished_stages.len()).unwrap_or(u16::MAX)
+        u16::try_from(self.state.finished_stages.len())
+            .expect("a boot passes fewer stages than a terminal has rows")
     }
 
     #[expect(

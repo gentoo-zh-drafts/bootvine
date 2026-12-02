@@ -11,7 +11,7 @@ use std::{
     iter::once,
     os::unix::process::CommandExt,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Output},
 };
 
 #[cfg(feature = "systemd")]
@@ -123,18 +123,21 @@ fn hook_files(initramfs_tool: InitramfsTool) -> HookFiles {
     }
 }
 
-fn command_stdout(program: &str, arguments: &[&str]) -> Result<String, InstallError> {
-    let output = Command::new(program)
+fn systemctl_output(arguments: &[&str]) -> Result<Output, InstallError> {
+    Command::new("systemctl")
         .args(arguments)
         .output()
         .map_err(|source| InstallError::Spawn {
-            program: program.to_owned(),
+            program: "systemctl".to_owned(),
             source,
-        })?;
-    Ok(String::from_utf8(output.stdout)
+        })
+}
+
+fn printed_text(output: Output) -> String {
+    String::from_utf8(output.stdout)
         .expect("systemctl prints UTF-8")
         .trim()
-        .to_owned())
+        .to_owned()
 }
 
 fn read_file(path: &Path) -> Result<String, InstallError> {

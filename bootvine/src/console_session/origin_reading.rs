@@ -16,7 +16,11 @@ const OS_RELEASES: [&str; 2] = ["/etc/os-release", "/usr/lib/os-release"];
 #[must_use]
 pub fn read_boot_origin() -> BootOrigin {
     let names = uname();
-    let host = names.nodename().to_string_lossy().into_owned();
+    let host = names
+        .nodename()
+        .to_str()
+        .expect("the host name is UTF-8")
+        .to_owned();
     let command_line =
         read_to_string(KERNEL_COMMAND_LINE).expect("the kernel command line is readable");
     let system_path = init_system(&command_line);
@@ -34,7 +38,13 @@ pub fn read_boot_origin() -> BootOrigin {
         });
     let generation = system_path.and_then(|path| generation_of(Path::new(path), &system_links()));
     BootOrigin {
-        kernel: format!("Linux {}", names.release().to_string_lossy()),
+        kernel: format!(
+            "Linux {}",
+            names
+                .release()
+                .to_str()
+                .expect("the kernel release is UTF-8")
+        ),
         host,
         system,
         generation,
