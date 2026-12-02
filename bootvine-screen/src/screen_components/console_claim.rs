@@ -12,6 +12,7 @@ pub enum Refresh {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OwnConsole {
     Virtual(u16),
+    Hosted(u16),
     Elsewhere,
 }
 
@@ -119,7 +120,7 @@ impl ConsoleClaim {
     pub fn terminal_switched(&self, active: u16) -> TerminalSwitch {
         match (self.own_console, self.foreground, self.lending) {
             (
-                OwnConsole::Virtual(own),
+                OwnConsole::Virtual(own) | OwnConsole::Hosted(own),
                 Foreground::Holding | Foreground::Switching,
                 Lending::Kept | Lending::Returned,
             ) if own != active => TerminalSwitch::TakenAway,

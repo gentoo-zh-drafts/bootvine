@@ -20,6 +20,7 @@ let
     gdm-plymouth = "GDM and GNOME behind Plymouth, with bootvine in stage 2 only, as on a default Ubuntu";
     plasma-greeter = "the slow units behind the Plasma Login Manager greeter";
     kmscon-getty-login = "the getty login machine with bootvine drawn by kmscon in a Nerd Font";
+    kmscon-greetd-login = "the greetd login machine with bootvine drawn by kmscon in a Nerd Font";
     kmscon-luks-volume = "the LUKS volume machine with bootvine drawn by kmscon in a TrueType font without Nerd Font glyphs";
   };
 
@@ -159,6 +160,11 @@ let
       group = "desktop";
       enableOCR = true;
       timeoutSeconds = 1800;
+    }
+    {
+      flow = "boot-to-login";
+      machineName = "kmscon-greetd-login";
+      group = "desktop";
     }
     {
       flow = "unlock-during-root-switch";

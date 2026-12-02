@@ -24,7 +24,7 @@ use crate::console_session::{
     console_takeover::{HeldTerminal, KernelConsole, StdinTerminal, console_look, keep_raw_mode},
     monotonic_clock::monotonic_now,
     origin_reading::read_boot_origin,
-    resume_console::resume_marker_presence,
+    resume_console::{BOOTVINE_TERMINAL_NUMBER, resume_marker_presence},
     run_error::RunError,
     screen_loop::{Performed, ScreenInputs, ScreenRuntime},
     stream_sources::{
@@ -144,9 +144,14 @@ impl<Manager: ServiceManager> LiveRuntime<Manager> {
                 ConsoleLook::default()
             }
         };
-        let own_console = match stdin_terminal {
-            StdinTerminal::VirtualConsole(number) => OwnConsole::Virtual(number),
-            StdinTerminal::OtherTerminal | StdinTerminal::NotATerminal => OwnConsole::Elsewhere,
+        let own_console = match (stdin_terminal, settings.scope) {
+            (StdinTerminal::VirtualConsole(number), _) => OwnConsole::Virtual(number),
+            (StdinTerminal::OtherTerminal, Scope::System) => {
+                OwnConsole::Hosted(BOOTVINE_TERMINAL_NUMBER)
+            }
+            (StdinTerminal::OtherTerminal, Scope::User) | (StdinTerminal::NotATerminal, _) => {
+                OwnConsole::Elsewhere
+            }
         };
         let model = Model {
             boot: BootState::new(settings.phase, &service_manager.vocabulary()),

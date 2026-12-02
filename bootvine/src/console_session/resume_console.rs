@@ -30,6 +30,7 @@ use crate::console_session::{
 
 pub const RESUME_CONSOLE_DIRECTORY: &str = "/run/bootvine";
 pub const RESUME_CONSOLE_MARKER: &str = "/run/bootvine/resume-console-open";
+pub(super) const BOOTVINE_TERMINAL_NUMBER: u16 = 12;
 const BOOTVINE_TERMINAL: &str = "/dev/tty12";
 const KERNEL_TIMESTAMPS: &str = "/sys/module/printk/parameters/time";
 const KERNEL_INFO_VISIBLE: &str = "7";

@@ -622,10 +622,39 @@ mod tests {
     }
 
     #[test]
+    fn a_terminal_drawn_by_kmscon_is_left_to_the_display_manager_that_takes_it() {
+        let mut model = watching_model();
+        model.console = ConsoleClaim::new(
+            OwnConsole::Hosted(12),
+            Foreground::Holding,
+            MarkerPresence::Absent,
+            ConsoleLook::default(),
+        );
+        assert_eq!(
+            update(&mut model, Message::TerminalActivated(1), MS),
+            vec![Command::AskDisplayManagerState]
+        );
+        model.handover = Handover::HandingOver { deadline: 10 * MS };
+        assert_eq!(
+            update(&mut model, Message::TerminalActivated(12), 2 * MS),
+            Vec::new()
+        );
+        assert!(matches!(model.handover, Handover::HandingOver { .. }));
+        assert_eq!(
+            update(&mut model, Message::TerminalActivated(1), 3 * MS),
+            vec![Command::StayInFront]
+        );
+        assert!(matches!(
+            model.handover,
+            Handover::Ended(WatchEnding::BootCompleted)
+        ));
+    }
+
+    #[test]
     fn a_terminal_drawn_by_kmscon_shows_the_password_prompt() {
         let mut model = watching_model();
         model.console = ConsoleClaim::new(
-            OwnConsole::Elsewhere,
+            OwnConsole::Hosted(12),
             Foreground::Holding,
             MarkerPresence::Absent,
             ConsoleLook::default(),
