@@ -29,28 +29,33 @@ let
     {
       flow = "boot-to-login";
       machineName = "greetd-login";
+      group = "quick";
       recording = "kept";
       publishedRecording = true;
     }
     {
       flow = "boot-to-login";
       machineName = "getty-login";
+      group = "quick";
       recording = "kept";
       publishedRecording = true;
     }
     {
       flow = "boot-to-login";
       machineName = "sddm-autologin";
+      group = "desktop";
       timeoutSeconds = 1800;
     }
     {
       flow = "boot-repeatedly";
       machineName = "plasma-greeter";
+      group = "desktop";
       timeoutSeconds = 1800;
     }
     {
       flow = "boot-to-login";
       machineName = "kmscon-getty-login";
+      group = "desktop";
       recording = "kept";
       publishedRecording = true;
       enableOCR = true;
@@ -58,12 +63,14 @@ let
     {
       flow = "unlock-volume";
       machineName = "luks-volume";
+      group = "quick";
       recording = "kept";
       publishedRecording = true;
     }
     {
       flow = "unlock-volume";
       machineName = "kmscon-luks-volume";
+      group = "desktop";
       recording = "kept";
       publishedRecording = true;
       enableOCR = true;
@@ -71,68 +78,100 @@ let
     {
       flow = "fail-unlock";
       machineName = "required-luks-volume";
+      group = "quick";
       recording = "kept";
       publishedRecording = true;
     }
     {
       flow = "kill-viewer";
       machineName = "luks-volume";
+      group = "quick";
     }
     {
       flow = "show-failures";
       machineName = "failing-units";
+      group = "quick";
       recording = "kept";
       publishedRecording = true;
     }
     {
       flow = "enter-emergency";
       machineName = "getty-login";
+      group = "quick";
       checkModules = heldBoot;
     }
     {
       flow = "answer-prompts";
       machineName = "getty-login";
+      group = "quick";
       checkModules = heldBoot;
     }
     {
       flow = "disturb-console";
       machineName = "getty-login";
+      group = "quick";
       checkModules = heldBoot;
     }
     {
       flow = "contest-terminal";
       machineName = "getty-login";
+      group = "quick";
     }
     {
       flow = "switch-greeter-early";
       machineName = "getty-login";
+      group = "quick";
     }
     {
       flow = "leave-viewer";
       machineName = "getty-login";
+      group = "quick";
       checkModules = heldBoot;
     }
     {
       flow = "restart-manager";
       machineName = "getty-login";
+      group = "quick";
       checkModules = heldBoot;
     }
     {
       flow = "restart-machine";
       machineName = "getty-login";
+      group = "power";
     }
     {
       flow = "resume-hibernation";
       machineName = "hibernation-swap";
+      group = "power";
       publishedRecording = true;
       timeoutSeconds = 1200;
     }
     {
       flow = "play-demo";
       machineName = "kmscon";
+      group = "desktop";
       recording = "kept";
     }
   ];
+
+  flowDescriptions = {
+    boot-to-login = "watch the boot, hand over to the login and watch the shutdown";
+    boot-repeatedly = "reach the greeter on every boot";
+    unlock-volume = "type the passphrase bootvine asks for";
+    fail-unlock = "mistype a passphrase and land in the emergency shell";
+    kill-viewer = "unlock the volume after bootvine was killed";
+    show-failures = "read why each unit failed";
+    enter-emergency = "reach the emergency shell in stage 2";
+    answer-prompts = "answer passphrase prompts of every kind";
+    disturb-console = "other programs write to the console bootvine draws on";
+    contest-terminal = "shut down while a session holds its terminal";
+    switch-greeter-early = "a greeter takes its terminal before bootvine hands over";
+    leave-viewer = "leave bootvine early, by key or by signal";
+    restart-manager = "PID 1 restarts or reloads during the boot";
+    restart-machine = "soft-reboot and reboot the machine";
+    resume-hibernation = "hibernate the machine and resume it";
+    play-demo = "play the scripted demo in kmscon";
+  };
 
   checkNameOf = pair: "${pair.flow}-on-${pair.machineName}";
 in
@@ -157,6 +196,13 @@ in
       ];
     };
 
+  vmFlowChecks = map (pair: {
+    check = "vm-${checkNameOf pair}";
+    inherit (pair) flow group;
+    machine = pair.machineName;
+    description = flowDescriptions.${pair.flow};
+  }) flowPairs;
+
   checksFor =
     { pkgs, scriptedDemos }:
     let
@@ -172,6 +218,7 @@ in
         in
         flowCheck (
           removeAttrs pair [
+            "group"
             "machineName"
             "publishedRecording"
           ]

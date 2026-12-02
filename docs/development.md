@@ -43,7 +43,10 @@ See the [code style](style.md) for the conventions these enforce.
 | Unit tests | `cargo test --workspace` |
 | Scripted demos | `cargo run --bin scripted-boot` (also `scripted-shutdown`, `scripted-luks-unlock`) |
 | A sample machine in a window | `nix run .#sample-vm-<machine>` |
-| One VM check | `nix build .#checks.x86_64-linux.vm-<machine>` |
+| One VM check | `nix build .#checks.x86_64-linux.vm-<flow>-on-<machine>` |
+| A group of VM checks | `nu tasks/vm-checks.nu run <group>`, with `quick`, `desktop`, `power`, `distributions` or `all` |
+| The VM checks and what each does | `nu tasks/vm-checks.nu list` |
+| A VM check against an older release | `nu tasks/vm-checks.nu compare v0.1.6 vm-<flow>-on-<machine>` |
 | Every check | `nix flake check` |
 
 The `vm-*` checks need KVM. Codeberg's CI has none, so run them locally before
@@ -56,7 +59,7 @@ clash with [QEMU](https://www.qemu.org).
 - A failed check leaves its log in `nix log <drv>`; the serial console and
   bootvine's journal lines are in it.
 - Step through a NixOS check by hand:
-  `nix run .#checks.x86_64-linux.vm-<machine>.driverInteractive`, then call
+  `nix run .#checks.x86_64-linux.vm-<flow>-on-<machine>.driverInteractive`, then call
   `test_script()`.
 - The checks record the console: frames land in the check's output under
   `recording/`.
@@ -78,7 +81,7 @@ clash with [QEMU](https://www.qemu.org).
    and a one-line description in `vm-tests/nixos/default.nix`. That creates the
    app `sample-vm-<machine>`.
 2. Add the flow and machine to `flowPairs` in the same file. That creates the
-   check `vm-<flow>-on-<machine>`.
+   check `vm-<flow>-on-<machine>`. Describe a new flow in `flowDescriptions`.
 3. Write `flows/<flow>/<machine>.py`, with units only this check needs in
    `flows/<flow>/<machine>.nix`. The helpers in `vm-tests/nixos/helpers/` are in
    scope: `wait_for_screen("Initrd", "unit")` waits for text on bootvine's

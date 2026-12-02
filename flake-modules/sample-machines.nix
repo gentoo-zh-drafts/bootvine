@@ -11,7 +11,7 @@ in
     lib.nameValuePair "sample-${machineName}" (sampleMachines.nixosSystemFor "x86_64-linux" machineName)
   ) sampleMachines.machines;
 
-  flake.lib.publishedRecordingChecks = sampleMachines.publishedRecordingChecks;
+  flake.lib = { inherit (sampleMachines) publishedRecordingChecks vmFlowChecks; };
 
   perSystem =
     {
