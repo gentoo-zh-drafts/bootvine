@@ -8,7 +8,7 @@
 | `bootvine-screen/` | the screen as data and pure functions |
 | `bootvine-systemd-link/`, `bootvine-openrc-link/` | the systemd and OpenRC sides |
 | `scripted-demos/` | the scripted demos and the VHS tapes that record them |
-| `vm-tests/` | the VM checks, one folder per operating system: `nixos/` with a folder per sample machine, `alpine/` and `fedora/` |
+| `vm-tests/` | the VM checks: `nixos/` with sample machines, the flows that run on them and shared features and helpers, and `distributions/` for other distributions |
 | `tasks/` | repository tasks as Nushell scripts, run from the dev shell with `nu tasks/<file>.nu <task>` |
 | `flake-modules/` | the flake, one [flake-parts](https://flake.parts) module per feature; every file here is loaded |
 | `nix/` | what works without flakes, through `default.nix`: the package, the NixOS module and the overlay, plus the source and metadata the flake's build shares with them |
@@ -74,25 +74,28 @@ clash with [QEMU](https://www.qemu.org).
 
 ### Adding a NixOS VM check
 
-1. Copy a folder under `vm-tests/nixos/`, such as `text-console/`: `machine.nix`
-   describes the machine, `check.nix` adapts it for the test, `check.py` is
-   the test script.
-2. Add its name and a one-line description to `vm-tests/nixos/default.nix`. That
-   creates the check `vm-<name>` and the app `sample-vm-<name>`.
-3. Write `check.py` with the helpers in `vm-tests/nixos/shared/console.py`:
-   `wait_for_screen("Initrd", "unit")` waits for text on bootvine's screen,
-   `assert_bootvine_in_front()` checks the console, `bootvine_journal()` and
-   `wait_for_bootvine_message()` read the journal.
-4. Wait on marker files or screen text, never on `sleep`. Hold a unit at a
-   fixed point with an `ExecStart` that waits for a file under `/run`, and
-   release it with `machine.succeed("touch /run/<file>")`.
+1. Pick a machine in `vm-tests/nixos/machines/`, or add one there with its name
+   and a one-line description in `vm-tests/nixos/default.nix`. That creates the
+   app `sample-vm-<machine>`.
+2. Add the flow and machine to `flowPairs` in the same file. That creates the
+   check `vm-<flow>-on-<machine>`.
+3. Write `flows/<flow>/<machine>.py`, with units only this check needs in
+   `flows/<flow>/<machine>.nix`. The helpers in `vm-tests/nixos/helpers/` are in
+   scope: `wait_for_screen("Initrd", "unit")` waits for text on bootvine's
+   screen, `assert_bootvine_in_front()` checks the console, `bootvine_journal()`
+   and `wait_for_bootvine_message()` read the journal.
+4. Wait on held units or screen text, never on `sleep`. Hold a unit with
+   `bootvineCheck.unitHolds.<unit> = "start"` (or `"stop"`, `"initrd-start"`),
+   and release it with `release_unit("<unit>")`. While a passphrase prompt is
+   open, run `systemctl` through `run_systemctl()`, which starts no password
+   agent of its own.
 5. End with `bootvine health` where it applies: it fails the check if the
    units, the initramfs or this boot's run are off.
 
 ### Checks on other distributions
 
-`vm-tests/alpine/` and `vm-tests/fedora/` boot a distribution image in QEMU and read
-a report from the serial console. They use `bootvine-static`, since those images
+The checks in `vm-tests/distributions/` boot a distribution image in QEMU and
+read a report from the serial console. They use `bootvine-static`, since those images
 have no Nix store. To update one, change the release and hash of the image at
 the top of its `check.nix`; `nix build` prints the new hash after a mismatch.
 

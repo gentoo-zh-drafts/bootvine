@@ -47,10 +47,10 @@ def built-output [installable: string]: nothing -> path {
   ^nix build --no-link --print-out-paths $installable | str trim
 }
 
-def sample-machine-names []: nothing -> list<string> {
-  ^nix eval --json .#nixosConfigurations --apply builtins.attrNames
+def published-recording-checks []: nothing -> table<machine: string, check: string> {
+  ^nix eval --json .#lib.publishedRecordingChecks
   | from json
-  | each { str replace --regex '^sample-' '' }
+  | transpose machine check
 }
 
 def "main record-screencasts" []: nothing -> nothing {
@@ -66,13 +66,11 @@ def "main record-screencasts" []: nothing -> nothing {
       ^vhs $tape_path
     }
   }
-  sample-machine-names | each {|machine_name|
-    let check_output = built-output $".#checks.x86_64-linux.vm-($machine_name)"
-    if ($check_output | path join recording | path exists) {
-      {name: $machine_name, check_output: $check_output} | encode-machine-recording
-    } else {
-      print $"vm-($machine_name) records no screen, skipping it"
-    }
+  published-recording-checks | each {|published|
+    {
+      name: $published.machine
+      check_output: (built-output $".#checks.x86_64-linux.($published.check)")
+    } | encode-machine-recording
   } | ignore
 }
 

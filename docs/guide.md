@@ -84,11 +84,11 @@ with powerline segments under the truecolor theme.
 
 ## Booting through the initrd
 
-<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/slow-services.webp" width="640" alt="A NixOS machine booting through the initrd into stage 2, handing over to a tuigreet login, then powering off">
+<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/greetd-login.webp" width="640" alt="A NixOS machine booting through the initrd into stage 2, handing over to a tuigreet login, then powering off">
 
-_`slow-services` machine · virtual terminal, Terminus bitmap font._
+_`greetd-login` machine · virtual terminal, Terminus bitmap font._
 
-The `slow-services` machine boots with a held hardware probe in the initrd,
+The `greetd-login` machine boots with a held hardware probe in the initrd,
 slow units in stage 2 and one failing unit, hands over to its tuigreet login
 and powers off. With a systemd initrd, bootvine starts about a second after
 the kernel:
@@ -109,11 +109,11 @@ How bootvine gets in that early and survives the switch is in
 
 ### Without a display manager
 
-<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/kmscon-console.webp" width="640" alt="The same boot drawn by kmscon in a Nerd Font, ending at a text login, then powering off">
+<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/kmscon-getty-login.webp" width="640" alt="The same boot drawn by kmscon in a Nerd Font, ending at a text login, then powering off">
 
-_`kmscon-console` machine · [kmscon](kmscon.md), JetBrainsMono Nerd Font Mono._
+_`kmscon-getty-login` machine · [kmscon](kmscon.md), JetBrainsMono Nerd Font Mono._
 
-The `kmscon-console` machine boots the same units without greetd. With no display manager to wait for, bootvine hands the console back as soon
+The `kmscon-getty-login` machine boots the same units without greetd. With no display manager to wait for, bootvine hands the console back as soon
 as the default target is reached, and the text login on `tty1` comes
 forward.
 
@@ -126,9 +126,9 @@ stage 2, from `sysinit.target` on.
 
 ## Resuming from hibernation
 
-<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/hibernate-resume.webp" width="640" alt="The tree held still during a resume, with the kernel's image loading progress in a band across the middle of the screen">
+<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/hibernation-swap.webp" width="640" alt="The tree held still during a resume, with the kernel's image loading progress in a band across the middle of the screen">
 
-_`hibernate-resume` machine · virtual terminal, Terminus bitmap font._
+_`hibernation-swap` machine · virtual terminal, Terminus bitmap font._
 
 Resuming from hibernation looks different from a boot, because the kernel
 freezes every process before it loads the image, bootvine included. The tree
@@ -173,11 +173,11 @@ On a poweroff, reboot or halt the tree turns around:
 
 ## Passphrase prompts
 
-<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/kmscon-encrypted-volume.webp" width="640" alt="A LUKS passphrase prompt drawn by kmscon over the initrd tree, a wrong answer, then the unlock">
+<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/kmscon-luks-volume.webp" width="640" alt="A LUKS passphrase prompt drawn by kmscon over the initrd tree, a wrong answer, then the unlock">
 
-_`kmscon-encrypted-volume` machine · [kmscon](kmscon.md), a TrueType font without Nerd Font glyphs._
+_`kmscon-luks-volume` machine · [kmscon](kmscon.md), a TrueType font without Nerd Font glyphs._
 
-The `kmscon-encrypted-volume` machine asks for a LUKS passphrase in the
+The `kmscon-luks-volume` machine asks for a LUKS passphrase in the
 initrd, under kmscon with a French keyboard layout; its recording shows a
 wrong answer, then the right one.
 
@@ -196,9 +196,9 @@ bootvine started, bootvine waits behind it.
 
 ## Failures
 
-<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/failures.webp" width="640" alt="Units failing one after another, each landing in the failure panel with its reason and last journal lines">
+<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/failing-units.webp" width="640" alt="Units failing one after another, each landing in the failure panel with its reason and last journal lines">
 
-_`failures` machine · virtual terminal, Terminus bitmap font._
+_`failing-units` machine · virtual terminal, Terminus bitmap font._
 
 A unit that broke or timed out gets an entry in the failure panel, newest
 first:
@@ -218,7 +218,7 @@ first:
   The footer counts both.
 
 Failures from the initrd stay in the panel after the switch to the real root.
-In the `failures` machine, every kind of failure systemd reports happens one
+In the `failing-units` machine, every kind of failure systemd reports happens one
 after another.
 
 ## Leaving the tree
@@ -262,15 +262,15 @@ shows the shutdown.
 
 | Run | Shows | Drawn in | Section |
 | --- | --- | --- | --- |
-| `nix run .#sample-vm-slow-services` | slow units in the initrd and stage 2, one failing unit, and the handover to a tuigreet login | virtual terminal, Terminus | [booting through the initrd](#booting-through-the-initrd) |
-| `nix run .#sample-vm-text-console` | the same units without a display manager, handing over at the default target | virtual terminal, Terminus | [without a display manager](#without-a-display-manager) |
-| `nix run .#sample-vm-encrypted-volume` | a LUKS volume unlocked in the initrd; the passphrase is `sample passphrase` | virtual terminal, Terminus | [passphrase prompts](#passphrase-prompts) |
-| `nix run .#sample-vm-failed-unlock` | a LUKS volume the initrd needs; a wrong passphrase drops to emergency mode, which bootvine leaves to the shell | virtual terminal, Terminus | |
-| `nix run .#sample-vm-hibernate-resume` | a swap disk to hibernate to; run `systemctl hibernate`, then start the machine again | virtual terminal, Terminus | [resuming from hibernation](#resuming-from-hibernation) |
-| `nix run .#sample-vm-failures` | a firmware failure in the initrd, then units that exit with an error, crash, time out, cannot be run, restart too often, report a status, die after starting, and one that fails only through its dependency | virtual terminal, Terminus | [failures](#failures) |
-| `nix run .#sample-vm-kmscon-console` | the text console machine's units, drawn by kmscon | kmscon, JetBrainsMono Nerd Font Mono | [without a display manager](#without-a-display-manager) |
-| `nix run .#sample-vm-kmscon-encrypted-volume` | the LUKS volume under kmscon with a French keyboard layout; the passphrase is `sample passphrase`, typed in the AZERTY layout | kmscon, TrueType font without Nerd Font glyphs | [passphrase prompts](#passphrase-prompts) |
+| `nix run .#sample-vm-greetd-login` | slow units in the initrd and stage 2, one failing unit, and the handover to a tuigreet login | virtual terminal, Terminus | [booting through the initrd](#booting-through-the-initrd) |
+| `nix run .#sample-vm-getty-login` | the same units without a display manager, handing over at the default target | virtual terminal, Terminus | [without a display manager](#without-a-display-manager) |
+| `nix run .#sample-vm-luks-volume` | a LUKS volume unlocked in the initrd; the passphrase is `sample passphrase` | virtual terminal, Terminus | [passphrase prompts](#passphrase-prompts) |
+| `nix run .#sample-vm-required-luks-volume` | a LUKS volume the initrd needs; a wrong passphrase drops to emergency mode, which bootvine leaves to the shell | virtual terminal, Terminus | |
+| `nix run .#sample-vm-hibernation-swap` | a swap disk to hibernate to; run `systemctl hibernate`, then start the machine again | virtual terminal, Terminus | [resuming from hibernation](#resuming-from-hibernation) |
+| `nix run .#sample-vm-failing-units` | a firmware failure in the initrd, then units that exit with an error, crash, time out, cannot be run, restart too often, report a status, die after starting, and one that fails only through its dependency | virtual terminal, Terminus | [failures](#failures) |
+| `nix run .#sample-vm-kmscon-getty-login` | the getty login machine's units, drawn by kmscon | kmscon, JetBrainsMono Nerd Font Mono | [without a display manager](#without-a-display-manager) |
+| `nix run .#sample-vm-kmscon-luks-volume` | the LUKS volume under kmscon with a French keyboard layout; the passphrase is `sample passphrase`, typed in the AZERTY layout | kmscon, TrueType font without Nerd Font glyphs | [passphrase prompts](#passphrase-prompts) |
 
 Each machine keeps its disk in `~/.cache/bootvine-<machine>.qcow2`; delete it
-to start fresh. The machines live in `vm-tests/nixos/`, one folder each, next to the
-check that drives and records it.
+to start fresh. The machines live in `vm-tests/nixos/machines/`; the flows that
+drive and record them are in `vm-tests/nixos/flows/`.

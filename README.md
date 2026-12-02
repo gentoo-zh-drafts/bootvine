@@ -56,7 +56,7 @@ failing units in a [QEMU](https://www.qemu.org) window, without touching your
 system's boot:
 
 ```sh
-nix run git+https://codeberg.org/wvhulle/bootvine#sample-vm-slow-services
+nix run git+https://codeberg.org/wvhulle/bootvine#sample-vm-greetd-login
 ```
 
 It draws on the kernel console with a bitmap font, and logs in as root;

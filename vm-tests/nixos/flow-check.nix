@@ -1,11 +1,11 @@
 { lib, pkgs }:
 let
-  secretDisk = import ./encrypted-volume/secret-disk.nix { inherit pkgs; };
+  secretDisk = import ./features/secret-disk.nix { inherit pkgs; };
   helpers = [
-    ./shared/console.py
-    ./shared/unit_states.py
-    ./shared/held_boot.py
-    ./shared/screen_recording.py
+    ./helpers/console_screen.py
+    ./helpers/unit_states.py
+    ./helpers/held_boot.py
+    ./helpers/screen_recording.py
   ];
   scriptOf = lib.concatMapStringsSep "\n\n" builtins.readFile;
 in
@@ -29,9 +29,9 @@ pkgs.testers.runNixOSTest {
 
   nodes.machine.imports = [
     machine
-    ./shared/unit-holds.nix
+    ./features/unit-holds.nix
   ]
-  ++ lib.optional (recording == "kept") ./shared/recorded-display.nix
+  ++ lib.optional (recording == "kept") ./features/recorded-display.nix
   ++ checkModules;
 
   testScript = ''

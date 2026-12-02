@@ -3,31 +3,149 @@ let
   machineModule = machineName: {
     imports = [
       bootvineModule
-      ./shared/common.nix
-      ./${machineName}/machine.nix
+      ./features/base-system.nix
+      ./machines/${machineName}.nix
     ];
     networking.hostName = "bootvine-${machineName}";
   };
 
   machineDescriptions = {
-    slow-services = "slow and failing units, a held initrd probe and a tuigreet login";
-    text-console = "the slow units without a display manager, handing over at the default target";
-    encrypted-volume = "a LUKS volume unlocked in the initrd with the passphrase 'sample passphrase'";
-    failed-unlock = "a LUKS volume the initrd needs, dropping to emergency mode after a wrong passphrase";
-    failures = "units that fail in every way systemd reports, each with journal messages";
-    hibernate-resume = "a swap disk to hibernate to, showing the kernel's image loading progress on resume";
-    plasma-session = "the slow units behind SDDM, logging in to a Plasma Wayland session";
-    plasma-login = "the slow units behind the Plasma Login Manager greeter";
-    kmscon-console = "the text console machine with bootvine drawn by kmscon in a Nerd Font";
-    kmscon-encrypted-volume = "the LUKS volume machine with bootvine drawn by kmscon in a TrueType font without Nerd Font glyphs";
+    greetd-login = "slow and failing units, a held initrd probe and a tuigreet login";
+    getty-login = "the slow units without a display manager, handing over at the default target";
+    luks-volume = "a LUKS volume unlocked in the initrd with the passphrase 'sample passphrase'";
+    required-luks-volume = "a LUKS volume the initrd needs, dropping to emergency mode after a wrong passphrase";
+    failing-units = "units that fail in every way systemd reports, each with journal messages";
+    hibernation-swap = "a swap disk to hibernate to, showing the kernel's image loading progress on resume";
+    sddm-autologin = "the slow units behind SDDM, logging in to a Plasma Wayland session";
+    plasma-greeter = "the slow units behind the Plasma Login Manager greeter";
+    kmscon-getty-login = "the getty login machine with bootvine drawn by kmscon in a Nerd Font";
+    kmscon-luks-volume = "the LUKS volume machine with bootvine drawn by kmscon in a TrueType font without Nerd Font glyphs";
   };
 
   machines = lib.mapAttrs (machineName: _: machineModule machineName) machineDescriptions;
+  heldBoot = [ ./features/held-boot.nix ];
+
+  flowPairs = [
+    {
+      flow = "boot-to-login";
+      machineName = "greetd-login";
+      recording = "kept";
+      publishedRecording = true;
+    }
+    {
+      flow = "boot-to-login";
+      machineName = "getty-login";
+      recording = "kept";
+      publishedRecording = true;
+    }
+    {
+      flow = "boot-to-login";
+      machineName = "sddm-autologin";
+      timeoutSeconds = 1800;
+    }
+    {
+      flow = "boot-repeatedly";
+      machineName = "plasma-greeter";
+      timeoutSeconds = 1800;
+    }
+    {
+      flow = "boot-to-login";
+      machineName = "kmscon-getty-login";
+      recording = "kept";
+      publishedRecording = true;
+      enableOCR = true;
+    }
+    {
+      flow = "unlock-volume";
+      machineName = "luks-volume";
+      recording = "kept";
+      publishedRecording = true;
+    }
+    {
+      flow = "unlock-volume";
+      machineName = "kmscon-luks-volume";
+      recording = "kept";
+      publishedRecording = true;
+      enableOCR = true;
+    }
+    {
+      flow = "fail-unlock";
+      machineName = "required-luks-volume";
+      recording = "kept";
+      publishedRecording = true;
+    }
+    {
+      flow = "kill-viewer";
+      machineName = "luks-volume";
+    }
+    {
+      flow = "show-failures";
+      machineName = "failing-units";
+      recording = "kept";
+      publishedRecording = true;
+    }
+    {
+      flow = "enter-emergency";
+      machineName = "getty-login";
+      checkModules = heldBoot;
+    }
+    {
+      flow = "answer-prompts";
+      machineName = "getty-login";
+      checkModules = heldBoot;
+    }
+    {
+      flow = "disturb-console";
+      machineName = "getty-login";
+      checkModules = heldBoot;
+    }
+    {
+      flow = "contest-terminal";
+      machineName = "getty-login";
+    }
+    {
+      flow = "switch-greeter-early";
+      machineName = "getty-login";
+    }
+    {
+      flow = "leave-viewer";
+      machineName = "getty-login";
+      checkModules = heldBoot;
+    }
+    {
+      flow = "restart-manager";
+      machineName = "getty-login";
+      checkModules = heldBoot;
+    }
+    {
+      flow = "restart-machine";
+      machineName = "getty-login";
+    }
+    {
+      flow = "resume-hibernation";
+      machineName = "hibernation-swap";
+      publishedRecording = true;
+      timeoutSeconds = 1200;
+    }
+    {
+      flow = "play-demo";
+      machineName = "kmscon";
+      recording = "kept";
+    }
+  ];
+
+  checkNameOf = pair: "${pair.flow}-on-${pair.machineName}";
 in
 {
   inherit machines machineDescriptions;
 
-  sampleUnits = import ./slow-services/sample-units.nix;
+  publishedRecordingChecks = lib.listToAttrs (
+    map (pair: lib.nameValuePair pair.machineName "vm-${checkNameOf pair}") (
+      lib.filter (pair: pair.publishedRecording or false) flowPairs
+    )
+  );
+
+  sampleUnits = import ./features/sample-units.nix;
 
   nixosSystemFor =
     system: machineName:
@@ -35,7 +153,7 @@ in
       inherit system;
       modules = [
         machines.${machineName}
-        (import ./shared/interactive-vm.nix machineName)
+        (import ./features/interactive-vm.nix machineName)
       ];
     };
 
@@ -43,91 +161,28 @@ in
     { pkgs, scriptedDemos }:
     let
       flowCheck = import ./flow-check.nix { inherit lib pkgs; };
-      heldBoot = [ ./shared/held-boot.nix ];
-      flows = {
-        slow-services = {
-          machine = machines.slow-services;
-          recording = "kept";
-        };
-        text-console = {
-          machine = machines.text-console;
-          recording = "kept";
-        };
-        encrypted-volume = {
-          machine = machines.encrypted-volume;
-          recording = "kept";
-        };
-        failed-unlock = {
-          machine = machines.failed-unlock;
-          recording = "kept";
-        };
-        failures = {
-          machine = machines.failures;
-          recording = "kept";
-        };
-        hibernate-resume = {
-          machine = machines.hibernate-resume;
-          timeoutSeconds = 1200;
-        };
-        plasma-session = {
-          machine = machines.plasma-session;
-          timeoutSeconds = 1800;
-        };
-        plasma-login = {
-          machine = machines.plasma-login;
-          timeoutSeconds = 1800;
-        };
-        kmscon-console = {
-          machine = machines.kmscon-console;
-          recording = "kept";
-          enableOCR = true;
-        };
-        kmscon-encrypted-volume = {
-          machine = machines.kmscon-encrypted-volume;
-          recording = "kept";
-          enableOCR = true;
-        };
-        kmscon-scripted-demo = {
-          machine = import ./kmscon-scripted-demo/machine.nix { inherit scriptedDemos; };
-          recording = "kept";
-        };
-        crash-recovery.machine = machines.encrypted-volume;
-        early-greeter-switch.machine = machines.text-console;
-        contested-switch.machine = machines.text-console;
-        soft-reboot.machine = machines.text-console;
-        manager-restart = {
-          machine = machines.text-console;
-          checkModules = heldBoot;
-        };
-        leaving-early = {
-          machine = machines.text-console;
-          checkModules = heldBoot;
-        };
-        console-interference = {
-          machine = machines.text-console;
-          checkModules = heldBoot;
-        };
-        password-prompts = {
-          machine = machines.text-console;
-          checkModules = heldBoot;
-        };
-        stage-two-emergency = {
-          machine = machines.text-console;
-          checkModules = heldBoot;
-        };
+      checkMachines = machines // {
+        kmscon = import ./machines/kmscon.nix { inherit scriptedDemos; };
       };
+      checkFor =
+        pair:
+        let
+          flowPath = ./flows/${pair.flow}/${pair.machineName};
+          flowModule = flowPath + ".nix";
+        in
+        flowCheck (
+          removeAttrs pair [
+            "machineName"
+            "publishedRecording"
+          ]
+          // {
+            checkName = checkNameOf pair;
+            flow = flowPath + ".py";
+            machine = checkMachines.${pair.machineName};
+            checkModules =
+              (pair.checkModules or [ ]) ++ lib.optional (builtins.pathExists flowModule) flowModule;
+          }
+        );
     in
-    lib.mapAttrs (
-      checkName: pair:
-      flowCheck (
-        pair
-        // {
-          inherit checkName;
-          flow = ./${checkName}/check.py;
-          checkModules =
-            (pair.checkModules or [ ])
-            ++ lib.optional (builtins.pathExists ./${checkName}/check-machine.nix) ./${checkName}/check-machine.nix;
-        }
-      )
-    ) flows;
+    lib.listToAttrs (map (pair: lib.nameValuePair (checkNameOf pair) (checkFor pair)) flowPairs);
 }

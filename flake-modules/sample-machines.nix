@@ -11,6 +11,8 @@ in
     lib.nameValuePair "sample-${machineName}" (sampleMachines.nixosSystemFor "x86_64-linux" machineName)
   ) sampleMachines.machines;
 
+  flake.lib.publishedRecordingChecks = sampleMachines.publishedRecordingChecks;
+
   perSystem =
     {
       config,
@@ -19,20 +21,22 @@ in
       ...
     }:
     {
-      packages.sample-unit-files =
-        pkgs.callPackage ../vm-tests/nixos/slow-services/sample-unit-files.nix
-          {
-            inherit (sampleMachines) sampleUnits;
-          };
+      packages.sample-unit-files = pkgs.callPackage ../vm-tests/nixos/features/sample-unit-files.nix {
+        inherit (sampleMachines) sampleUnits;
+      };
 
-      apps = lib.mapAttrs' (
-        machineName: machineDescription:
-        lib.nameValuePair "sample-vm-${machineName}" {
-          type = "app";
-          meta.description = "Boot the ${machineName} sample machine in QEMU: ${machineDescription}";
-          program = lib.getExe (sampleMachines.nixosSystemFor system machineName).config.system.build.vm;
-        }
-      ) sampleMachines.machineDescriptions;
+      apps =
+        lib.mapAttrs' (
+          machineName: machineDescription:
+          lib.nameValuePair "sample-vm-${machineName}" {
+            type = "app";
+            meta.description = "Boot the ${machineName} sample machine in QEMU: ${machineDescription}";
+            program = lib.getExe (sampleMachines.nixosSystemFor system machineName).config.system.build.vm;
+          }
+        ) sampleMachines.machineDescriptions
+        // {
+          sample-vm-slow-services = config.apps.sample-vm-greetd-login;
+        };
 
       checks = lib.mapAttrs' (checkName: check: lib.nameValuePair "vm-${checkName}" check) (
         sampleMachines.checksFor {
