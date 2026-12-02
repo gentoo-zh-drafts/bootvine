@@ -5,7 +5,7 @@ use std::{
 };
 
 use bootvine_screen::boot_model::boot_origin::{
-    BootOrigin, SystemLink, generation_of, init_system, nixos_version, pretty_name,
+    BootOrigin, OriginDetail, SystemLink, generation_of, init_system, nixos_version, pretty_name,
 };
 use rustix::system::uname;
 
@@ -46,8 +46,8 @@ pub fn read_boot_origin() -> BootOrigin {
                 .expect("the kernel release is UTF-8")
         ),
         host,
-        system,
-        generation,
+        system: system.map_or(OriginDetail::Unknown, OriginDetail::Known),
+        generation: generation.map_or(OriginDetail::Unknown, OriginDetail::Known),
     }
 }
 

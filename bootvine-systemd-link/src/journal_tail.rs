@@ -156,36 +156,49 @@ fn scan_newest_messages(
         },
         |mut unit_messages, entry| {
             let entry = entry?;
-            if is_manager_summary(&entry) {
-                unit_messages.manager_summary = ManagerSummary::Logged;
-            } else if unit_messages.oldest_first.len() < wanted
-                && let Some(message) = entry_message(&entry)
-            {
-                unit_messages.oldest_first.insert(0, message);
+            match EntryRole::from(&entry) {
+                EntryRole::ManagerSummary => {
+                    unit_messages.manager_summary = ManagerSummary::Logged;
+                }
+                EntryRole::UnitMessage(message) if unit_messages.oldest_first.len() < wanted => {
+                    unit_messages.oldest_first.insert(0, message);
+                }
+                EntryRole::UnitMessage(_) | EntryRole::Blank => {}
             }
             Ok(unit_messages)
         },
     )
 }
 
-fn is_manager_summary(entry: &EntryRef) -> bool {
-    entry.get("MESSAGE_ID").is_some_and(|message_id| {
-        MANAGER_SUMMARY_MESSAGE_IDS
-            .iter()
-            .any(|summary_id| summary_id.as_bytes() == message_id)
-    })
+enum EntryRole {
+    ManagerSummary,
+    UnitMessage(String),
+    Blank,
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "journal fields may hold arbitrary bytes and are only shown on screen, so a \
-              replacement character beats dropping the message"
-)]
-fn entry_message(entry: &EntryRef) -> Option<String> {
-    entry
-        .get("MESSAGE")
-        .map(|message| printable_line(&String::from_utf8_lossy(message)))
-        .filter(|line| !line.is_empty())
+impl From<&EntryRef> for EntryRole {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "journal fields may hold arbitrary bytes and are only shown on screen, so a \
+                  replacement character beats dropping the message"
+    )]
+    fn from(entry: &EntryRef) -> Self {
+        let summarises = entry.get("MESSAGE_ID").is_some_and(|message_id| {
+            MANAGER_SUMMARY_MESSAGE_IDS
+                .iter()
+                .any(|summary_id| summary_id.as_bytes() == message_id)
+        });
+        if summarises {
+            return Self::ManagerSummary;
+        }
+        let Some(message) = entry.get("MESSAGE") else {
+            return Self::Blank;
+        };
+        match printable_line(&String::from_utf8_lossy(message)) {
+            blank if blank.is_empty() => Self::Blank,
+            message => Self::UnitMessage(message),
+        }
+    }
 }
 
 fn printable_line(message: &str) -> String {

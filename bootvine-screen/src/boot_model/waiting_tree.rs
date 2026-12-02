@@ -7,7 +7,8 @@ use petgraph::{
 };
 
 use super::{
-    BootState, FailureKind, Outcome, Phase, Progress, UnitKind, UnitRecord,
+    BootState, FailureKind, JobKind, Outcome, PendingJob, PendingRun, Phase, Progress, RunDeadline,
+    TransitionTime, UnitDescription, UnitKind, UnitRecord,
     unit_facts::{display_label, summary},
 };
 
@@ -29,7 +30,7 @@ pub enum RowStatus {
     Running {
         queued_at: Duration,
         since: Duration,
-        deadline: Option<Duration>,
+        deadline: RunDeadline,
     },
     Failed(FailureKind),
     Done,
@@ -39,7 +40,7 @@ pub enum RowStatus {
 pub struct TreeRow {
     pub depth: usize,
     pub label: String,
-    pub description: Option<String>,
+    pub description: UnitDescription,
     pub kind: UnitKind,
     pub status: RowStatus,
     pub chain: Vec<String>,
@@ -79,14 +80,14 @@ enum SiblingRank {
 impl UnitRecord {
     fn row_status(&self) -> RowStatus {
         match self.progress {
-            Progress::Pending(job) => {
-                self.running_since()
-                    .map_or(RowStatus::Waiting, |since| RowStatus::Running {
-                        queued_at: job.queued_at,
-                        since,
-                        deadline: self.deadline(),
-                    })
-            }
+            Progress::Pending(job) => match self.pending_run(job) {
+                PendingRun::RunningSince(since) => RowStatus::Running {
+                    queued_at: job.queued_at,
+                    since,
+                    deadline: self.run_deadline(job, since),
+                },
+                PendingRun::Waiting => RowStatus::Waiting,
+            },
             Progress::Finished(Outcome::Failed(kind)) => RowStatus::Failed(kind),
             Progress::Finished(_) | Progress::Untouched => RowStatus::Done,
         }
@@ -96,15 +97,16 @@ impl UnitRecord {
 impl BootState {
     #[must_use]
     pub fn waiting_forest(&self, finished_since: Duration) -> Vec<TreeNode> {
+        let milestone = |unit: &str| self.milestone_targets.iter().any(|target| target == unit);
         let mut graph = WaitingGraph::new();
         self.units
             .iter()
             .filter(|(name, record)| match record.progress {
                 Progress::Pending(_) | Progress::Finished(Outcome::Failed(_)) => true,
                 Progress::Finished(Outcome::Succeeded { at }) => {
-                    at >= finished_since || self.is_milestone(name)
+                    at >= finished_since || milestone(name)
                 }
-                Progress::Finished(Outcome::Abandoned) => self.is_milestone(name),
+                Progress::Finished(Outcome::Abandoned) => milestone(name),
                 Progress::Untouched => false,
             })
             .for_each(|(name, _)| {
@@ -125,7 +127,7 @@ impl BootState {
             .iter()
             .map(String::as_str)
             .filter(|target| graph.contains_node(target))
-            .chain(root.filter(|root| !self.is_milestone(root)))
+            .chain(root.filter(|root| !milestone(root)))
             .collect();
         let mut unblocked: Vec<&str> = graph
             .nodes()
@@ -177,7 +179,13 @@ impl BootState {
         };
         let siblings: Vec<ReachableSibling> = graph
             .neighbors(unit)
-            .filter(|dependency| !visited.contains(dependency) && !self.is_milestone(dependency))
+            .filter(|dependency| {
+                !visited.contains(dependency)
+                    && !self
+                        .milestone_targets
+                        .iter()
+                        .any(|target| target == dependency)
+            })
             .map(|sibling| ReachableSibling {
                 unit: sibling,
                 reaches: Dfs::new(graph, sibling).iter(graph).collect(),
@@ -208,19 +216,24 @@ impl BootState {
         }
     }
 
-    fn is_milestone(&self, unit: &str) -> bool {
-        self.milestone_targets.iter().any(|target| target == unit)
-    }
-
     fn waits_for<'a>(&'a self, waiter: &str, graph: &WaitingGraph) -> Vec<&'a str> {
         let Some(record) = self.units.get(waiter) else {
             return Vec::new();
         };
+        let takes_down = |waiting_record: &UnitRecord| {
+            matches!(
+                waiting_record.progress,
+                Progress::Pending(PendingJob {
+                    kind: JobKind::TakesDown,
+                    ..
+                })
+            )
+        };
         let pending_job = |dependency: &&'a str| graph.contains_node(dependency);
-        let taking_down = |dependency: &&'a str| self.units[*dependency].takes_down();
+        let taking_down = |dependency: &&'a str| takes_down(&self.units[*dependency]);
         let after = record.facts.after.iter().map(String::as_str);
         let before = record.facts.before.iter().map(String::as_str);
-        if record.takes_down() {
+        if takes_down(record) {
             before.filter(pending_job).filter(taking_down).collect()
         } else {
             after
@@ -234,11 +247,15 @@ impl BootState {
         let rank = |name: &str| {
             let record = &self.units[name];
             match record.progress {
-                Progress::Pending(_) => record
-                    .running_since()
-                    .map_or(SiblingRank::Waiting, SiblingRank::RunningSince),
+                Progress::Pending(job) => match record.pending_run(job) {
+                    PendingRun::RunningSince(since) => SiblingRank::RunningSince(since),
+                    PendingRun::Waiting => SiblingRank::Waiting,
+                },
                 Progress::Finished(Outcome::Succeeded { at }) => {
-                    SiblingRank::RunningSince(record.activity.inactive_exit.unwrap_or(at))
+                    SiblingRank::RunningSince(match record.activity.inactive_exit {
+                        TransitionTime::At(started_at) => started_at,
+                        TransitionTime::Unreported => at,
+                    })
                 }
                 Progress::Finished(Outcome::Failed(_)) => SiblingRank::Failed,
                 Progress::Finished(Outcome::Abandoned) | Progress::Untouched => {

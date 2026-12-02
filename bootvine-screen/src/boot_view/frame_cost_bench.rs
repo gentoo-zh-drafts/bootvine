@@ -12,7 +12,9 @@ use std::{
 
 use ratatui_core::{backend::TestBackend, terminal::Terminal};
 
-use super::{BootProjection, BootView, project_boot, screen_render_fixtures::ryzen_origin};
+use super::{
+    BootProjection, BootView, ShownPrompt, project_boot, screen_render_fixtures::ryzen_origin,
+};
 use crate::{
     boot_model::{BootState, JobResult, Phase, flatten_forest},
     boot_test_fixtures::{MS, QueuedUnit, queued_boot, running, waiting},
@@ -88,7 +90,7 @@ fn draw_boot_frame(
                     glyphs: &Glyphs::default(),
                     now,
                     origin: &ryzen_origin(),
-                    password_prompt: None,
+                    password_prompt: ShownPrompt::Hidden,
                 },
                 frame.area(),
             );

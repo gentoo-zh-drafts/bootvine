@@ -6,6 +6,7 @@ use std::{
     thread,
 };
 
+use bootvine_screen::screen_components::console_claim::MarkerPresence;
 use crossterm::{
     Command,
     cursor::MoveTo,
@@ -54,8 +55,12 @@ impl Command for ReleaseScrolling {
 }
 
 #[must_use]
-pub fn resume_console_is_open(marker: &Path) -> bool {
-    marker.exists()
+pub fn resume_marker_presence() -> MarkerPresence {
+    if Path::new(RESUME_CONSOLE_MARKER).exists() {
+        MarkerPresence::Present
+    } else {
+        MarkerPresence::Absent
+    }
 }
 
 fn band_area(screen: Rect) -> Rect {

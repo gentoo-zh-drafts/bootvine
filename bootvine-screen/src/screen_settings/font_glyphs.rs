@@ -174,12 +174,6 @@ fn growing_tip_from(block_set: &block::Set) -> [char; 8] {
     .map(first_character)
 }
 
-fn outside_private_use(symbol: char) -> bool {
-    !PRIVATE_USE_AREAS
-        .iter()
-        .any(|private_area| private_area.contains(&symbol))
-}
-
 impl NerdIcons {
     fn shown(self, icon: &'static str) -> &'static str {
         match self {
@@ -232,7 +226,11 @@ impl NerdIcons {
 
 impl Default for Glyphs {
     fn default() -> Self {
-        Self::fitting(outside_private_use)
+        Self::fitting(|symbol| {
+            !PRIVATE_USE_AREAS
+                .iter()
+                .any(|private_area| private_area.contains(&symbol))
+        })
     }
 }
 

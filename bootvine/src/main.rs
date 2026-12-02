@@ -42,15 +42,40 @@ struct Cli {
     watch: WatchOptions,
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum WatchedScope {
+    System,
+    User,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum WatchedRun {
+    Boot,
+    Shutdown,
+}
+
 #[derive(Args)]
 struct WatchOptions {
-    #[arg(long, help = "Watch the user service manager instead of PID 1")]
-    user: bool,
     #[arg(
-        long,
+        long = "user",
+        num_args = 0,
+        default_value = "system",
+        default_missing_value = "user",
+        hide_default_value = true,
+        hide_possible_values = true,
+        help = "Watch the user service manager instead of PID 1"
+    )]
+    scope: WatchedScope,
+    #[arg(
+        long = "shutdown",
+        num_args = 0,
+        default_value = "boot",
+        default_missing_value = "shutdown",
+        hide_default_value = true,
+        hide_possible_values = true,
         help = "Follow a shutdown instead of a boot; started by bootvine-shutdown.service"
     )]
-    shutdown: bool,
+    request: WatchedRun,
     #[arg(
         long,
         help = "Root unit of the tree; defaults to the manager's default target"
@@ -231,15 +256,13 @@ fn watch_boot(options: WatchOptions) -> ExitCode {
         }
     };
     let settings = Settings {
-        scope: if options.user {
-            Scope::User
-        } else {
-            Scope::System
+        scope: match options.scope {
+            WatchedScope::User => Scope::User,
+            WatchedScope::System => Scope::System,
         },
-        request: if options.shutdown {
-            RunRequest::Shutdown
-        } else {
-            RunRequest::Boot
+        request: match options.request {
+            WatchedRun::Shutdown => RunRequest::Shutdown,
+            WatchedRun::Boot => RunRequest::Boot,
         },
         target: options
             .target

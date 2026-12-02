@@ -4,7 +4,7 @@ use unicode_width::UnicodeWidthStr;
 
 use super::screen_render_fixtures::{boot_in_progress, chain_boot, described_boot, render};
 use crate::{
-    boot_model::{BootState, JobResult, Phase, UnitTimeouts},
+    boot_model::{BootState, JobResult, Phase, TimeLimit, UnitTimeouts},
     boot_test_fixtures::{MS, queue_unit, queued_boot, running, waiting},
 };
 
@@ -75,7 +75,7 @@ fn only_running_units_carry_a_timer() {
 
 fn timing_out_boot() -> BootState {
     let start_timeout = UnitTimeouts {
-        start: Some(Duration::from_secs(90)),
+        start: TimeLimit::Within(Duration::from_secs(90)),
         ..UnitTimeouts::default()
     };
     queued_boot(

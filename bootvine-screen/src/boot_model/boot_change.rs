@@ -1,6 +1,8 @@
 use std::time::Duration;
 
-use super::{Activity, BootState, FailureCause, JobKind, JobResult, UnitFacts};
+use super::{
+    Activity, BootState, DisplayHandoff, FailureCause, JobKind, JobResult, RunEnding, UnitFacts,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BootChange {
@@ -55,15 +57,15 @@ impl BootState {
             BootChange::ExplainFailure { unit, cause } => self.explain_failure(&unit, cause),
             BootChange::SetRoot(root) => self.set_root(root),
             BootChange::SetHandoff(unit) => {
-                if let Some(handoff) = &mut self.handoff_unit {
-                    *handoff = unit;
+                if let DisplayHandoff::ToUnit(handoff_unit) = &mut self.handoff {
+                    *handoff_unit = unit;
                 }
             }
             BootChange::SetOrigin(origin) => self.origin = origin,
             BootChange::SwitchRoot { at } => self.switch_root(at),
             BootChange::ForgetJobs => self.forget_jobs(),
-            BootChange::ManagerExited { at } => self.manager_exited_at = Some(at),
-            BootChange::BootFinished => self.boot_finished = true,
+            BootChange::ManagerExited { at } => self.run_ending = RunEnding::ManagerExited { at },
+            BootChange::BootFinished => self.run_ending = RunEnding::BootFinished,
         }
     }
 }
@@ -72,7 +74,7 @@ impl BootState {
 mod tests {
     use super::*;
     use crate::{
-        boot_model::Phase,
+        boot_model::{BootProgress, Phase},
         boot_test_fixtures::{MS, facts, test_vocabulary, waiting_rows},
     };
 
@@ -107,15 +109,15 @@ mod tests {
         called.queue_job(1, "web.service", JobKind::BringsUp, 200 * MS);
         called.finish_job(1, JobResult::Done, 900 * MS);
         assert_eq!(applied.tally(), called.tally());
-        assert_eq!(applied.is_complete(), called.is_complete());
+        assert_eq!(applied.progress(), called.progress());
         assert_eq!(waiting_rows(&applied), waiting_rows(&called));
     }
 
     #[test]
     fn boot_finished_change_marks_the_boot_complete() {
         let mut state = BootState::new(Phase::Host, &test_vocabulary());
-        assert!(!state.is_complete());
+        assert_eq!(state.progress(), BootProgress::InProgress);
         state.apply(BootChange::BootFinished);
-        assert!(state.is_complete());
+        assert_eq!(state.progress(), BootProgress::Finished);
     }
 }

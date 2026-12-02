@@ -25,22 +25,15 @@ pub fn masked(typed: &str) -> String {
     "*".repeat(typed.chars().count())
 }
 
-#[must_use]
-pub fn asks_to_quit(key: KeyPress, typing: bool) -> bool {
-    match key {
-        KeyPress::Escape => true,
-        KeyPress::Character('q') | KeyPress::Interrupt => !typing,
-        KeyPress::Character(_)
-        | KeyPress::Enter
-        | KeyPress::Backspace
-        | KeyPress::ClearLine
-        | KeyPress::Other => false,
-    }
+#[derive(Debug, PartialEq, Eq)]
+pub enum KeyEffect {
+    Submitted(Zeroizing<String>),
+    Edited,
 }
 
-pub fn type_key(typed: &mut Zeroizing<String>, key: KeyPress) -> Option<Zeroizing<String>> {
+pub fn type_key(typed: &mut Zeroizing<String>, key: KeyPress) -> KeyEffect {
     match key {
-        KeyPress::Enter => return Some(Zeroizing::new(take(&mut **typed))),
+        KeyPress::Enter => return KeyEffect::Submitted(Zeroizing::new(take(&mut **typed))),
         KeyPress::Backspace => {
             typed.pop();
         }
@@ -50,7 +43,7 @@ pub fn type_key(typed: &mut Zeroizing<String>, key: KeyPress) -> Option<Zeroizin
         }
         KeyPress::Character(_) | KeyPress::Escape | KeyPress::Interrupt | KeyPress::Other => {}
     }
-    None
+    KeyEffect::Edited
 }
 
 #[cfg(test)]
@@ -60,7 +53,10 @@ mod tests {
     fn typed(text: &str) -> Zeroizing<String> {
         let mut typed = empty();
         text.chars().for_each(|character| {
-            assert_eq!(type_key(&mut typed, KeyPress::Character(character)), None);
+            assert_eq!(
+                type_key(&mut typed, KeyPress::Character(character)),
+                KeyEffect::Edited
+            );
         });
         typed
     }
@@ -83,16 +79,10 @@ mod tests {
     fn enter_hands_over_what_was_typed() {
         let mut typed = typed("secret");
         let submitted = type_key(&mut typed, KeyPress::Enter);
-        assert_eq!(submitted.as_deref().map(String::as_str), Some("secret"));
+        assert_eq!(
+            submitted,
+            KeyEffect::Submitted(Zeroizing::new("secret".to_owned()))
+        );
         assert_eq!(typed.as_str(), "");
-    }
-
-    #[test]
-    fn quit_keys_count_only_outside_a_prompt_except_escape() {
-        assert!(asks_to_quit(KeyPress::Escape, true));
-        assert!(asks_to_quit(KeyPress::Character('q'), false));
-        assert!(!asks_to_quit(KeyPress::Character('q'), true));
-        assert!(asks_to_quit(KeyPress::Interrupt, false));
-        assert!(!asks_to_quit(KeyPress::Interrupt, true));
     }
 }

@@ -25,6 +25,7 @@ use crate::{
         Tally,
         boot_origin::{BootOrigin, OriginPart, OriginRole},
     },
+    screen_components::{password_request::RequestHint, prompt::AnswerState},
     screen_settings::{
         color_scheme::{FooterColors, HeaderColors, PasswordColors},
         font_glyphs::{Glyphs, NerdIcons, PowerlineArrow, UnitMarkers},
@@ -52,9 +53,14 @@ enum PartPosition {
 }
 const REJECTED_PASSPHRASE: &str = "Wrong passphrase, try again";
 
+pub(super) enum TotalTime {
+    Shown(Duration),
+    Hidden,
+}
+
 pub(super) struct Header<'a> {
     pub origin: &'a BootOrigin,
-    pub total: Option<Duration>,
+    pub total: TotalTime,
     pub colors: &'a HeaderColors,
     pub glyphs: &'a Glyphs,
 }
@@ -157,7 +163,7 @@ impl Widget for Header<'_> {
             Length(ANNOTATION_COLUMN_WIDTH),
         ]));
         self.origin().render(origin_area, buf);
-        if let Some(total) = self.total {
+        if let TotalTime::Shown(total) = self.total {
             Line::from(ELAPSED.unsigned_duration_to_string(&total))
                 .fg(self.colors.total_time)
                 .bold()
@@ -259,10 +265,14 @@ impl Widget for Footer<'_> {
 
 pub struct PasswordPrompt<'a> {
     pub message: &'a str,
-    pub hint: Option<&'a str>,
+    pub hint: &'a RequestHint,
     pub input: String,
-    pub sent: bool,
-    pub rejected: bool,
+    pub answer: AnswerState,
+}
+
+pub enum ShownPrompt<'a> {
+    Asking(PasswordPrompt<'a>),
+    Hidden,
 }
 
 pub(super) struct PasswordPopup<'a> {
@@ -275,24 +285,29 @@ impl PasswordPopup<'_> {
     const MIN_WIDTH: u16 = 40;
 
     fn input(&self) -> Line<'static> {
-        if self.asking.sent {
-            Line::from(format!("Checking{}", self.glyphs.ellipsis).fg(self.colors.checking))
-        } else {
-            Line::from(vec![
+        match self.asking.answer {
+            AnswerState::Sent => {
+                Line::from(format!("Checking{}", self.glyphs.ellipsis).fg(self.colors.checking))
+            }
+            AnswerState::Typing | AnswerState::Rejected => Line::from(vec![
                 "> ".fg(self.colors.frame),
                 format!("{}_", self.asking.input).fg(self.colors.message),
-            ])
+            ]),
         }
     }
 
     fn paragraph(&self) -> Paragraph<'_> {
         let message = Line::from(self.asking.message.fg(self.colors.message).bold());
-        let hint = self
-            .asking
-            .hint
-            .map(|hint| Line::from(hint.fg(self.colors.hint)));
-        let rejection = (self.asking.rejected && !self.asking.sent)
-            .then(|| Line::from(REJECTED_PASSPHRASE.fg(self.colors.rejected).bold()));
+        let hint = match self.asking.hint {
+            RequestHint::Shown(hint) => vec![Line::from(hint.as_str().fg(self.colors.hint))],
+            RequestHint::Hidden => Vec::new(),
+        };
+        let rejection = match self.asking.answer {
+            AnswerState::Rejected => vec![Line::from(
+                REJECTED_PASSPHRASE.fg(self.colors.rejected).bold(),
+            )],
+            AnswerState::Typing | AnswerState::Sent => Vec::new(),
+        };
         let lines: Vec<Line> = once(message)
             .chain(hint)
             .chain(once(Line::default()))

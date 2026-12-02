@@ -2,14 +2,11 @@ use std::{
     fs::{self, File},
     io::{self, Read, Seek, SeekFrom},
     iter,
-    path::Path,
     rc::Rc,
     time::Duration,
 };
 
-use bootvine_screen::screen_components::{
-    console_claim::MarkerPresence, passphrase_input::KeyPress, screen_application::Message,
-};
+use bootvine_screen::screen_components::{passphrase_input::KeyPress, screen_application::Message};
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use futures::{Stream, StreamExt, stream};
 use inotify::{Inotify, WatchMask};
@@ -25,7 +22,7 @@ use tokio::{
 use tracing::info;
 
 use crate::console_session::{
-    resume_console::{RESUME_CONSOLE_DIRECTORY, RESUME_CONSOLE_MARKER, resume_console_is_open},
+    resume_console::{RESUME_CONSOLE_DIRECTORY, resume_marker_presence},
     run_error::RunError,
     stable_descriptor_registration::{StableDescriptor, register_descriptor},
 };
@@ -56,6 +53,12 @@ fn watched_foreground_terminal() -> io::Result<AsyncFd<File>> {
     register_descriptor(attribute, Interest::PRIORITY)
 }
 
+#[derive(PartialEq, Eq)]
+enum ConsoleOverwrite {
+    Overwritten,
+    Untouched,
+}
+
 pub struct ConsoleContentWatch {
     contents: AsyncFd<File>,
 }
@@ -75,11 +78,15 @@ impl ConsoleContentWatch {
             .expect("the contents of bootvine's console stay readable");
     }
 
-    fn overwritten_since_forgotten(&self) -> bool {
+    fn overwrite_since_forgotten(&self) -> ConsoleOverwrite {
         let mut watched = [PollFd::new(self.contents.get_ref(), PollFlags::PRI)];
         poll(&mut watched, Some(&Timespec::default()))
             .expect("polling the contents of bootvine's console succeeds");
-        watched[0].revents().contains(PollFlags::PRI)
+        if watched[0].revents().contains(PollFlags::PRI) {
+            ConsoleOverwrite::Overwritten
+        } else {
+            ConsoleOverwrite::Untouched
+        }
     }
 }
 
@@ -95,7 +102,7 @@ pub fn console_overwrite_inputs(
                 .expect("the runtime keeps polling the contents of bootvine's console");
             readiness.clear_ready();
             drop(readiness);
-            if watch.overwritten_since_forgotten() {
+            if watch.overwrite_since_forgotten() == ConsoleOverwrite::Overwritten {
                 return Some((Message::ConsoleOverwritten, watch));
             }
         }
@@ -158,15 +165,7 @@ pub fn resume_marker_inputs() -> impl Stream<Item = Message<RunError>> {
         opened => opened.expect("the resume console directory can be watched"),
     };
     changes
-        .map(|()| {
-            Message::ResumeMarker(
-                if resume_console_is_open(Path::new(RESUME_CONSOLE_MARKER)) {
-                    MarkerPresence::Present
-                } else {
-                    MarkerPresence::Absent
-                },
-            )
-        })
+        .map(|()| Message::ResumeMarker(resume_marker_presence()))
         .left_stream()
 }
 

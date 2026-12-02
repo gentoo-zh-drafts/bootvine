@@ -10,6 +10,7 @@ use bootvine_screen::{
     boot_view::{BootProjection, project_boot},
     screen_components::{
         console_claim::Refresh,
+        handover::Handover,
         screen_application::{
             Command, Message, Model, ScreenView, Subscription, subscriptions, update, view,
         },
@@ -214,7 +215,7 @@ where
                     Performed::Now(messages) => queue.extend(messages),
                     Performed::Later(finishing) => pending_commands.running.push(finishing),
                 });
-            if model.handover.has_ended() {
+            if matches!(model.handover, Handover::Ended(_)) {
                 return Ok(());
             }
         }

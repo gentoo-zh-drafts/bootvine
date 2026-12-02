@@ -2,7 +2,10 @@ use std::time::Duration;
 
 use tracing::info;
 
-use crate::{boot_model::BootState, screen_settings::config_file::Timing};
+use crate::{
+    boot_model::{BootProgress, BootState},
+    screen_settings::config_file::Timing,
+};
 
 pub const LATE_FAILURES_PATIENCE: Duration = Duration::from_millis(1200);
 
@@ -40,12 +43,6 @@ pub enum DisplayManager {
     NotRunning,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ShellReadiness {
-    Settled,
-    Waiting,
-}
-
 impl<WatchError> Handover<WatchError> {
     #[must_use]
     pub fn deadline(&self) -> Option<Duration> {
@@ -55,27 +52,13 @@ impl<WatchError> Handover<WatchError> {
         }
     }
 
-    #[must_use]
-    pub fn is_live(&self) -> bool {
-        matches!(self, Self::Watching | Self::HandingOver { .. })
-    }
-
-    #[must_use]
-    pub fn has_ended(&self) -> bool {
-        matches!(self, Self::Ended(_))
-    }
-
-    pub fn end(&mut self, ending: WatchEnding<WatchError>) {
-        *self = Self::Ended(ending);
-    }
-
     pub fn follow_boot(&mut self, boot: &BootState, timing: &Timing, now: Duration) {
         if !matches!(self, Self::Watching) {
             return;
         }
         let (reached, wait) = if let Some(display_manager) = boot.started_display_manager() {
             (display_manager, timing.wait_for_display_manager)
-        } else if boot.is_complete() {
+        } else if boot.progress() == BootProgress::Finished {
             (
                 boot.root.unit().unwrap_or("boot"),
                 timing.keep_final_frame_for,
@@ -93,20 +76,6 @@ impl<WatchError> Handover<WatchError> {
         *self = Self::SettlingForShell {
             deadline: now + LATE_FAILURES_PATIENCE,
         };
-    }
-
-    #[must_use]
-    pub fn is_settling(&self) -> bool {
-        matches!(self, Self::SettlingForShell { .. })
-    }
-}
-
-#[must_use]
-pub fn shell_readiness(boot: &BootState) -> ShellReadiness {
-    if boot.shell_start_queued() && !boot.awaits_journal_lines() {
-        ShellReadiness::Settled
-    } else {
-        ShellReadiness::Waiting
     }
 }
 
@@ -131,12 +100,12 @@ mod tests {
         state.apply(BootChange::UpdateActivity {
             unit: HANDOFF_UNIT.to_owned(),
             activity: Activity {
-                state: Some(ActiveState::Active),
+                state: ActiveState::Active,
                 ..Activity::default()
             },
         });
         handover.follow_boot(&state, &timing, 6000 * MS);
-        assert!(!state.is_complete());
+        assert_eq!(state.progress(), BootProgress::InProgress);
         assert_eq!(
             handover.deadline(),
             Some(6000 * MS + timing.wait_for_display_manager)

@@ -101,8 +101,16 @@ pub struct InstallOptions {
         help = "Also install the hook that adds bootvine to this initramfs generator"
     )]
     initrd: InitrdGenerator,
-    #[arg(long, help = "Leave the units disabled")]
-    no_enable: bool,
+    #[arg(
+        long = "no-enable",
+        num_args = 0,
+        default_value = "enable",
+        default_missing_value = "leave-disabled",
+        hide_default_value = true,
+        hide_possible_values = true,
+        help = "Leave the units disabled"
+    )]
+    activation: UnitActivation,
 }
 
 #[derive(Args)]
@@ -116,6 +124,24 @@ pub enum InitrdGenerator {
     None,
     Dracut,
     Mkinitcpio,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum UnitActivation {
+    Enable,
+    LeaveDisabled,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InstallRoot<'target> {
+    LiveSystem,
+    Staged(&'target Path),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InstallPrivilege {
+    NeedsSudo,
+    Sufficient,
 }
 
 pub(super) fn running_manager() -> InstalledManager {
@@ -133,25 +159,31 @@ pub(super) struct InstalledFile {
 }
 
 impl InstallTarget {
-    fn staged(&self, path: &Path) -> PathBuf {
+    fn root(&self) -> InstallRoot<'_> {
         match &self.destdir {
-            Some(root) => root
+            Some(root) => InstallRoot::Staged(root),
+            None => InstallRoot::LiveSystem,
+        }
+    }
+
+    fn staged(&self, path: &Path) -> PathBuf {
+        match self.root() {
+            InstallRoot::Staged(root) => root
                 .components()
                 .chain(
                     path.components()
                         .filter(|component| *component != Component::RootDir),
                 )
                 .collect(),
-            None => path.to_owned(),
+            InstallRoot::LiveSystem => path.to_owned(),
         }
     }
 
-    fn changes_live_system(&self) -> bool {
-        self.destdir.is_none()
-    }
-
-    fn needs_sudo(&self) -> bool {
-        self.changes_live_system() && !geteuid().is_root()
+    fn privilege(&self) -> InstallPrivilege {
+        match self.root() {
+            InstallRoot::LiveSystem if !geteuid().is_root() => InstallPrivilege::NeedsSudo,
+            InstallRoot::LiveSystem | InstallRoot::Staged(_) => InstallPrivilege::Sufficient,
+        }
     }
 
     fn installed_manager(&self) -> InstalledManager {
@@ -368,7 +400,7 @@ pub fn install_files(options: &InstallOptions) -> Result<(), InstallError> {
     if installed_manager == InstalledManager::Openrc && options.initrd != InitrdGenerator::None {
         return Err(InstallError::InitrdNeedsSystemd);
     }
-    if target.needs_sudo() {
+    if target.privilege() == InstallPrivilege::NeedsSudo {
         return rerun_with_sudo();
     }
     binary_file(target)?
@@ -376,17 +408,18 @@ pub fn install_files(options: &InstallOptions) -> Result<(), InstallError> {
         .chain(service_files(target))
         .chain(initrd_hook_files(options.initrd))
         .try_for_each(|file| write_installed_file(target, &file))?;
-    if !target.changes_live_system() {
+    if target.root() != InstallRoot::LiveSystem {
         return Ok(());
     }
     match installed_manager {
         InstalledManager::Systemd => {
             systemctl(["daemon-reload"])?;
-            if !options.no_enable {
-                systemctl(once("enable").chain(unit_names()))?;
+            match options.activation {
+                UnitActivation::Enable => systemctl(once("enable").chain(unit_names()))?,
+                UnitActivation::LeaveDisabled => {}
             }
         }
-        InstalledManager::Openrc if !options.no_enable => {
+        InstalledManager::Openrc if options.activation == UnitActivation::Enable => {
             rc_update(["add", OPENRC_SERVICE, OPENRC_RUNLEVEL])?;
         }
         InstalledManager::Openrc => {}
@@ -410,11 +443,11 @@ fn installed_initrd_hooks(target: &InstallTarget) -> Vec<InitrdGenerator> {
 
 pub fn uninstall_files(options: &UninstallOptions) -> Result<(), InstallError> {
     let target = &options.target;
-    if target.needs_sudo() {
+    if target.privilege() == InstallPrivilege::NeedsSudo {
         return rerun_with_sudo();
     }
     let removed_initrd_hooks = installed_initrd_hooks(target);
-    if target.changes_live_system() {
+    if target.root() == InstallRoot::LiveSystem {
         let installed_units: Vec<&str> = unit_names()
             .filter(|unit| target.unit_path(unit).exists())
             .collect();
@@ -459,7 +492,7 @@ pub fn uninstall_files(options: &UninstallOptions) -> Result<(), InstallError> {
             });
         }
     }
-    if target.changes_live_system() {
+    if target.root() == InstallRoot::LiveSystem {
         if target.installed_manager() == InstalledManager::Systemd {
             systemctl(["daemon-reload"])?;
         }

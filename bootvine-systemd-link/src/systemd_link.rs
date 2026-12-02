@@ -55,10 +55,13 @@ async fn queried_display_manager() -> Result<DisplayManager, LinkFailure> {
         return Ok(DisplayManager::NotRunning);
     };
     Ok(match fetched.activity.state {
-        Some(ActiveState::Active | ActiveState::Activating | ActiveState::Reloading) => {
+        ActiveState::Active | ActiveState::Activating | ActiveState::Reloading => {
             DisplayManager::Running
         }
-        _ => DisplayManager::NotRunning,
+        ActiveState::Unknown
+        | ActiveState::Deactivating
+        | ActiveState::Failed
+        | ActiveState::Inactive => DisplayManager::NotRunning,
     })
 }
 

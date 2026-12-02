@@ -137,7 +137,7 @@ impl Drop for QuietKernelConsole {
 
 struct LoadedFont {
     characters: HashSet<char>,
-    uses_high_glyphs: bool,
+    palette: ConsolePalette,
 }
 
 enum ConsoleFont {
@@ -154,11 +154,7 @@ pub(super) fn console_look(terminal: StdinTerminal, hosted_look: ConsoleLook) ->
             glyphs: Glyphs::fitting(|symbol| {
                 symbol.is_ascii() || font.characters.contains(&symbol)
             }),
-            palette: if font.uses_high_glyphs {
-                ConsolePalette::EightColorVt
-            } else {
-                ConsolePalette::SixteenColorVt
-            },
+            palette: font.palette,
         },
         ConsoleFont::Unmapped => ConsoleLook {
             glyphs: Glyphs::default(),
@@ -177,9 +173,14 @@ fn loaded_font() -> Result<ConsoleFont, Errno> {
             .iter()
             .filter_map(|pair| char::from_u32(u32::from(pair.unicode)))
             .collect(),
-        uses_high_glyphs: unicode_pairs
+        palette: if unicode_pairs
             .iter()
-            .any(|pair| pair.font_position > HIGHEST_LOW_GLYPH),
+            .any(|pair| pair.font_position > HIGHEST_LOW_GLYPH)
+        {
+            ConsolePalette::EightColorVt
+        } else {
+            ConsolePalette::SixteenColorVt
+        },
     }))
 }
 

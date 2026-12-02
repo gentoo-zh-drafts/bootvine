@@ -5,7 +5,8 @@ use std::{
 };
 
 use bootvine_screen::boot_model::{
-    ActiveState, Activity, BootChange, JobKind, JobResult, Phase, UnitFacts, UnitKind, UnitTimeouts,
+    ActiveState, Activity, BootChange, JobKind, JobResult, Phase, TransitionTime, UnitDescription,
+    UnitFacts, UnitKind, UnitTimeouts,
 };
 use futures::{Stream, StreamExt, stream};
 
@@ -55,7 +56,7 @@ fn unit_facts(name: &str, kind: UnitKind, ordering: ServiceOrdering) -> UnitFact
         name: name.to_owned(),
         short_name: name.to_owned(),
         kind,
-        description: None,
+        description: UnitDescription::Missing,
         after: ordering.after,
         before: ordering.before,
         timeouts: UnitTimeouts::default(),
@@ -65,26 +66,26 @@ fn unit_facts(name: &str, kind: UnitKind, ordering: ServiceOrdering) -> UnitFact
 fn activity_entering(state: ServiceState, at: Duration) -> Activity {
     match state {
         ServiceState::Starting => Activity {
-            state: Some(ActiveState::Activating),
-            inactive_exit: Some(at),
+            state: ActiveState::Activating,
+            inactive_exit: TransitionTime::At(at),
             ..Activity::default()
         },
         ServiceState::Started | ServiceState::Inactive => Activity {
-            state: Some(ActiveState::Active),
-            active_enter: Some(at),
+            state: ActiveState::Active,
+            active_enter: TransitionTime::At(at),
             ..Activity::default()
         },
         ServiceState::Stopping => Activity {
-            state: Some(ActiveState::Deactivating),
+            state: ActiveState::Deactivating,
             ..Activity::default()
         },
         ServiceState::Stopped => Activity {
-            state: Some(ActiveState::Inactive),
-            active_exit: Some(at),
+            state: ActiveState::Inactive,
+            active_exit: TransitionTime::At(at),
             ..Activity::default()
         },
         ServiceState::Failed => Activity {
-            state: Some(ActiveState::Failed),
+            state: ActiveState::Failed,
             ..Activity::default()
         },
     }
@@ -346,7 +347,7 @@ mod tests {
         process,
     };
 
-    use bootvine_screen::boot_model::BootState;
+    use bootvine_screen::boot_model::{BootProgress, BootState};
     use tokio::{runtime::Builder, time::timeout};
 
     use super::*;
@@ -477,7 +478,7 @@ mod tests {
             ),
             3 * MS,
         );
-        assert!(state.has_failed("broken"));
+        assert!(state.failed.iter().any(|failed| failed.unit == "broken"));
     }
 
     #[test]
@@ -491,7 +492,7 @@ mod tests {
         );
         let changes = advance(&mut feed, &mut state, settled.clone(), 2 * MS);
         assert!(changes.contains(&BootChange::BootFinished));
-        assert!(state.is_complete());
+        assert_eq!(state.progress(), BootProgress::Finished);
         assert!(advance(&mut feed, &mut state, settled, 3 * MS).is_empty());
     }
 

@@ -1,4 +1,4 @@
-use std::{iter::once, time::Duration};
+use std::{iter::once, rc::Rc, time::Duration};
 
 use ratatui_core::{
     buffer::Buffer,
@@ -18,7 +18,7 @@ use super::{
     screen_spacing::{ANNOTATION_COLUMN_WIDTH, COLUMN_GAP_WIDTH, TEXT_ROW_HEIGHT},
 };
 use crate::{
-    boot_model::{RowStatus, TreeRow, UnitKind},
+    boot_model::{FailureKind, RowStatus, RunDeadline, TreeRow, UnitDescription, UnitKind},
     screen_settings::{
         color_scheme::TreeColors,
         font_glyphs::{Glyphs, TreeConnectors, UnitMarkers},
@@ -31,9 +31,11 @@ const DESCRIPTION_SHARE: u16 = 2;
 const SHOW_TIMEOUT_AFTER: Duration = Duration::from_secs(5);
 const TIMEOUT_HEADER: &str = "Timeout";
 
-struct RunTimeout {
-    limit: Duration,
-    exceeded: bool,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RunTimeout {
+    Within(Duration),
+    Exceeded(Duration),
+    NotShown,
 }
 
 pub(super) struct UnitTree<'a> {
@@ -49,9 +51,42 @@ pub(super) struct UnitTree<'a> {
 struct Columns {
     constraints: Vec<Constraint>,
     label: u16,
-    description: u16,
-    shows_annotations: bool,
-    shows_timeout: bool,
+    annotations: AnnotationColumns,
+    timeout: TimeoutColumn,
+}
+
+#[derive(Clone, Copy)]
+enum AnnotationColumns {
+    Shown { description_width: u16 },
+    Hidden,
+}
+
+#[derive(Clone, Copy)]
+enum TimeoutColumn {
+    Shown,
+    Hidden,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RowRole {
+    StageHeading,
+    Unit,
+}
+
+enum StageSearch {
+    Searching,
+    Found,
+}
+
+#[derive(PartialEq, Eq)]
+enum PhasePlacement {
+    InLabelColumn,
+    OverTheTable,
+}
+
+enum SiblingPosition {
+    Followed,
+    Last,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -62,8 +97,11 @@ enum Stage {
     Inside,
 }
 
-fn opens_a_stage(row: &TreeRow) -> bool {
-    row.depth == 0 && row.kind == UnitKind::Target
+fn row_role(row: &TreeRow) -> RowRole {
+    match (row.depth, row.kind) {
+        (0, UnitKind::Target) => RowRole::StageHeading,
+        _ => RowRole::Unit,
+    }
 }
 
 fn spinner_at(now: Duration, frames: &[char]) -> char {
@@ -72,35 +110,53 @@ fn spinner_at(now: Duration, frames: &[char]) -> char {
     frames[usize::try_from(steps % frame_count).expect("a frame index fits in usize")]
 }
 
-fn solved_columns(width: u16, shows_annotations: bool, shows_timeout: bool) -> Columns {
-    let leading = if shows_annotations {
+fn label_only_columns(width: u16, timeout: TimeoutColumn) -> Columns {
+    let constraints = with_trailing_columns(vec![Fill(1)], timeout);
+    let solved = solved_widths(&constraints, width);
+    Columns {
+        label: solved[0].width,
+        constraints,
+        annotations: AnnotationColumns::Hidden,
+        timeout,
+    }
+}
+
+fn annotated_columns(width: u16, timeout: TimeoutColumn) -> Columns {
+    let constraints = with_trailing_columns(
         vec![
             Fill(LABEL_SHARE),
             Length(ANNOTATION_COLUMN_WIDTH),
             Fill(DESCRIPTION_SHARE),
-        ]
-    } else {
-        vec![Fill(1)]
-    };
-    let constraints: Vec<Constraint> = leading
-        .into_iter()
-        .chain(once(Length(ANNOTATION_COLUMN_WIDTH)))
-        .chain(shows_timeout.then_some(Length(ANNOTATION_COLUMN_WIDTH)))
-        .collect();
-    let solved = Layout::horizontal(constraints.clone())
-        .spacing(COLUMN_GAP_WIDTH)
-        .split(Rect::new(0, 0, width, TEXT_ROW_HEIGHT));
+        ],
+        timeout,
+    );
+    let solved = solved_widths(&constraints, width);
     Columns {
         label: solved[0].width,
-        description: if shows_annotations {
-            solved[2].width
-        } else {
-            0
+        annotations: AnnotationColumns::Shown {
+            description_width: solved[2].width,
         },
         constraints,
-        shows_annotations,
-        shows_timeout,
+        timeout,
     }
+}
+
+fn with_trailing_columns(leading: Vec<Constraint>, timeout: TimeoutColumn) -> Vec<Constraint> {
+    let timeout_constraint = match timeout {
+        TimeoutColumn::Shown => vec![Length(ANNOTATION_COLUMN_WIDTH)],
+        TimeoutColumn::Hidden => Vec::new(),
+    };
+    leading
+        .into_iter()
+        .chain(once(Length(ANNOTATION_COLUMN_WIDTH)))
+        .chain(timeout_constraint)
+        .collect()
+}
+
+fn solved_widths(constraints: &[Constraint], width: u16) -> Rc<[Rect]> {
+    Layout::horizontal(constraints)
+        .spacing(COLUMN_GAP_WIDTH)
+        .split(Rect::new(0, 0, width, TEXT_ROW_HEIGHT))
 }
 
 impl UnitTree<'_> {
@@ -119,12 +175,16 @@ impl UnitTree<'_> {
         Self::height_of(self.rows.len(), self.hidden)
     }
 
-    fn phase_fits_its_column(&self, columns: &Columns) -> bool {
-        self.phase.width() <= usize::from(columns.label)
+    fn phase_placement(&self, columns: &Columns) -> PhasePlacement {
+        if self.phase.width() <= usize::from(columns.label) {
+            PhasePlacement::InLabelColumn
+        } else {
+            PhasePlacement::OverTheTable
+        }
     }
 
     fn header(&self, columns: &Columns) -> Row<'static> {
-        if !self.phase_fits_its_column(columns) {
+        if self.phase_placement(columns) == PhasePlacement::OverTheTable {
             return Row::default().height(TEXT_ROW_HEIGHT);
         }
         let name = |text: &'static str| Line::from(text).fg(self.colors.columns);
@@ -137,14 +197,14 @@ impl UnitTree<'_> {
         ]))
     }
 
-    fn run_timeout(&self, row: &TreeRow) -> Option<RunTimeout> {
+    fn run_timeout(&self, row: &TreeRow) -> RunTimeout {
         let RowStatus::Running {
             since,
-            deadline: Some(deadline),
+            deadline: RunDeadline::At(deadline),
             ..
         } = row.status
         else {
-            return None;
+            return RunTimeout::NotShown;
         };
         #[expect(
             clippy::disallowed_methods,
@@ -158,42 +218,39 @@ impl UnitTree<'_> {
             reason = "a deadline at or before the start leaves no time limit to show"
         )]
         let limit = deadline.saturating_sub(since);
-        (elapsed >= SHOW_TIMEOUT_AFTER).then_some(RunTimeout {
-            limit,
-            exceeded: elapsed >= limit,
-        })
+        if elapsed < SHOW_TIMEOUT_AFTER {
+            RunTimeout::NotShown
+        } else if elapsed < limit {
+            RunTimeout::Within(limit)
+        } else {
+            RunTimeout::Exceeded(limit)
+        }
     }
 
     fn timeout_cell(&self, row: &TreeRow) -> Line<'static> {
-        self.run_timeout(row)
-            .map_or_else(Line::default, |timeout| {
-                let color = if timeout.exceeded {
-                    self.colors.failed_unit
-                } else {
-                    self.colors.columns
-                };
-                Line::from(WHOLE_UNITS.unsigned_duration_to_string(&timeout.limit)).fg(color)
-            })
-            .right_aligned()
+        let limit_text = |limit| Line::from(WHOLE_UNITS.unsigned_duration_to_string(&limit));
+        match self.run_timeout(row) {
+            RunTimeout::Within(limit) => limit_text(limit).fg(self.colors.columns),
+            RunTimeout::Exceeded(limit) => limit_text(limit).fg(self.colors.failed_unit),
+            RunTimeout::NotShown => Line::default(),
+        }
+        .right_aligned()
     }
 
-    fn current_stage_index(&self) -> Option<usize> {
+    fn stages(&self) -> impl Iterator<Item = Stage> {
         self.rows
             .iter()
-            .position(|row| opens_a_stage(row) && row.status != RowStatus::Done)
-    }
-
-    fn stage_at(&self, index: usize, current_stage_index: Option<usize>) -> Stage {
-        let row = &self.rows[index];
-        if Some(index) == current_stage_index {
-            Stage::Current
-        } else if opens_a_stage(row) && row.status == RowStatus::Done {
-            Stage::Reached
-        } else if opens_a_stage(row) {
-            Stage::Upcoming
-        } else {
-            Stage::Inside
-        }
+            .scan(StageSearch::Searching, |search, row| {
+                Some(match (row_role(row), row.status, &search) {
+                    (RowRole::Unit, ..) => Stage::Inside,
+                    (RowRole::StageHeading, RowStatus::Done, _) => Stage::Reached,
+                    (RowRole::StageHeading, _, StageSearch::Searching) => {
+                        *search = StageSearch::Found;
+                        Stage::Current
+                    }
+                    (RowRole::StageHeading, _, StageSearch::Found) => Stage::Upcoming,
+                })
+            })
     }
 
     fn label_style(&self, row: &TreeRow, stage: Stage) -> Style {
@@ -206,7 +263,7 @@ impl UnitTree<'_> {
 
     fn unit_label_style(&self, row: &TreeRow) -> Style {
         match row.status {
-            RowStatus::Failed(kind) if kind.has_own_cause() => {
+            RowStatus::Failed(kind) if kind != FailureKind::DependencyFailed => {
                 Style::from(self.colors.failed_unit).bold()
             }
             RowStatus::Failed(_) => Style::from(self.colors.failed_unit).dim(),
@@ -265,15 +322,29 @@ impl UnitTree<'_> {
     }
 
     fn columns(&self, width: u16) -> Columns {
-        let shows_timeout = self.rows.iter().any(|row| self.run_timeout(row).is_some());
-        let has_annotated_rows = self.rows.iter().any(|row| {
-            row.chain.is_empty() && !(row.description.is_none() && row.kind.tag().is_none())
-        });
-        let annotated = solved_columns(width, true, shows_timeout);
-        if has_annotated_rows && annotated.description >= ANNOTATION_COLUMN_WIDTH {
-            annotated
+        let timeout = if self
+            .rows
+            .iter()
+            .any(|row| self.run_timeout(row) != RunTimeout::NotShown)
+        {
+            TimeoutColumn::Shown
         } else {
-            solved_columns(width, false, shows_timeout)
+            TimeoutColumn::Hidden
+        };
+        let has_annotated_rows = self.rows.iter().any(|row| {
+            row.chain.is_empty()
+                && (row.description != UnitDescription::Missing || row.kind.tag().is_some())
+        });
+        let annotated = annotated_columns(width, timeout);
+        match annotated.annotations {
+            AnnotationColumns::Shown { description_width }
+                if has_annotated_rows && description_width >= ANNOTATION_COLUMN_WIDTH =>
+            {
+                annotated
+            }
+            AnnotationColumns::Shown { .. } | AnnotationColumns::Hidden => {
+                label_only_columns(width, timeout)
+            }
         }
     }
 
@@ -321,11 +392,16 @@ impl UnitTree<'_> {
                     ANNOTATION_COLUMN_WIDTH,
                 ))
                 .fg(self.colors.columns),
-                Line::from(annotation(
-                    row.description.as_deref().unwrap_or_default(),
-                    columns.description,
-                ))
-                .fg(self.colors.columns),
+                match (&row.description, columns.annotations) {
+                    (
+                        UnitDescription::Text(description),
+                        AnnotationColumns::Shown { description_width },
+                    ) => Line::from(annotation(description, description_width))
+                        .fg(self.colors.columns),
+                    (UnitDescription::Missing, _) | (_, AnnotationColumns::Hidden) => {
+                        Line::default()
+                    }
+                },
                 Line::from(timer).style(style).right_aligned(),
                 self.timeout_cell(row),
             ]),
@@ -334,18 +410,20 @@ impl UnitTree<'_> {
 }
 
 impl Columns {
-    fn shown<T>(&self, cells: [T; 5]) -> impl Iterator<Item = T> {
-        let present = [
-            true,
-            self.shows_annotations,
-            self.shows_annotations,
-            true,
-            self.shows_timeout,
-        ];
-        cells
-            .into_iter()
-            .zip(present)
-            .filter_map(|(cell, present)| present.then_some(cell))
+    fn shown<Cell>(&self, cells: [Cell; 5]) -> impl Iterator<Item = Cell> {
+        let [label, kind, description, running, timeout] = cells;
+        let annotations = match self.annotations {
+            AnnotationColumns::Shown { .. } => vec![kind, description],
+            AnnotationColumns::Hidden => Vec::new(),
+        };
+        let timeouts = match self.timeout {
+            TimeoutColumn::Shown => vec![timeout],
+            TimeoutColumn::Hidden => Vec::new(),
+        };
+        once(label)
+            .chain(annotations)
+            .chain(once(running))
+            .chain(timeouts)
     }
 }
 
@@ -371,12 +449,11 @@ impl Widget for UnitTree<'_> {
         });
         let columns = self.columns(area.width);
         let connectors = TreeConnectors::from(self.glyphs.tree);
-        let current_stage_index = self.current_stage_index();
         let table = Table::new(
-            (0..shown).map(|index| {
+            self.stages().take(shown).enumerate().map(|(index, stage)| {
                 self.row(
                     &self.rows[index],
-                    self.stage_at(index, current_stage_index),
+                    stage,
                     tree_prefix(self.rows, index, &connectors),
                     &columns,
                 )
@@ -390,33 +467,37 @@ impl Widget for UnitTree<'_> {
             None => table,
         }
         .render(area, buf);
-        if !self.phase_fits_its_column(&columns) {
+        if self.phase_placement(&columns) == PhasePlacement::OverTheTable {
             let [phase_row, _] = area.layout(&Layout::vertical([Length(TEXT_ROW_HEIGHT), Fill(1)]));
             self.phase.render(phase_row, buf);
         }
     }
 }
 
-fn has_later_sibling(rows: &[TreeRow], index: usize, depth: usize) -> bool {
-    rows[index + 1..]
+fn sibling_position(rows: &[TreeRow], index: usize, depth: usize) -> SiblingPosition {
+    if rows[index + 1..]
         .iter()
         .take_while(|later_row| later_row.depth >= depth)
         .any(|later_row| later_row.depth == depth)
+    {
+        SiblingPosition::Followed
+    } else {
+        SiblingPosition::Last
+    }
 }
 
 fn tree_prefix(rows: &[TreeRow], index: usize, connectors: &TreeConnectors) -> String {
     let depth = rows[index].depth;
-    let trunks = (0..depth).map(|ancestor_depth| {
-        if has_later_sibling(rows, index, ancestor_depth) {
-            connectors.passing_trunk.as_str()
-        } else {
-            ENDED_TRUNK
-        }
-    });
-    let connector = if has_later_sibling(rows, index, depth) {
-        connectors.branch.as_str()
-    } else {
-        connectors.last_branch.as_str()
+    let trunks =
+        (0..depth).map(
+            |ancestor_depth| match sibling_position(rows, index, ancestor_depth) {
+                SiblingPosition::Followed => connectors.passing_trunk.as_str(),
+                SiblingPosition::Last => ENDED_TRUNK,
+            },
+        );
+    let connector = match sibling_position(rows, index, depth) {
+        SiblingPosition::Followed => connectors.branch.as_str(),
+        SiblingPosition::Last => connectors.last_branch.as_str(),
     };
     once(ENDED_TRUNK)
         .chain(trunks)
@@ -450,7 +531,7 @@ mod tests {
         TreeRow {
             depth,
             label: String::new(),
-            description: None,
+            description: UnitDescription::Missing,
             kind: UnitKind::Service,
             status: RowStatus::Waiting,
             chain: Vec::new(),

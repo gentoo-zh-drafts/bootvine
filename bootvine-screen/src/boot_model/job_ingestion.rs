@@ -1,70 +1,56 @@
 use std::{collections::HashMap, time::Duration};
 
 use super::{
-    ActiveState, Activity, BootState, FailedUnit, FailureCause, FailureExplanation, FailureKind,
-    FinishedRun, FinishedStage, JobKind, JobResult, ManagerVocabulary, Outcome, PendingJob, Phase,
-    Progress, Root, Tally, UnitFacts, UnitKind, UnitRecord, unit_facts::display_label,
+    ActiveState, Activity, BootProgress, BootState, DisplayHandoff, FailedUnit, FailureCause,
+    FailureExplanation, FailureKind, FinishedRun, FinishedStage, JobKind, JobResult, JobTracking,
+    JournalLines, ManagerVocabulary, Outcome, PendingJob, PendingRun, Phase, Progress, Root,
+    RunDeadline, RunEnding, RunOutcome, ShellJob, ShellReadiness, Tally, TransitionTime, UnitFacts,
+    UnitKind, UnitRecord, unit_facts::display_label,
 };
 
 impl UnitRecord {
-    fn transition_started(&self, kind: JobKind) -> Option<Duration> {
+    fn transition_started(&self, kind: JobKind) -> TransitionTime {
         match kind {
             JobKind::TakesDown => self.activity.active_exit,
             JobKind::BringsUp | JobKind::Unknown => self.activity.inactive_exit,
         }
     }
 
-    pub(super) fn running_since(&self) -> Option<Duration> {
-        let Progress::Pending(job) = self.progress else {
-            return None;
-        };
-        let transitioning = matches!(
-            self.activity.state,
-            Some(ActiveState::Activating | ActiveState::Deactivating | ActiveState::Reloading)
-        );
-        transitioning.then(|| self.transition_started(job.kind).unwrap_or(job.queued_at))
+    pub(super) fn pending_run(&self, job: PendingJob) -> PendingRun {
+        match self.activity.state {
+            ActiveState::Activating | ActiveState::Deactivating | ActiveState::Reloading => {
+                PendingRun::RunningSince(match self.transition_started(job.kind) {
+                    TransitionTime::At(started_at) => started_at,
+                    TransitionTime::Unreported => job.queued_at,
+                })
+            }
+            ActiveState::Unknown
+            | ActiveState::Active
+            | ActiveState::Failed
+            | ActiveState::Inactive => PendingRun::Waiting,
+        }
     }
 
-    pub(super) fn deadline(&self) -> Option<Duration> {
-        let Progress::Pending(job) = self.progress else {
-            return None;
-        };
-        let since = self.running_since()?;
+    pub(super) fn run_deadline(&self, job: PendingJob, since: Duration) -> RunDeadline {
         let timeouts = self.facts.timeouts;
         let transition = match job.kind {
             JobKind::TakesDown => timeouts.stop,
             JobKind::BringsUp | JobKind::Unknown => timeouts.start,
         };
-        [
-            transition.map(|limit| since + limit),
-            timeouts.job_running.map(|limit| since + limit),
-            timeouts.job.map(|limit| job.queued_at + limit),
-        ]
-        .into_iter()
-        .flatten()
-        .min()
-    }
-
-    fn is_finished(&self) -> bool {
-        matches!(self.progress, Progress::Finished(_))
-    }
-
-    pub(super) fn takes_down(&self) -> bool {
-        matches!(
-            self.progress,
-            Progress::Pending(PendingJob {
-                kind: JobKind::TakesDown,
-                ..
-            })
-        )
+        transition
+            .deadline_from(since)
+            .min(timeouts.job_running.deadline_from(since))
+            .min(timeouts.job.deadline_from(job.queued_at))
     }
 }
 
 impl BootState {
     #[must_use]
     pub fn new(phase: Phase, vocabulary: &ManagerVocabulary) -> Self {
-        let handoff_unit =
-            matches!(phase, Phase::Initrd | Phase::Host).then(|| vocabulary.handoff_unit.clone());
+        let handoff = match phase {
+            Phase::Initrd | Phase::Host => DisplayHandoff::ToUnit(vocabulary.handoff_unit.clone()),
+            Phase::User | Phase::Shutdown => DisplayHandoff::NotExpected,
+        };
         Self {
             phase,
             origin: Duration::ZERO,
@@ -72,20 +58,14 @@ impl BootState {
             failed: Vec::new(),
             finished_stages: Vec::new(),
             finished_runs: Vec::new(),
-            handoff_unit,
-            manager_exited_at: None,
+            handoff,
+            run_ending: RunEnding::Ongoing,
             milestone_targets: vocabulary.milestones_for(phase),
             shell_units: vocabulary.shell_units.clone(),
             shutdown_successor: vocabulary.shutdown_successor.clone(),
-            boot_finished: false,
             units: HashMap::new(),
             jobs: HashMap::new(),
         }
-    }
-
-    #[must_use]
-    pub fn awaits_manager(&self) -> bool {
-        self.root == Root::Unresolved
     }
 
     pub fn set_root(&mut self, root: String) {
@@ -115,7 +95,7 @@ impl BootState {
             return;
         };
         record.activity = record.activity.merge(activity);
-        if activity.state == Some(ActiveState::Failed) {
+        if activity.state == ActiveState::Failed {
             let label = display_label(&record.facts);
             self.record_failure(unit, label, FailureKind::Broke);
         }
@@ -149,27 +129,40 @@ impl BootState {
     }
 
     #[must_use]
-    pub fn shell_start_queued(&self) -> bool {
-        self.jobs
+    pub fn shell_job(&self) -> ShellJob {
+        if self
+            .jobs
             .values()
             .any(|unit| self.shell_units.contains(unit))
+        {
+            ShellJob::Queued
+        } else {
+            ShellJob::NotQueued
+        }
     }
 
     #[must_use]
-    pub fn awaits_journal_lines(&self) -> bool {
-        self.failed.iter().any(|failed| {
-            failed.kind.has_own_cause()
+    pub fn journal_lines(&self) -> JournalLines {
+        if self.failed.iter().any(|failed| {
+            failed.kind != FailureKind::DependencyFailed
                 && !matches!(failed.explanation, FailureExplanation::Explained(_))
-        })
+        }) {
+            JournalLines::Awaited
+        } else {
+            JournalLines::Complete
+        }
     }
 
     #[must_use]
-    pub fn has_failed(&self, unit: &str) -> bool {
-        self.failed.iter().any(|failed| failed.unit == unit)
+    pub fn shell_readiness(&self) -> ShellReadiness {
+        match (self.shell_job(), self.journal_lines()) {
+            (ShellJob::Queued, JournalLines::Complete) => ShellReadiness::Settled,
+            (ShellJob::NotQueued, _) | (_, JournalLines::Awaited) => ShellReadiness::Waiting,
+        }
     }
 
     pub fn queue_job(&mut self, id: u32, unit: &str, kind: JobKind, at: Duration) {
-        if self.enqueue(id, unit, kind, at)
+        if self.enqueue(id, unit, kind, at) == JobTracking::Tracked
             && kind == JobKind::BringsUp
             && self.root == Root::Awaiting(unit.to_owned())
         {
@@ -177,12 +170,16 @@ impl BootState {
         }
     }
 
-    fn enqueue(&mut self, id: u32, unit: &str, kind: JobKind, at: Duration) -> bool {
+    fn enqueue(&mut self, id: u32, unit: &str, kind: JobKind, at: Duration) -> JobTracking {
         if let Some(tracked) = self.jobs.get(&id) {
-            return tracked == unit;
+            return if tracked == unit {
+                JobTracking::Tracked
+            } else {
+                JobTracking::IdTaken
+            };
         }
         let Some(record) = self.units.get_mut(unit) else {
-            return false;
+            return JobTracking::UnknownUnit;
         };
         record.progress = Progress::Pending(PendingJob {
             id,
@@ -190,7 +187,7 @@ impl BootState {
             kind,
         });
         self.jobs.insert(id, unit.to_owned());
-        true
+        JobTracking::Tracked
     }
 
     pub fn finish_job(&mut self, id: u32, result: JobResult, at: Duration) {
@@ -222,16 +219,19 @@ impl BootState {
             _ => return,
         };
         record.progress = Progress::Finished(outcome);
-        if let Some(started_at) = record
-            .transition_started(job.kind)
-            .filter(|started| job.kind != JobKind::Unknown && (self.origin..=at).contains(started))
+        if let TransitionTime::At(started_at) = record.transition_started(job.kind)
+            && job.kind != JobKind::Unknown
+            && (self.origin..=at).contains(&started_at)
             && record.facts.kind != UnitKind::Target
         {
             self.finished_runs.push(FinishedRun {
                 label,
                 started_at,
                 finished_at: at,
-                failed: matches!(outcome, Outcome::Failed(_)),
+                outcome: match outcome {
+                    Outcome::Failed(_) => RunOutcome::Failed,
+                    Outcome::Succeeded { .. } | Outcome::Abandoned => RunOutcome::Ended,
+                },
             });
         }
     }
@@ -240,7 +240,7 @@ impl BootState {
         let finished_here = self
             .units
             .values()
-            .filter(|record| record.is_finished())
+            .filter(|record| matches!(record.progress, Progress::Finished(_)))
             .count();
         self.finished_stages.push(FinishedStage {
             label: Phase::Initrd.label(),
@@ -268,27 +268,38 @@ impl BootState {
     }
 
     #[must_use]
-    pub fn is_complete(&self) -> bool {
-        if matches!(self.phase, Phase::Initrd | Phase::Shutdown) {
-            return false;
-        }
-        if self.boot_finished {
-            return true;
-        }
-        let Root::Queued(root) = &self.root else {
-            return false;
+    pub fn progress(&self) -> BootProgress {
+        let (Phase::Host | Phase::User) = self.phase else {
+            return BootProgress::InProgress;
         };
-        self.units.get(root).is_some_and(UnitRecord::is_finished)
+        let root_finished = matches!(
+            &self.root,
+            Root::Queued(root)
+                if self
+                    .units
+                    .get(root)
+                    .is_some_and(|record| matches!(record.progress, Progress::Finished(_)))
+        );
+        if self.run_ending == RunEnding::BootFinished || root_finished {
+            BootProgress::Finished
+        } else {
+            BootProgress::InProgress
+        }
     }
 
     #[must_use]
     pub fn started_display_manager(&self) -> Option<&str> {
-        self.handoff_unit.as_deref().filter(|unit| {
-            self.units
-                .get(*unit)
-                .and_then(|handoff| handoff.activity.state)
-                .is_some_and(|state| state != ActiveState::Inactive)
-        })
+        let DisplayHandoff::ToUnit(unit) = &self.handoff else {
+            return None;
+        };
+        match self.units.get(unit)?.activity.state {
+            ActiveState::Unknown | ActiveState::Inactive => None,
+            ActiveState::Activating
+            | ActiveState::Active
+            | ActiveState::Deactivating
+            | ActiveState::Reloading
+            | ActiveState::Failed => Some(unit),
+        }
     }
 
     #[must_use]
@@ -304,8 +315,10 @@ impl BootState {
         };
         self.units.values().fold(carried, |mut tally, record| {
             match record.progress {
-                Progress::Pending(_) if record.running_since().is_some() => tally.running += 1,
-                Progress::Pending(_) => tally.waiting += 1,
+                Progress::Pending(job) => match record.pending_run(job) {
+                    PendingRun::RunningSince(_) => tally.running += 1,
+                    PendingRun::Waiting => tally.waiting += 1,
+                },
                 Progress::Finished(Outcome::Succeeded { .. } | Outcome::Abandoned) => {
                     tally.done += 1;
                 }
@@ -320,7 +333,7 @@ impl BootState {
 mod tests {
     use super::*;
     use crate::{
-        boot_model::{BootChange, RowStatus, UnitTimeouts},
+        boot_model::{BootChange, RowStatus, TimeLimit, UnitTimeouts},
         boot_test_fixtures::{
             HANDOFF_UNIT, MS, activating, facts, nested_boot_sample as sample, queue_unit,
             queued_boot, running, test_vocabulary, waiting, waiting_rows,
@@ -369,7 +382,7 @@ mod tests {
         state.update_activity(
             "nm.service",
             Activity {
-                state: Some(ActiveState::Failed),
+                state: ActiveState::Failed,
                 ..Activity::default()
             },
         );
@@ -402,11 +415,11 @@ mod tests {
     #[test]
     fn a_shell_waits_for_its_start_job_and_the_journal_lines_of_every_failure() {
         let mut state = sample();
-        assert!(!state.shell_start_queued());
+        assert_eq!(state.shell_job(), ShellJob::NotQueued);
         state.finish_job(4, JobResult::Failed, 2000 * MS);
-        assert!(state.awaits_journal_lines());
+        assert_eq!(state.journal_lines(), JournalLines::Awaited);
         state.reason_failure("nm.service", "exited with status 1".to_owned());
-        assert!(state.awaits_journal_lines());
+        assert_eq!(state.journal_lines(), JournalLines::Awaited);
         state.explain_failure(
             "nm.service",
             FailureCause {
@@ -414,11 +427,11 @@ mod tests {
                 log_lines: Vec::new(),
             },
         );
-        assert!(!state.awaits_journal_lines());
+        assert_eq!(state.journal_lines(), JournalLines::Complete);
         state.reason_failure("nm.service", "exited with status 1".to_owned());
-        assert!(!state.awaits_journal_lines());
+        assert_eq!(state.journal_lines(), JournalLines::Complete);
         queue_unit(&mut state, 30, waiting("emergency.service", &[]), 2100 * MS);
-        assert!(state.shell_start_queued());
+        assert_eq!(state.shell_job(), ShellJob::Queued);
     }
 
     #[test]
@@ -443,16 +456,16 @@ mod tests {
     #[test]
     fn boot_completes_when_the_root_job_is_gone() {
         let mut state = sample();
-        assert!(!state.is_complete());
+        assert_eq!(state.progress(), BootProgress::InProgress);
         (1..=7).for_each(|id| state.finish_job(id, JobResult::Done, 5000 * MS));
-        assert!(state.is_complete());
+        assert_eq!(state.progress(), BootProgress::Finished);
     }
 
     #[test]
     fn reconnecting_keeps_the_boot_running() {
         let mut state = sample();
         state.forget_jobs();
-        assert!(!state.is_complete());
+        assert_eq!(state.progress(), BootProgress::InProgress);
     }
 
     #[test]
@@ -472,9 +485,9 @@ mod tests {
         let mut state = sample();
         state.forget_jobs();
         state.queue_job(20, "graphical.target", JobKind::BringsUp, 6000 * MS);
-        assert!(!state.is_complete());
+        assert_eq!(state.progress(), BootProgress::InProgress);
         state.finish_job(20, JobResult::Done, 7000 * MS);
-        assert!(state.is_complete());
+        assert_eq!(state.progress(), BootProgress::Finished);
     }
 
     #[test]
@@ -483,7 +496,7 @@ mod tests {
         queue_unit(&mut state, 20, waiting(HANDOFF_UNIT, &[]), 500 * MS);
         assert_eq!(state.started_display_manager(), None);
         state.update_activity(HANDOFF_UNIT, activating(6000 * MS));
-        assert!(!state.is_complete());
+        assert_eq!(state.progress(), BootProgress::InProgress);
         assert_eq!(state.started_display_manager(), Some(HANDOFF_UNIT));
     }
 
@@ -492,14 +505,14 @@ mod tests {
         let mut state = sample();
         queue_unit(&mut state, 20, waiting(HANDOFF_UNIT, &[]), 500 * MS);
         state.apply(BootChange::BootFinished);
-        assert!(state.is_complete());
+        assert_eq!(state.progress(), BootProgress::Finished);
     }
 
     #[test]
     fn boot_finished_is_ignored_in_the_initrd() {
         let mut state = BootState::new(Phase::Initrd, &test_vocabulary());
         state.apply(BootChange::BootFinished);
-        assert!(!state.is_complete());
+        assert_eq!(state.progress(), BootProgress::InProgress);
     }
 
     #[test]
@@ -511,7 +524,7 @@ mod tests {
         );
         state.finish_job(2, JobResult::Done, 1000 * MS);
         state.finish_job(1, JobResult::Done, 1500 * MS);
-        assert!(!state.is_complete());
+        assert_eq!(state.progress(), BootProgress::InProgress);
         state.switch_root(2000 * MS);
         assert_eq!(state.phase, Phase::Host);
         assert_eq!(
@@ -538,8 +551,8 @@ mod tests {
         state.update_activity(
             "db.service",
             Activity {
-                state: Some(ActiveState::Deactivating),
-                active_exit: Some(1200 * MS),
+                state: ActiveState::Deactivating,
+                active_exit: TransitionTime::At(1200 * MS),
                 ..Activity::default()
             },
         );
@@ -548,7 +561,7 @@ mod tests {
             RowStatus::Running {
                 queued_at: 1000 * MS,
                 since: 1200 * MS,
-                deadline: None,
+                deadline: RunDeadline::Unlimited,
             }
         );
         state.finish_job(1, JobResult::Done, 1700 * MS);
@@ -558,15 +571,17 @@ mod tests {
                 label: "db".to_owned(),
                 started_at: 1200 * MS,
                 finished_at: 1700 * MS,
-                failed: false,
+                outcome: RunOutcome::Ended,
             }]
         );
     }
 
-    fn deadline_of(state: &BootState) -> Option<Duration> {
+    fn deadline_of(state: &BootState) -> RunDeadline {
         match waiting_rows(state)[0].status {
             RowStatus::Running { deadline, .. } => deadline,
-            _ => None,
+            RowStatus::Waiting | RowStatus::Failed(_) | RowStatus::Done => {
+                panic!("the first row is not running")
+            }
         }
     }
 
@@ -577,13 +592,13 @@ mod tests {
             1000 * MS,
             [
                 running("web.service", &[], 3000 * MS).timing_out(UnitTimeouts {
-                    start: Some(90_000 * MS),
-                    job: Some(10_000 * MS),
+                    start: TimeLimit::Within(90_000 * MS),
+                    job: TimeLimit::Within(10_000 * MS),
                     ..UnitTimeouts::default()
                 }),
             ],
         );
-        assert_eq!(deadline_of(&state), Some(11_000 * MS));
+        assert_eq!(deadline_of(&state), RunDeadline::At(11_000 * MS));
     }
 
     #[test]
@@ -594,20 +609,20 @@ mod tests {
             [waiting("db.service", &[])
                 .stopping()
                 .timing_out(UnitTimeouts {
-                    start: Some(5000 * MS),
-                    stop: Some(90_000 * MS),
+                    start: TimeLimit::Within(5000 * MS),
+                    stop: TimeLimit::Within(90_000 * MS),
                     ..UnitTimeouts::default()
                 })],
         );
-        assert_eq!(deadline_of(&state), None);
+        assert_eq!(waiting_rows(&state)[0].status, RowStatus::Waiting);
         state.update_activity(
             "db.service",
             Activity {
-                state: Some(ActiveState::Deactivating),
-                active_exit: Some(2000 * MS),
+                state: ActiveState::Deactivating,
+                active_exit: TransitionTime::At(2000 * MS),
                 ..Activity::default()
             },
         );
-        assert_eq!(deadline_of(&state), Some(92_000 * MS));
+        assert_eq!(deadline_of(&state), RunDeadline::At(92_000 * MS));
     }
 }

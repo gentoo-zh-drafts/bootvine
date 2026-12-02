@@ -11,7 +11,7 @@ use std::{
 use bootvine_screen::{
     boot_model::ConsolePrompt,
     screen_components::password_request::{
-        PasswordAnswer, PasswordRequest, PromptAsker, PromptDeadline, RequestHint,
+        PasswordAnswer, PasswordRequest, PromptAsker, PromptDeadline, RequestHint, TypingDisplay,
     },
 };
 use futures::{
@@ -64,7 +64,7 @@ pub(crate) fn parse_request(file: &Path, text: &str) -> RequestFile {
     };
     let ask_section = request_ini.section(Some(ASK_SECTION));
     let field = |key: &str| ask_section.and_then(|section| section.get(key));
-    let flag = |key: &str| field(key).is_some_and(is_true);
+    let flag = |key: &str| field(key).map_or(RequestFlag::Absent, RequestFlag::from);
     let Some(socket) = field("Socket") else {
         warn!(path = %file.display(), "password request names no socket");
         return RequestFile::Malformed;
@@ -93,19 +93,29 @@ pub(crate) fn parse_request(file: &Path, text: &str) -> RequestFile {
         file: file.to_owned(),
         message: field("Message").unwrap_or_default().to_owned(),
         socket: PathBuf::from(socket),
-        echo: flag("Echo"),
-        silent: flag("Silent"),
+        typing_display: match (flag("Silent"), flag("Echo")) {
+            (RequestFlag::Raised, _) => TypingDisplay::Silent,
+            (RequestFlag::Absent, RequestFlag::Raised) => TypingDisplay::Plain,
+            (RequestFlag::Absent, RequestFlag::Absent) => TypingDisplay::Masked,
+        },
         not_after,
         asker,
         hint: RequestHint::Hidden,
     })
 }
 
-fn is_true(value: &str) -> bool {
-    matches!(
-        value.to_ascii_lowercase().as_str(),
-        "1" | "yes" | "y" | "true" | "t" | "on"
-    )
+enum RequestFlag {
+    Raised,
+    Absent,
+}
+
+impl From<&str> for RequestFlag {
+    fn from(value: &str) -> Self {
+        match value.to_ascii_lowercase().as_str() {
+            "1" | "yes" | "y" | "true" | "t" | "on" => Self::Raised,
+            _ => Self::Absent,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -292,8 +302,7 @@ mod tests {
                 file: PathBuf::from("ask.x"),
                 message: "Please enter passphrase for disk secret:".to_owned(),
                 socket: PathBuf::from("/run/systemd/ask-password/sck.1"),
-                echo: false,
-                silent: false,
+                typing_display: TypingDisplay::Masked,
                 not_after: PromptDeadline::Never,
                 asker: PromptAsker::Process(1),
                 hint: RequestHint::Hidden,

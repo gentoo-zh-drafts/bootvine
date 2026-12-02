@@ -2,6 +2,7 @@ use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
     env,
+    future::ready,
     iter::once,
     mem,
     path::PathBuf,
@@ -18,13 +19,16 @@ use bootvine::console_session::{
 use bootvine_screen::{
     boot_model::{
         ActiveState, Activity, BootChange, BootState, FailureCause, JobKind, JobResult, Phase,
-        Scope, UnitFacts, UnitTimeouts, boot_origin::BootOrigin,
+        Scope, TimeLimit, TransitionTime, UnitDescription, UnitFacts, UnitTimeouts,
+        boot_origin::{BootOrigin, OriginDetail},
     },
     boot_view::console_palette::{ConsoleLook, ConsolePalette},
     screen_components::{
         console_claim::{ConsoleClaim, Foreground, MarkerPresence, OwnConsole},
         handover::{Handover, WatchEnding},
-        password_request::{PasswordRequest, PromptAsker, PromptDeadline, RequestHint},
+        password_request::{
+            PasswordRequest, PromptAsker, PromptDeadline, RequestHint, TypingDisplay,
+        },
         prompt::Prompt,
         screen_application::{Command, Message, Model, Subscription},
     },
@@ -56,21 +60,27 @@ enum StepEnding {
     Fails(ScriptedFailure),
 }
 
+#[derive(Clone, Copy)]
+enum StepGate {
+    Immediate,
+    Passphrase { message: &'static str },
+}
+
 pub struct Step {
     unit: &'static str,
     after: &'static [&'static str],
     work: Duration,
     ending: StepEnding,
-    stops: bool,
-    asks: Option<&'static str>,
-    timeout: Option<Duration>,
+    direction: JobKind,
+    gate: StepGate,
+    timeout: TimeLimit,
 }
 
 impl Step {
     #[must_use]
     pub const fn timing_out_after(self, limit: Duration) -> Self {
         Self {
-            timeout: Some(limit),
+            timeout: TimeLimit::Within(limit),
             ..self
         }
     }
@@ -83,9 +93,9 @@ pub const fn step(unit: &'static str, after: &'static [&'static str], work: Dura
         after,
         work,
         ending: StepEnding::Succeeds,
-        stops: false,
-        asks: None,
-        timeout: None,
+        direction: JobKind::BringsUp,
+        gate: StepGate::Immediate,
+        timeout: TimeLimit::Unlimited,
     }
 }
 
@@ -105,7 +115,7 @@ pub const fn failing(
 #[must_use]
 pub const fn stopping(unit: &'static str, after: &'static [&'static str], work: Duration) -> Step {
     Step {
-        stops: true,
+        direction: JobKind::TakesDown,
         ..step(unit, after, work)
     }
 }
@@ -118,7 +128,7 @@ pub const fn unlocking(
     key_derivation: Duration,
 ) -> Step {
     Step {
-        asks: Some(message),
+        gate: StepGate::Passphrase { message },
         ..step(unit, after, key_derivation)
     }
 }
@@ -137,12 +147,18 @@ struct ScriptedJob {
 
 impl ScriptedJob {
     fn facts(&self, steps: &[Step], describe: fn(&str) -> Option<&'static str>) -> UnitFacts {
-        let is_stopping = |unit: &&str| steps.iter().any(|step| step.unit == *unit && step.stops);
+        let is_stopping = |unit: &&str| {
+            steps
+                .iter()
+                .any(|step| step.unit == *unit && step.direction == JobKind::TakesDown)
+        };
         let (before, after): (Vec<&str>, Vec<&str>) =
             self.step.after.iter().copied().partition(is_stopping);
         systemd_unit_facts(
             self.step.unit.to_owned(),
-            describe(self.step.unit).map(str::to_owned),
+            describe(self.step.unit).map_or(UnitDescription::Missing, |description| {
+                UnitDescription::Text(description.to_owned())
+            }),
             after.into_iter().map(ToString::to_string).collect(),
             before.into_iter().map(ToString::to_string).collect(),
             UnitTimeouts {
@@ -152,19 +168,10 @@ impl ScriptedJob {
         )
     }
 
-    fn kind(&self) -> JobKind {
-        if self.step.stops {
-            JobKind::TakesDown
-        } else {
-            JobKind::BringsUp
-        }
-    }
-
     fn outcome(&self) -> JobResult {
-        if matches!(self.step.ending, StepEnding::Fails(_)) {
-            JobResult::Failed
-        } else {
-            JobResult::Done
+        match self.step.ending {
+            StepEnding::Fails(_) => JobResult::Failed,
+            StepEnding::Succeeds => JobResult::Done,
         }
     }
 
@@ -183,38 +190,40 @@ impl ScriptedJob {
 
     fn initial_activity(&self) -> Activity {
         Activity {
-            state: self.step.stops.then_some(ActiveState::Active),
+            state: match self.step.direction {
+                JobKind::TakesDown => ActiveState::Active,
+                JobKind::BringsUp | JobKind::Unknown => ActiveState::Unknown,
+            },
             ..Activity::default()
         }
     }
 
     fn started_activity(&self, now: Duration) -> Activity {
-        if self.step.stops {
-            Activity {
-                state: Some(ActiveState::Deactivating),
-                active_exit: Some(now),
+        match self.step.direction {
+            JobKind::TakesDown => Activity {
+                state: ActiveState::Deactivating,
+                active_exit: TransitionTime::At(now),
                 ..Activity::default()
-            }
-        } else {
-            Activity {
-                state: Some(ActiveState::Activating),
-                inactive_exit: Some(now),
+            },
+            JobKind::BringsUp | JobKind::Unknown => Activity {
+                state: ActiveState::Activating,
+                inactive_exit: TransitionTime::At(now),
                 ..Activity::default()
-            }
+            },
         }
     }
 
     fn settled_activity(&self, now: Duration) -> Activity {
-        let state = if matches!(self.step.ending, StepEnding::Fails(_)) {
-            ActiveState::Failed
-        } else if self.step.stops {
-            ActiveState::Inactive
-        } else {
-            ActiveState::Active
-        };
         Activity {
-            state: Some(state),
-            active_enter: (!self.step.stops).then_some(now),
+            state: match (self.step.ending, self.step.direction) {
+                (StepEnding::Fails(_), _) => ActiveState::Failed,
+                (StepEnding::Succeeds, JobKind::TakesDown) => ActiveState::Inactive,
+                (StepEnding::Succeeds, JobKind::BringsUp | JobKind::Unknown) => ActiveState::Active,
+            },
+            active_enter: match self.step.direction {
+                JobKind::TakesDown => TransitionTime::Unreported,
+                JobKind::BringsUp | JobKind::Unknown => TransitionTime::At(now),
+            },
             ..Activity::default()
         }
     }
@@ -225,13 +234,46 @@ struct Script {
     jobs: Vec<ScriptedJob>,
     started: HashMap<&'static str, Duration>,
     finished: HashSet<&'static str>,
-    answer: Option<Answer>,
+    passphrase_check: PassphraseCheck,
 }
 
 #[derive(Clone, Copy)]
-struct Answer {
-    checked_at: Duration,
-    unlocks: bool,
+enum PassphraseCheck {
+    NotSubmitted,
+    Accepted { checked_at: Duration },
+    Rejected { checked_at: Duration },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AnswerVerdict {
+    Rejected,
+    NotRejected,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ScriptedJobState {
+    Blocked,
+    Ready,
+    Running,
+    Due,
+    Finished,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ScriptProgress {
+    Running,
+    Finished,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum ListedPrompt {
+    Asking(PasswordRequest),
+    Nothing,
+}
+
+struct AskingStep {
+    step: &'static Step,
+    message: &'static str,
 }
 
 impl Script {
@@ -245,7 +287,7 @@ impl Script {
                 .collect(),
             started: HashMap::new(),
             finished: HashSet::new(),
-            answer: None,
+            passphrase_check: PassphraseCheck::NotSubmitted,
         }
     }
 
@@ -262,33 +304,45 @@ impl Script {
             .chain(self.jobs.iter().map(|job| BootChange::QueueJob {
                 id: job.id,
                 unit: job.step.unit.to_owned(),
-                kind: job.kind(),
+                kind: job.step.direction,
                 at: now,
             }))
             .collect()
     }
 
-    fn asking(&self) -> Option<&'static Step> {
-        self.jobs.iter().map(|job| job.step).find(|step| {
-            step.asks.is_some()
-                && self.started.contains_key(step.unit)
-                && !self.finished.contains(step.unit)
-        })
+    fn asking_step(&self) -> Option<AskingStep> {
+        self.jobs
+            .iter()
+            .map(|job| job.step)
+            .filter(|step| {
+                self.started.contains_key(step.unit) && !self.finished.contains(step.unit)
+            })
+            .find_map(|step| match step.gate {
+                StepGate::Passphrase { message } => Some(AskingStep { step, message }),
+                StepGate::Immediate => None,
+            })
     }
 
-    fn was_rejected(&self, now: Duration) -> bool {
-        self.answer
-            .is_some_and(|answer| !answer.unlocks && now >= answer.checked_at)
+    fn answer_verdict(&self, now: Duration) -> AnswerVerdict {
+        match self.passphrase_check {
+            PassphraseCheck::Rejected { checked_at } if now >= checked_at => {
+                AnswerVerdict::Rejected
+            }
+            PassphraseCheck::NotSubmitted
+            | PassphraseCheck::Accepted { .. }
+            | PassphraseCheck::Rejected { .. } => AnswerVerdict::NotRejected,
+        }
     }
 
-    fn asked_request(&self) -> Option<PasswordRequest> {
-        let step = self.asking()?;
-        Some(PasswordRequest {
-            file: PathBuf::from(step.unit),
-            message: step.asks?.to_owned(),
+    fn asked_request(&self) -> ListedPrompt {
+        let Some(asking) = self.asking_step() else {
+            return ListedPrompt::Nothing;
+        };
+        ListedPrompt::Asking(PasswordRequest {
+            file: PathBuf::from(asking.step.unit),
+            message: asking.message.to_owned(),
             socket: PathBuf::new(),
-            echo: false,
-            silent: false,
+            typing_display: TypingDisplay::Masked,
             not_after: PromptDeadline::Never,
             asker: PromptAsker::Unnamed,
             hint: RequestHint::Shown(DEMO_PASSPHRASE_HINT.to_owned()),
@@ -296,55 +350,66 @@ impl Script {
     }
 
     fn answer(&mut self, submitted: &str, now: Duration) {
-        let Some(step) = self.asking() else {
+        let Some(asking) = self.asking_step() else {
             return;
         };
-        self.answer = Some(Answer {
-            checked_at: now + step.work,
-            unlocks: submitted == DEMO_PASSPHRASE,
-        });
+        let checked_at = now + asking.step.work;
+        self.passphrase_check = if submitted == DEMO_PASSPHRASE {
+            PassphraseCheck::Accepted { checked_at }
+        } else {
+            PassphraseCheck::Rejected { checked_at }
+        };
     }
 
-    fn is_ready(&self, job: &ScriptedJob) -> bool {
-        !self.started.contains_key(job.step.unit)
-            && job
+    fn progress(&self) -> ScriptProgress {
+        if self.finished.len() == self.jobs.len() {
+            ScriptProgress::Finished
+        } else {
+            ScriptProgress::Running
+        }
+    }
+
+    fn job_state(&self, job: &ScriptedJob, now: Duration) -> ScriptedJobState {
+        if self.finished.contains(job.step.unit) {
+            return ScriptedJobState::Finished;
+        }
+        let Some(started_at) = self.started.get(job.step.unit) else {
+            let unblocked = job
                 .step
                 .after
                 .iter()
-                .all(|dependency| self.finished.contains(dependency))
-    }
-
-    fn is_done(&self) -> bool {
-        self.finished.len() == self.jobs.len()
-    }
-
-    fn is_due(&self, job: &ScriptedJob, now: Duration) -> bool {
-        let done_at = match job.step.asks {
-            Some(_) => self
-                .answer
-                .filter(|answer| answer.unlocks)
-                .map(|answer| answer.checked_at),
-            None => self
-                .started
-                .get(job.step.unit)
-                .map(|started| *started + job.step.work),
+                .all(|dependency| self.finished.contains(dependency));
+            return if unblocked {
+                ScriptedJobState::Ready
+            } else {
+                ScriptedJobState::Blocked
+            };
         };
-        !self.finished.contains(job.step.unit) && done_at.is_some_and(|done_at| now >= done_at)
+        match (job.step.gate, self.passphrase_check) {
+            (StepGate::Immediate, _) if now >= *started_at + job.step.work => ScriptedJobState::Due,
+            (StepGate::Passphrase { .. }, PassphraseCheck::Accepted { checked_at })
+                if now >= checked_at =>
+            {
+                ScriptedJobState::Due
+            }
+            (StepGate::Immediate | StepGate::Passphrase { .. }, _) => ScriptedJobState::Running,
+        }
     }
 
     fn advance(&mut self, now: Duration) -> Vec<BootChange> {
         let starting: HashSet<&'static str> = self
             .jobs
             .iter()
-            .filter(|job| self.is_ready(job))
+            .filter(|job| self.job_state(job, now) == ScriptedJobState::Ready)
             .map(|job| job.step.unit)
             .collect();
-        self.started
-            .extend(starting.iter().map(|unit| (*unit, now)));
+        starting.iter().for_each(|unit| {
+            self.started.insert(unit, now);
+        });
         let due: HashSet<&'static str> = self
             .jobs
             .iter()
-            .filter(|job| self.is_due(job, now))
+            .filter(|job| self.job_state(job, now) == ScriptedJobState::Due)
             .map(|job| job.step.unit)
             .collect();
         let changes = self
@@ -385,14 +450,26 @@ struct DemoBoot {
     script: Script,
     describe: fn(&str) -> Option<&'static str>,
     next_stage: &'static [Step],
-    settled_at: Option<Duration>,
-    listed: Option<PasswordRequest>,
-    rejection_reported: bool,
+    settled: SettledState,
+    listed: ListedPrompt,
+    rejection_report: RejectionReport,
+}
+
+#[derive(Clone, Copy)]
+enum SettledState {
+    Running,
+    SettledAt(Duration),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RejectionReport {
+    Pending,
+    Reported,
 }
 
 impl DemoBoot {
     fn enter_next_stage(&mut self, now: Duration) -> Vec<BootChange> {
-        if !self.script.is_done() || self.next_stage.is_empty() {
+        if self.script.progress() == ScriptProgress::Running || self.next_stage.is_empty() {
             return Vec::new();
         }
         self.script = Script::begin(mem::take(&mut self.next_stage), 1000);
@@ -409,32 +486,57 @@ impl DemoBoot {
             .chain(self.enter_next_stage(now))
             .collect();
         let asked = self.script.asked_request();
-        let listing = (asked != self.listed).then(|| {
-            self.listed.clone_from(&asked);
-            Message::PasswordRequestsListed(asked.into_iter().collect())
-        });
-        let rejected = self.script.was_rejected(now) && !self.rejection_reported;
-        let rejection = rejected
-            .then(|| {
-                self.listed
-                    .as_ref()
-                    .map(|request| Message::AnswerRejected(request.file.clone()))
-            })
-            .flatten();
-        self.rejection_reported |= rejected;
-        let ended = self.script.is_done() && {
-            let settled_at = *self.settled_at.get_or_insert(now);
-            now.checked_sub(settled_at)
-                .expect("frame times only move forward")
-                >= FINAL_FRAME
+        let listing = if asked == self.listed {
+            Vec::new()
+        } else {
+            self.listed = asked;
+            vec![Message::PasswordRequestsListed(match &self.listed {
+                ListedPrompt::Asking(request) => vec![request.clone()],
+                ListedPrompt::Nothing => Vec::new(),
+            })]
         };
-        (!changes.is_empty())
-            .then_some(Message::Boot(changes))
+        let rejection = match (
+            self.script.answer_verdict(now),
+            self.rejection_report,
+            &self.listed,
+        ) {
+            (AnswerVerdict::Rejected, RejectionReport::Pending, ListedPrompt::Asking(request)) => {
+                self.rejection_report = RejectionReport::Reported;
+                vec![Message::AnswerRejected(request.file.clone())]
+            }
+            _ => Vec::new(),
+        };
+        let boot_changes = if changes.is_empty() {
+            Vec::new()
+        } else {
+            vec![Message::Boot(changes)]
+        };
+        boot_changes
             .into_iter()
             .chain(listing)
             .chain(rejection)
-            .chain(ended.then_some(Message::BootSourceEnded))
+            .chain(self.ending(now))
             .collect()
+    }
+
+    fn ending(&mut self, now: Duration) -> Vec<Message<RunError>> {
+        match (self.script.progress(), self.settled) {
+            (ScriptProgress::Running, _) => Vec::new(),
+            (ScriptProgress::Finished, SettledState::Running) => {
+                self.settled = SettledState::SettledAt(now);
+                Vec::new()
+            }
+            (ScriptProgress::Finished, SettledState::SettledAt(settled_at)) => {
+                let shown_for = now
+                    .checked_sub(settled_at)
+                    .expect("frame times only move forward");
+                if shown_for >= FINAL_FRAME {
+                    vec![Message::BootSourceEnded]
+                } else {
+                    Vec::new()
+                }
+            }
+        }
     }
 }
 
@@ -456,7 +558,7 @@ impl ScreenRuntime for DemoRuntime {
                 let mut boot = self.boot.borrow_mut();
                 boot.script
                     .answer(answer.passphrase.expose(), demo_now(self.epoch));
-                boot.rejection_reported = false;
+                boot.rejection_report = RejectionReport::Pending;
                 vec![Message::AnswerDelivered(file)]
             }
             Command::ReadOrigin => vec![Message::OriginRead(demo_origin())],
@@ -491,12 +593,11 @@ impl ScreenRuntime for DemoRuntime {
             },
             Subscription::FrameTicks => frame_inputs().boxed_local(),
             Subscription::DeadlineAt(deadline) => {
-                #[expect(
-                    clippy::disallowed_methods,
-                    reason = "a deadline already behind the clock passes at once"
-                )]
-                let remaining = deadline.saturating_sub(demo_now(epoch));
-                stream::once(sleep(remaining).map(|()| Message::DeadlinePassed)).boxed_local()
+                let passing = match deadline.checked_sub(demo_now(epoch)) {
+                    Some(remaining) => sleep(remaining).left_future(),
+                    None => ready(()).right_future(),
+                };
+                stream::once(passing.map(|()| Message::DeadlinePassed)).boxed_local()
             }
             Subscription::Termination
             | Subscription::PasswordRequests
@@ -516,8 +617,8 @@ impl ScreenRuntime for DemoRuntime {
 fn demo_origin() -> BootOrigin {
     BootOrigin {
         host: "demo".to_owned(),
-        system: Some("NixOS 26.11.20261007.39ad350".to_owned()),
-        generation: Some("42".to_owned()),
+        system: OriginDetail::Known("NixOS 26.11.20261007.39ad350".to_owned()),
+        generation: OriginDetail::Known("42".to_owned()),
         kernel: "Linux 7.2.9".to_owned(),
     }
 }
@@ -590,9 +691,9 @@ async fn play_scenario(
             script,
             describe: scenario.describe,
             next_stage: scenario.after_switch_root,
-            settled_at: None,
-            listed: None,
-            rejection_reported: false,
+            settled: SettledState::Running,
+            listed: ListedPrompt::Nothing,
+            rejection_report: RejectionReport::Pending,
         })),
         epoch: monotonic_now(),
     };
@@ -640,15 +741,26 @@ mod tests {
     #[test]
     fn a_wrong_answer_is_checked_then_called_out() {
         let mut script = asking_demo();
-        let asked = script.asked_request().expect("asking");
+        let ListedPrompt::Asking(asked) = script.asked_request() else {
+            panic!("the demo asks for its passphrase");
+        };
         assert_eq!(
             asked.hint,
             RequestHint::Shown(DEMO_PASSPHRASE_HINT.to_owned())
         );
-        assert!(!script.was_rejected(Duration::ZERO));
+        assert_eq!(
+            script.answer_verdict(Duration::ZERO),
+            AnswerVerdict::NotRejected
+        );
         script.answer("wrong", Duration::ZERO);
-        assert!(!script.was_rejected(KEY_DERIVATION / 2));
-        assert!(script.was_rejected(KEY_DERIVATION));
+        assert_eq!(
+            script.answer_verdict(KEY_DERIVATION / 2),
+            AnswerVerdict::NotRejected
+        );
+        assert_eq!(
+            script.answer_verdict(KEY_DERIVATION),
+            AnswerVerdict::Rejected
+        );
     }
 
     #[test]
@@ -656,7 +768,7 @@ mod tests {
         let mut script = asking_demo();
         script.answer(DEMO_PASSPHRASE, Duration::ZERO);
         script.advance(KEY_DERIVATION);
-        assert!(script.is_done());
-        assert!(script.asked_request().is_none());
+        assert_eq!(script.progress(), ScriptProgress::Finished);
+        assert_eq!(script.asked_request(), ListedPrompt::Nothing);
     }
 }

@@ -10,7 +10,8 @@ use std::{
 
 use bootvine_screen::{
     boot_model::{
-        Activity, BootProgress, JobKind, JobResult, Scope, UnitFacts, UnitKind, UnitTimeouts,
+        ActiveState, Activity, BootProgress, JobKind, JobResult, Scope, TimeLimit, TransitionTime,
+        UnitDescription, UnitFacts, UnitKind, UnitTimeouts,
     },
     screen_components::handover::StatusRelease,
 };
@@ -55,7 +56,6 @@ const PROPERTIES_INTERFACE: &str = "org.freedesktop.DBus.Properties";
 const PRIVATE_SOCKET: &str = "/run/systemd/private";
 const SIGNAL_QUEUE_CAPACITY: NonZeroUsize = NonZeroUsize::new(4096).expect("4096 is not zero");
 const CALL_TIMEOUT: Duration = Duration::from_secs(1);
-const UNLIMITED: Duration = Duration::from_micros(u64::MAX);
 
 #[derive(Debug, Default, DeserializeDict, Type)]
 #[zbus(signature = "dict", rename_all = "PascalCase")]
@@ -674,10 +674,18 @@ fn kind_interface(kind: UnitKind) -> Option<&'static str> {
     }
 }
 
-fn time_limit(micros: Option<u64>) -> Option<Duration> {
-    micros
-        .map(Duration::from_micros)
-        .filter(|limit| !limit.is_zero() && *limit != UNLIMITED)
+fn time_limit(micros: u64) -> TimeLimit {
+    match micros {
+        0 | u64::MAX => TimeLimit::Unlimited,
+        limited => TimeLimit::Within(Duration::from_micros(limited)),
+    }
+}
+
+fn transition_time(micros: u64) -> TransitionTime {
+    match micros {
+        0 => TransitionTime::Unreported,
+        reported => TransitionTime::At(Duration::from_micros(reported)),
+    }
 }
 
 fn timeouts_from(
@@ -694,10 +702,14 @@ fn timeouts_from(
         (kind_specific.timeout_u_sec, kind_specific.timeout_u_sec)
     };
     UnitTimeouts {
-        start: time_limit(start),
-        stop: time_limit(stop),
-        job: time_limit(unit.job_timeout_u_sec),
-        job_running: time_limit(unit.job_running_timeout_u_sec),
+        start: start.map_or(TimeLimit::Unlimited, time_limit),
+        stop: stop.map_or(TimeLimit::Unlimited, time_limit),
+        job: unit
+            .job_timeout_u_sec
+            .map_or(TimeLimit::Unlimited, time_limit),
+        job_running: unit
+            .job_running_timeout_u_sec
+            .map_or(TimeLimit::Unlimited, time_limit),
     }
 }
 
@@ -710,9 +722,10 @@ fn unit_facts_from(
     let timeouts = timeouts_from(unit_kind_of(&id), &properties, kind_properties);
     systemd_unit_facts(
         id,
-        properties
-            .description
-            .filter(|description| !description.is_empty()),
+        match properties.description.as_deref() {
+            None | Some("") => UnitDescription::Missing,
+            Some(description) => UnitDescription::Text(description.to_owned()),
+        },
         properties.after.unwrap_or_default(),
         properties.before.unwrap_or_default(),
         timeouts,
@@ -769,16 +782,20 @@ fn parse_signal(message: &Message) -> BusMessage {
 
 impl From<&UnitProperties> for Activity {
     fn from(properties: &UnitProperties) -> Self {
-        let monotonic = |micros: Option<u64>| {
-            micros
-                .filter(|micros| *micros != 0)
-                .map(Duration::from_micros)
-        };
         Activity {
-            state: properties.active_state.as_deref().map(active_state_from),
-            inactive_exit: monotonic(properties.inactive_exit_timestamp_monotonic),
-            active_enter: monotonic(properties.active_enter_timestamp_monotonic),
-            active_exit: monotonic(properties.active_exit_timestamp_monotonic),
+            state: properties
+                .active_state
+                .as_deref()
+                .map_or(ActiveState::Unknown, active_state_from),
+            inactive_exit: properties
+                .inactive_exit_timestamp_monotonic
+                .map_or(TransitionTime::Unreported, transition_time),
+            active_enter: properties
+                .active_enter_timestamp_monotonic
+                .map_or(TransitionTime::Unreported, transition_time),
+            active_exit: properties
+                .active_exit_timestamp_monotonic
+                .map_or(TransitionTime::Unreported, transition_time),
         }
     }
 }
@@ -832,7 +849,7 @@ mod tests {
         assert_eq!(properties.job_timeout_u_sec, Some(u64::MAX));
         assert_eq!(
             Activity::from(&properties).active_enter,
-            Some(Duration::from_secs(4))
+            TransitionTime::At(Duration::from_secs(4))
         );
         assert_eq!(properties.description, None);
     }
@@ -852,7 +869,7 @@ mod tests {
         assert_eq!(
             timeouts_from(UnitKind::Service, &unit, &service),
             UnitTimeouts {
-                stop: Some(Duration::from_secs(90)),
+                stop: TimeLimit::Within(Duration::from_secs(90)),
                 ..UnitTimeouts::default()
             }
         );
@@ -910,7 +927,7 @@ mod tests {
             ..UnitKindProperties::default()
         };
         let timeouts = timeouts_from(UnitKind::Mount, &UnitProperties::default(), &mount);
-        assert_eq!(timeouts.start, Some(Duration::from_secs(20)));
-        assert_eq!(timeouts.stop, Some(Duration::from_secs(20)));
+        assert_eq!(timeouts.start, TimeLimit::Within(Duration::from_secs(20)));
+        assert_eq!(timeouts.stop, TimeLimit::Within(Duration::from_secs(20)));
     }
 }

@@ -3,16 +3,17 @@ use std::time::Duration;
 use ratatui_core::layout::Size;
 
 use super::{
-    PasswordPrompt,
+    PasswordPrompt, ShownPrompt,
     screen_render_fixtures::{
         boot_in_progress, draw_in_font, render, render_prompted, screen_lines,
     },
 };
 use crate::{
-    boot_model::{ActiveState, Activity, BootState, FailureCause, JobResult, Phase},
+    boot_model::{ActiveState, Activity, BootState, FailureCause, JobResult, Phase, RunEnding},
     boot_test_fixtures::{
         HANDOFF_UNIT, MS, queue_unit, queued_boot, running, test_vocabulary, waiting,
     },
+    screen_components::{password_request::RequestHint, prompt::AnswerState},
     screen_settings::{color_scheme::Colors, font_glyphs::Glyphs},
 };
 
@@ -138,12 +139,11 @@ fn password_prompt_floats_over_a_dimmed_view() {
         12_400 * MS,
         110,
         24,
-        Some(PasswordPrompt {
+        ShownPrompt::Asking(PasswordPrompt {
             message: CRYPTSETUP_MESSAGE,
-            hint: None,
+            hint: &RequestHint::Hidden,
             input: "***".to_owned(),
-            sent: false,
-            rejected: false,
+            answer: AnswerState::Typing,
         }),
     );
     let lines = screen_lines(&buffer);
@@ -183,12 +183,11 @@ fn answered_password_prompt_shows_it_is_checking() {
         12_400 * MS,
         110,
         24,
-        Some(PasswordPrompt {
+        ShownPrompt::Asking(PasswordPrompt {
             message: CRYPTSETUP_MESSAGE,
-            hint: None,
+            hint: &RequestHint::Hidden,
             input: String::new(),
-            sent: true,
-            rejected: false,
+            answer: AnswerState::Sent,
         }),
     ));
     assert!(
@@ -205,12 +204,11 @@ fn long_password_messages_wrap_inside_narrow_screens() {
         12_400 * MS,
         50,
         24,
-        Some(PasswordPrompt {
+        ShownPrompt::Asking(PasswordPrompt {
             message: CRYPTSETUP_MESSAGE,
-            hint: None,
+            hint: &RequestHint::Hidden,
             input: String::new(),
-            sent: false,
-            rejected: false,
+            answer: AnswerState::Typing,
         }),
     ));
     let screen = lines.join("\n");
@@ -228,12 +226,11 @@ fn a_rejected_passphrase_is_called_out_under_the_hint() {
         12_400 * MS,
         110,
         24,
-        Some(PasswordPrompt {
+        ShownPrompt::Asking(PasswordPrompt {
             message: CRYPTSETUP_MESSAGE,
-            hint: Some("This demo unlocks with the passphrase \"demo\""),
+            hint: &RequestHint::Shown("This demo unlocks with the passphrase \"demo\"".to_owned()),
             input: String::new(),
-            sent: false,
-            rejected: true,
+            answer: AnswerState::Rejected,
         }),
     );
     let lines = screen_lines(&buffer);
@@ -365,7 +362,7 @@ fn completion_names_the_display_manager_that_started() {
     state.update_activity(
         HANDOFF_UNIT,
         Activity {
-            state: Some(ActiveState::Active),
+            state: ActiveState::Active,
             ..Activity::default()
         },
     );
@@ -399,7 +396,7 @@ fn shutdown_in_progress_names_its_stage() {
 fn shutdown_announces_the_handover_once_the_manager_exits() {
     let mut state = BootState::new(Phase::Shutdown, &test_vocabulary());
     state.origin = 20_000 * MS;
-    state.manager_exited_at = Some(24_200 * MS);
+    state.run_ending = RunEnding::ManagerExited { at: 24_200 * MS };
     let lines = render(&state, 30_000 * MS, 110, 24);
     assert!(
         lines[1].starts_with("└─ ■ Shutdown finished in 4.2s │ handing over to systemd-shutdown"),

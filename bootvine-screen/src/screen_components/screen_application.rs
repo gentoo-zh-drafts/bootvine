@@ -3,19 +3,21 @@ use std::{fmt::Debug, hash::Hash, path::PathBuf, time::Duration};
 use tracing::info;
 
 use crate::{
-    boot_model::{BootChange, BootState, ConsolePrompt, Scope, boot_origin::BootOrigin},
+    boot_model::{
+        BootChange, BootProgress, BootState, ConsolePrompt, Scope, ShellReadiness,
+        boot_origin::BootOrigin,
+    },
     boot_view::{BootProjection, BootView, ShellHandoverSummary, console_palette::ConsoleLook},
     screen_components::{
         console_claim::{
-            ConsoleClaim, ForegroundOutcome, KernelLevel, MarkerPresence, OwnConsole,
-            OwnTerminalPlacement, Refresh, TerminalSwitch,
+            ConsoleClaim, Foreground, ForegroundMove, ForegroundOutcome, KernelLevel, Lending,
+            MarkerPresence, OwnConsole, OwnTerminalPlacement, OwnTerminalSwitch, Refresh,
+            TerminalSwitch,
         },
-        handover::{
-            DisplayManager, Handover, ShellReadiness, ShellStart, WatchEnding, shell_readiness,
-        },
-        passphrase_input::{KeyPress, asks_to_quit},
+        handover::{DisplayManager, Handover, ShellStart, WatchEnding},
+        passphrase_input::KeyPress,
         password_request::{PasswordAnswer, PasswordRequest, PromptAsker, PromptDeadline},
-        prompt::{AnswerState, Prompt, TypedKey},
+        prompt::{AnswerState, Prompt, QuitRequest, TypedKey},
     },
     screen_settings::{color_scheme::ColorChoice, config_file::Timing},
 };
@@ -164,7 +166,7 @@ pub fn update<WatchError>(
             finish_when_settled(model)
         }
         Message::ShellQueryAnswered(ShellStart::NotStarting) => {
-            model.handover.end(WatchEnding::ViewerLeft);
+            model.handover = Handover::Ended(WatchEnding::ViewerLeft);
             Vec::new()
         }
         Message::DisplayManagerAnswered(display_manager) => {
@@ -173,11 +175,11 @@ pub fn update<WatchError>(
         Message::DeadlinePassed => deadline_passed(model, now),
         Message::Terminated => terminate(model),
         Message::BootSourceEnded => {
-            model.handover.end(WatchEnding::BootCompleted);
+            model.handover = Handover::Ended(WatchEnding::BootCompleted);
             Vec::new()
         }
         Message::Failed(error) => {
-            model.handover.end(WatchEnding::Failed(error));
+            model.handover = Handover::Ended(WatchEnding::Failed(error));
             Vec::new()
         }
         Message::Drawn => {
@@ -197,10 +199,10 @@ fn apply_boot_changes<WatchError>(
         .into_iter()
         .for_each(|change| model.boot.apply(change));
     let origin = (model.boot.phase != phase_before).then_some(Command::ReadOrigin);
-    let pending_switch = model
-        .console
-        .awaits_own_terminal()
-        .then_some(Command::ActivateOwnTerminal);
+    let pending_switch = match model.console.own_terminal_switch() {
+        OwnTerminalSwitch::Pending => vec![Command::ActivateOwnTerminal],
+        OwnTerminalSwitch::Settled => Vec::new(),
+    };
     model.handover.follow_boot(&model.boot, &model.timing, now);
     origin
         .into_iter()
@@ -211,16 +213,18 @@ fn apply_boot_changes<WatchError>(
 }
 
 fn finish_when_settled<WatchError>(model: &mut Model<WatchError>) -> Vec<Command> {
-    if model.handover.is_settling() && shell_readiness(&model.boot) == ShellReadiness::Settled {
-        model.handover.end(WatchEnding::ShellTookOver);
+    if matches!(model.handover, Handover::SettlingForShell { .. })
+        && model.boot.shell_readiness() == ShellReadiness::Settled
+    {
+        model.handover = Handover::Ended(WatchEnding::ShellTookOver);
         return vec![Command::StayInFront];
     }
     Vec::new()
 }
 
 fn press_key<WatchError>(model: &mut Model<WatchError>, key: KeyPress) -> Vec<Command> {
-    if asks_to_quit(key, model.prompt.is_asking()) {
-        model.handover.end(WatchEnding::ViewerLeft);
+    if model.prompt.quit_request(key) == QuitRequest::Quit {
+        model.handover = Handover::Ended(WatchEnding::ViewerLeft);
         return Vec::new();
     }
     match model.prompt.type_key(key) {
@@ -245,16 +249,14 @@ fn follow_requests<WatchError>(
     if model.scope != Scope::System {
         return Vec::new();
     }
-    let comes_forward = model.console.comes_forward(listed.len());
-    if model.console.is_holding() {
-        model.prompt.follow(listed);
-    } else {
-        model.prompt.hide(listed);
+    let foreground_move = model.console.foreground_move(listed.len());
+    match model.console.foreground {
+        Foreground::Holding | Foreground::Switching => model.prompt.follow(listed),
+        Foreground::StayingBehind => model.prompt.hide(listed),
     }
-    if comes_forward {
-        vec![Command::TakeForeground]
-    } else {
-        Vec::new()
+    match foreground_move {
+        ForegroundMove::TakeForeground => vec![Command::TakeForeground],
+        ForegroundMove::Stay => Vec::new(),
     }
 }
 
@@ -263,12 +265,16 @@ fn follow_console_prompt<WatchError>(
     prompt: ConsolePrompt,
 ) -> Vec<Command> {
     match prompt {
-        ConsolePrompt::Showing if model.console.is_holding() => {
+        ConsolePrompt::Showing if model.console.foreground != Foreground::StayingBehind => {
             info!("another program is prompting on the console, stepping aside");
             model.console.release();
             vec![Command::StepAside]
         }
-        ConsolePrompt::Absent if model.console.comes_forward(0) => vec![Command::TakeForeground],
+        ConsolePrompt::Absent
+            if model.console.foreground_move(0) == ForegroundMove::TakeForeground =>
+        {
+            vec![Command::TakeForeground]
+        }
         ConsolePrompt::Showing | ConsolePrompt::Absent => Vec::new(),
     }
 }
@@ -276,7 +282,7 @@ fn follow_console_prompt<WatchError>(
 fn leave_console_to_another_program<WatchError>(model: &mut Model<WatchError>) -> Vec<Command> {
     info!("another program took the console, leaving it there");
     model.console.release();
-    model.handover.end(WatchEnding::BootCompleted);
+    model.handover = Handover::Ended(WatchEnding::BootCompleted);
     vec![Command::StayInFront]
 }
 
@@ -327,11 +333,11 @@ fn deadline_passed<WatchError>(model: &mut Model<WatchError>, now: Duration) -> 
     match model.handover {
         Handover::HandingOver { .. } => {
             info!("nothing took the console, switching back");
-            model.handover.end(WatchEnding::BootCompleted);
+            model.handover = Handover::Ended(WatchEnding::BootCompleted);
             Vec::new()
         }
         Handover::SettlingForShell { .. } => {
-            model.handover.end(WatchEnding::ShellTookOver);
+            model.handover = Handover::Ended(WatchEnding::ShellTookOver);
             vec![Command::StayInFront]
         }
         Handover::Watching | Handover::Ended(_) => Vec::new(),
@@ -340,13 +346,16 @@ fn deadline_passed<WatchError>(model: &mut Model<WatchError>, now: Duration) -> 
 
 fn terminate<WatchError>(model: &mut Model<WatchError>) -> Vec<Command> {
     if model.scope == Scope::System
-        && model.console.is_holding()
+        && model.console.foreground != Foreground::StayingBehind
         && matches!(model.console.own_console, OwnConsole::Virtual(_))
-        && model.handover.is_live()
+        && matches!(
+            model.handover,
+            Handover::Watching | Handover::HandingOver { .. }
+        )
     {
         return vec![Command::AskShellStarting];
     }
-    model.handover.end(WatchEnding::ViewerLeft);
+    model.handover = Handover::Ended(WatchEnding::ViewerLeft);
     Vec::new()
 }
 
@@ -368,7 +377,9 @@ pub fn view<'a, WatchError>(
                 origin: &model.origin,
             })
         }
-        Handover::Watching | Handover::HandingOver { .. } if !model.console.is_lent() => {
+        Handover::Watching | Handover::HandingOver { .. }
+            if model.console.lending != Lending::Lent =>
+        {
             ScreenView::Boot(BootView {
                 state: &model.boot,
                 projection,
@@ -389,8 +400,11 @@ pub fn view<'a, WatchError>(
 
 #[must_use]
 pub fn subscriptions<WatchError>(model: &Model<WatchError>) -> Vec<Subscription> {
-    let animating =
-        model.handover.is_live() && !model.console.is_lent() && !model.boot.is_complete();
+    let animating = matches!(
+        model.handover,
+        Handover::Watching | Handover::HandingOver { .. }
+    ) && model.console.lending != Lending::Lent
+        && model.boot.progress() == BootProgress::InProgress;
     let system = model.scope == Scope::System;
     [
         Subscription::BootFeed,
@@ -428,10 +442,9 @@ mod tests {
         boot_test_fixtures::{MS, facts, test_vocabulary},
         boot_view::console_palette::ConsoleLook,
         screen_components::{
-            console_claim::{Foreground, MarkerPresence},
             handover::LATE_FAILURES_PATIENCE,
             password_request::tests::cryptsetup_request,
-            prompt::Passphrase,
+            prompt::{Passphrase, ShownRequest},
         },
     };
 
@@ -484,7 +497,7 @@ mod tests {
             ),
             vec![Command::StepAside]
         );
-        assert!(!model.console.is_holding());
+        assert_eq!(model.console.foreground, Foreground::StayingBehind);
         assert_eq!(
             update(
                 &mut model,
@@ -537,7 +550,7 @@ mod tests {
             ),
             Vec::<Command>::new()
         );
-        assert!(model.handover.is_settling());
+        assert!(matches!(model.handover, Handover::SettlingForShell { .. }));
         assert!(update(&mut model, shell_job_queued(), 2 * MS).contains(&Command::StayInFront));
         assert!(matches!(
             model.handover,
@@ -637,7 +650,7 @@ mod tests {
         );
         let _ = update(&mut model, press(KeyPress::Character('q')), MS);
         assert!(
-            !model.handover.has_ended(),
+            !matches!(model.handover, Handover::Ended(_)),
             "q is typed into the prompt, not a quit"
         );
         assert_eq!(
@@ -674,7 +687,7 @@ mod tests {
             ),
             Vec::<Command>::new()
         );
-        assert!(model.prompt.is_asking());
+        assert!(matches!(model.prompt.shown, ShownRequest::Asking(_)));
     }
 
     #[test]
@@ -689,7 +702,7 @@ mod tests {
             ),
             Vec::<Command>::new()
         );
-        assert!(!model.prompt.is_asking());
+        assert!(matches!(model.prompt.shown, ShownRequest::Idle));
         assert_eq!(
             update(&mut model, Message::PasswordRequestsListed(Vec::new()), MS),
             vec![Command::TakeForeground]

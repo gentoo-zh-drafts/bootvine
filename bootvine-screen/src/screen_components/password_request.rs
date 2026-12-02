@@ -7,8 +7,7 @@ pub struct PasswordRequest {
     pub file: PathBuf,
     pub message: String,
     pub socket: PathBuf,
-    pub echo: bool,
-    pub silent: bool,
+    pub typing_display: TypingDisplay,
     pub not_after: PromptDeadline,
     pub asker: PromptAsker,
     pub hint: RequestHint,
@@ -32,6 +31,13 @@ pub enum PromptAsker {
     Unnamed,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TypingDisplay {
+    Masked,
+    Plain,
+    Silent,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum RequestHint {
     Shown(String),
@@ -47,8 +53,7 @@ pub(crate) mod tests {
             file: PathBuf::from(file),
             message: "Please enter passphrase for disk secret:".to_owned(),
             socket: PathBuf::from("/run/systemd/ask-password/sck.1"),
-            echo: false,
-            silent: false,
+            typing_display: TypingDisplay::Masked,
             not_after: PromptDeadline::Never,
             asker: PromptAsker::Process(1),
             hint: RequestHint::Hidden,

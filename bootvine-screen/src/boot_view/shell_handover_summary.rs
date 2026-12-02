@@ -8,7 +8,7 @@ use ratatui_core::{
 
 use super::{
     failures_with_own_cause,
-    screen_chrome::{Footer, Header},
+    screen_chrome::{Footer, Header, TotalTime},
     screen_spacing::{RULED_ROW_HEIGHT, TEXT_ROW_HEIGHT},
     stage_summary::Stages,
 };
@@ -64,7 +64,7 @@ impl Widget for ShellHandoverSummary<'_> {
             ]));
         Header {
             origin: self.origin,
-            total: Some(self.now.saturating_sub(self.state.origin)),
+            total: TotalTime::Shown(self.now.saturating_sub(self.state.origin)),
             colors: &self.colors.header,
             glyphs: self.glyphs,
         }

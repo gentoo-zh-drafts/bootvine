@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use super::{ActiveState, BootState, Outcome, Progress};
+use super::{ActiveState, BootState, Outcome, Progress, TransitionTime};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MilestoneRow {
@@ -20,9 +20,14 @@ impl BootState {
         let record = self.units.get(target)?;
         match record.progress {
             Progress::Finished(Outcome::Succeeded { at }) => Some(at),
-            Progress::Untouched => record.activity.active_enter.filter(|entered| {
-                record.activity.state == Some(ActiveState::Active) && *entered >= self.origin
-            }),
+            Progress::Untouched => match (record.activity.state, record.activity.active_enter) {
+                (ActiveState::Active, TransitionTime::At(entered_at))
+                    if entered_at >= self.origin =>
+                {
+                    Some(entered_at)
+                }
+                _ => None,
+            },
             Progress::Pending(_) | Progress::Finished(Outcome::Failed(_) | Outcome::Abandoned) => {
                 None
             }
@@ -87,7 +92,7 @@ impl BootState {
 mod tests {
     use super::*;
     use crate::{
-        boot_model::{Activity, JobResult, Phase},
+        boot_model::{Activity, BootProgress, JobResult, Phase},
         boot_test_fixtures::{MS, nested_boot_sample, queued_boot, waiting, waiting_rows},
     };
 
@@ -99,10 +104,10 @@ mod tests {
         state.update_activity(
             "basic.target",
             Activity {
-                state: Some(ActiveState::Active),
-                inactive_exit: None,
-                active_enter: Some(4000 * MS),
-                active_exit: None,
+                state: ActiveState::Active,
+                inactive_exit: TransitionTime::Unreported,
+                active_enter: TransitionTime::At(4000 * MS),
+                active_exit: TransitionTime::Unreported,
             },
         );
         assert!(
@@ -133,6 +138,6 @@ mod tests {
         let milestones = state.milestones();
         assert_eq!(milestones[0].label, "shutdown.target");
         assert_eq!(milestones[0].finished_units, 2);
-        assert!(!state.is_complete());
+        assert_eq!(state.progress(), BootProgress::InProgress);
     }
 }

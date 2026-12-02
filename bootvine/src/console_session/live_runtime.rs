@@ -1,10 +1,10 @@
-use std::{future::ready, io, path::Path, rc::Rc, time::Duration};
+use std::{future::ready, io, rc::Rc, time::Duration};
 
 use bootvine_screen::{
     boot_model::{BootState, ConsolePrompt, Phase, RootRequest, Scope},
     boot_view::console_palette::ConsoleLook,
     screen_components::{
-        console_claim::{ConsoleClaim, Foreground, ForegroundOutcome, MarkerPresence, OwnConsole},
+        console_claim::{ConsoleClaim, Foreground, ForegroundOutcome, OwnConsole},
         handover::Handover,
         prompt::Prompt,
         screen_application::{Command, Message, Model, Subscription},
@@ -21,7 +21,7 @@ use crate::console_session::{
     console_takeover::{HeldTerminal, KernelConsole, StdinTerminal, console_look},
     monotonic_clock::monotonic_now,
     origin_reading::read_boot_origin,
-    resume_console::{RESUME_CONSOLE_MARKER, resume_console_is_open},
+    resume_console::resume_marker_presence,
     run_error::RunError,
     screen_loop::{Performed, ScreenRuntime},
     stream_sources::{
@@ -78,14 +78,6 @@ fn foreground_of(held_terminal: &HeldTerminal) -> Foreground {
     }
 }
 
-fn marker_presence() -> MarkerPresence {
-    if resume_console_is_open(Path::new(RESUME_CONSOLE_MARKER)) {
-        MarkerPresence::Present
-    } else {
-        MarkerPresence::Absent
-    }
-}
-
 fn failure_stream(error: io::Error) -> LocalBoxStream<'static, Message<RunError>> {
     stream::once(ready(Message::Failed(RunError::from(error)))).boxed_local()
 }
@@ -126,7 +118,7 @@ impl<Manager: ServiceManager> LiveRuntime<Manager> {
             console: ConsoleClaim::new(
                 own_console,
                 foreground_of(&held_terminal),
-                marker_presence(),
+                resume_marker_presence(),
                 console_look(stdin_terminal, hosted_look),
             ),
             handover: Handover::Watching,

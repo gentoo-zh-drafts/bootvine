@@ -1,7 +1,9 @@
 use std::time::Duration;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ActiveState {
+    #[default]
+    Unknown,
     Activating,
     Active,
     Deactivating,
@@ -22,11 +24,56 @@ pub enum JobResult {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TimeLimit {
+    Within(Duration),
+    #[default]
+    Unlimited,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum RunDeadline {
+    At(Duration),
+    Unlimited,
+}
+
+impl TimeLimit {
+    pub(super) fn deadline_from(self, started_at: Duration) -> RunDeadline {
+        match self {
+            Self::Within(limit) => RunDeadline::At(started_at + limit),
+            Self::Unlimited => RunDeadline::Unlimited,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TransitionTime {
+    At(Duration),
+    #[default]
+    Unreported,
+}
+
+impl TransitionTime {
+    fn or(self, earlier_report: Self) -> Self {
+        match self {
+            Self::At(_) => self,
+            Self::Unreported => earlier_report,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum UnitDescription {
+    Text(String),
+    #[default]
+    Missing,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct UnitTimeouts {
-    pub start: Option<Duration>,
-    pub stop: Option<Duration>,
-    pub job: Option<Duration>,
-    pub job_running: Option<Duration>,
+    pub start: TimeLimit,
+    pub stop: TimeLimit,
+    pub job: TimeLimit,
+    pub job_running: TimeLimit,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,7 +81,7 @@ pub struct UnitFacts {
     pub name: String,
     pub short_name: String,
     pub kind: UnitKind,
-    pub description: Option<String>,
+    pub description: UnitDescription,
     pub after: Vec<String>,
     pub before: Vec<String>,
     pub timeouts: UnitTimeouts,
@@ -42,16 +89,19 @@ pub struct UnitFacts {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Activity {
-    pub state: Option<ActiveState>,
-    pub inactive_exit: Option<Duration>,
-    pub active_enter: Option<Duration>,
-    pub active_exit: Option<Duration>,
+    pub state: ActiveState,
+    pub inactive_exit: TransitionTime,
+    pub active_enter: TransitionTime,
+    pub active_exit: TransitionTime,
 }
 
 impl Activity {
     pub(super) fn merge(self, newer: Self) -> Self {
         Self {
-            state: newer.state.or(self.state),
+            state: match newer.state {
+                ActiveState::Unknown => self.state,
+                known_state => known_state,
+            },
             inactive_exit: newer.inactive_exit.or(self.inactive_exit),
             active_enter: newer.active_enter.or(self.active_enter),
             active_exit: newer.active_exit.or(self.active_exit),
@@ -101,24 +151,28 @@ impl UnitKind {
 }
 
 fn description_label(facts: &UnitFacts) -> Option<&String> {
-    facts.description.as_ref().filter(|_| {
-        matches!(
-            facts.kind,
-            UnitKind::Device | UnitKind::Mount | UnitKind::Swap | UnitKind::Automount
-        )
-    })
+    match (&facts.description, facts.kind) {
+        (
+            UnitDescription::Text(description),
+            UnitKind::Device | UnitKind::Mount | UnitKind::Swap | UnitKind::Automount,
+        ) => Some(description),
+        _ => None,
+    }
 }
 
 pub(super) fn display_label(facts: &UnitFacts) -> String {
     description_label(facts).map_or_else(|| facts.short_name.clone(), Clone::clone)
 }
 
-pub(super) fn summary(facts: &UnitFacts) -> Option<String> {
-    let repeats_the_name = facts.description.as_deref().is_some_and(|description| {
-        description == facts.name || description.eq_ignore_ascii_case(&display_label(facts))
-    });
-    if description_label(facts).is_some() || repeats_the_name {
-        return None;
+pub(super) fn summary(facts: &UnitFacts) -> UnitDescription {
+    let UnitDescription::Text(description) = &facts.description else {
+        return UnitDescription::Missing;
+    };
+    if description_label(facts).is_some()
+        || *description == facts.name
+        || description.eq_ignore_ascii_case(&display_label(facts))
+    {
+        return UnitDescription::Missing;
     }
     facts.description.clone()
 }
@@ -151,11 +205,20 @@ mod tests {
         };
         assert_eq!(
             described("multi-user.target", "Multi-User System"),
-            Some("Multi-User System".to_owned())
+            UnitDescription::Text("Multi-User System".to_owned())
         );
-        assert_eq!(described("greetd.service", "greetd.service"), None);
-        assert_eq!(described("greetd.service", "Greetd"), None);
-        assert_eq!(described("dev-sda.device", "Samsung SSD"), None);
-        assert_eq!(described("demo.service", ""), None);
+        assert_eq!(
+            described("greetd.service", "greetd.service"),
+            UnitDescription::Missing
+        );
+        assert_eq!(
+            described("greetd.service", "Greetd"),
+            UnitDescription::Missing
+        );
+        assert_eq!(
+            described("dev-sda.device", "Samsung SSD"),
+            UnitDescription::Missing
+        );
+        assert_eq!(described("demo.service", ""), UnitDescription::Missing);
     }
 }

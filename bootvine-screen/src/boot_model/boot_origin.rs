@@ -8,9 +8,16 @@ const NIXOS_SYSTEM: &str = "nixos-system-";
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BootOrigin {
     pub host: String,
-    pub system: Option<String>,
-    pub generation: Option<String>,
+    pub system: OriginDetail,
+    pub generation: OriginDetail,
     pub kernel: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum OriginDetail {
+    Known(String),
+    #[default]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,24 +34,34 @@ pub struct OriginPart {
     pub text: String,
 }
 
-fn origin_part(role: OriginRole, text: String) -> OriginPart {
-    OriginPart { role, text }
-}
-
 impl BootOrigin {
     #[must_use]
     pub fn parts(&self) -> Vec<OriginPart> {
-        once(origin_part(OriginRole::Host, self.host.clone()))
-            .chain(
-                self.system
-                    .clone()
-                    .map(|system| origin_part(OriginRole::System, system)),
-            )
-            .chain(self.generation.as_ref().map(|generation| {
-                origin_part(OriginRole::Generation, format!("generation {generation}"))
-            }))
-            .chain(once(origin_part(OriginRole::Kernel, self.kernel.clone())))
-            .collect()
+        let system = match &self.system {
+            OriginDetail::Known(system) => vec![OriginPart {
+                role: OriginRole::System,
+                text: system.clone(),
+            }],
+            OriginDetail::Unknown => Vec::new(),
+        };
+        let generation = match &self.generation {
+            OriginDetail::Known(generation) => vec![OriginPart {
+                role: OriginRole::Generation,
+                text: format!("generation {generation}"),
+            }],
+            OriginDetail::Unknown => Vec::new(),
+        };
+        once(OriginPart {
+            role: OriginRole::Host,
+            text: self.host.clone(),
+        })
+        .chain(system)
+        .chain(generation)
+        .chain(once(OriginPart {
+            role: OriginRole::Kernel,
+            text: self.kernel.clone(),
+        }))
+        .collect()
     }
 }
 
@@ -137,8 +154,8 @@ mod tests {
     fn unknown_parts_are_left_out() {
         let origin = BootOrigin {
             host: "ryzen".to_owned(),
-            system: Some("NixOS 26.11".to_owned()),
-            generation: None,
+            system: OriginDetail::Known("NixOS 26.11".to_owned()),
+            generation: OriginDetail::Unknown,
             kernel: "Linux 7.2.9".to_owned(),
         };
         let part_texts: Vec<String> = origin.parts().into_iter().map(|part| part.text).collect();

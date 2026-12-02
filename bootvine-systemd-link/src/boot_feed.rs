@@ -8,7 +8,7 @@ use std::{
 
 use bootvine_screen::boot_model::{
     ActiveState, Activity, BootChange, BootProgress, FailureCause, JobKind, JobResult, Phase,
-    RootRequest, Scope, UnitFacts, UnitTimeouts,
+    RootRequest, Scope, UnitDescription, UnitFacts, UnitTimeouts,
 };
 use futures::{
     FutureExt, Stream, StreamExt, TryStreamExt,
@@ -76,6 +76,12 @@ impl Link {
 enum RootSwitch {
     NotQueued,
     Queued(Sysroot),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum FailedStateChange {
+    Entered,
+    NotEntered,
 }
 
 enum TrackedUnit {
@@ -479,11 +485,12 @@ impl BootTracker {
                 let Some(unit) = self.unit_paths.get(&path).cloned() else {
                     return Ok(Vec::new());
                 };
-                let explanation = if self.enters_failed_state(&unit, activity) {
-                    self.explain_failure(connection, unit.clone(), "failed")
-                        .await?
-                } else {
-                    None
+                let explanation = match self.follow_failed_state(&unit, activity) {
+                    FailedStateChange::Entered => {
+                        self.explain_failure(connection, unit.clone(), "failed")
+                            .await?
+                    }
+                    FailedStateChange::NotEntered => None,
                 };
                 once(BootChange::UpdateActivity { unit, activity })
                     .chain(explanation)
@@ -493,14 +500,20 @@ impl BootTracker {
         })
     }
 
-    fn enters_failed_state(&mut self, unit: &str, activity: Activity) -> bool {
+    fn follow_failed_state(&mut self, unit: &str, activity: Activity) -> FailedStateChange {
         match activity.state {
-            Some(ActiveState::Failed) => self.units_in_failed_state.insert(unit.to_owned()),
-            Some(_) => {
-                self.units_in_failed_state.remove(unit);
-                false
+            ActiveState::Failed if self.units_in_failed_state.insert(unit.to_owned()) => {
+                FailedStateChange::Entered
             }
-            None => false,
+            ActiveState::Failed | ActiveState::Unknown => FailedStateChange::NotEntered,
+            ActiveState::Activating
+            | ActiveState::Active
+            | ActiveState::Deactivating
+            | ActiveState::Reloading
+            | ActiveState::Inactive => {
+                self.units_in_failed_state.remove(unit);
+                FailedStateChange::NotEntered
+            }
         }
     }
 
@@ -565,7 +578,7 @@ impl BootTracker {
             return Ok(TrackedUnit::New {
                 facts: Box::new(systemd_unit_facts(
                     unit.to_owned(),
-                    None,
+                    UnitDescription::Missing,
                     Vec::new(),
                     Vec::new(),
                     UnitTimeouts::default(),
@@ -655,7 +668,7 @@ mod tests {
 
     fn in_state(state: ActiveState) -> Activity {
         Activity {
-            state: Some(state),
+            state,
             ..Activity::default()
         }
     }
@@ -664,11 +677,26 @@ mod tests {
     fn only_entering_the_failed_state_asks_for_a_fresh_explanation() {
         let mut tracker = host_tracker();
         let unit = "http-listener.service";
-        assert!(tracker.enters_failed_state(unit, in_state(ActiveState::Failed)));
-        assert!(!tracker.enters_failed_state(unit, in_state(ActiveState::Failed)));
-        assert!(!tracker.enters_failed_state(unit, Activity::default()));
-        assert!(!tracker.enters_failed_state(unit, in_state(ActiveState::Activating)));
-        assert!(tracker.enters_failed_state(unit, in_state(ActiveState::Failed)));
+        assert_eq!(
+            tracker.follow_failed_state(unit, in_state(ActiveState::Failed)),
+            FailedStateChange::Entered
+        );
+        assert_eq!(
+            tracker.follow_failed_state(unit, in_state(ActiveState::Failed)),
+            FailedStateChange::NotEntered
+        );
+        assert_eq!(
+            tracker.follow_failed_state(unit, Activity::default()),
+            FailedStateChange::NotEntered
+        );
+        assert_eq!(
+            tracker.follow_failed_state(unit, in_state(ActiveState::Activating)),
+            FailedStateChange::NotEntered
+        );
+        assert_eq!(
+            tracker.follow_failed_state(unit, in_state(ActiveState::Failed)),
+            FailedStateChange::Entered
+        );
     }
 
     #[test]

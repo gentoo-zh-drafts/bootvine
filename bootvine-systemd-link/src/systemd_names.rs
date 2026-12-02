@@ -1,5 +1,5 @@
 use bootvine_screen::boot_model::{
-    ActiveState, JobKind, JobResult, UnitFacts, UnitKind, UnitTimeouts,
+    ActiveState, JobKind, JobResult, UnitDescription, UnitFacts, UnitKind, UnitTimeouts,
 };
 
 #[must_use]
@@ -66,7 +66,7 @@ pub(crate) fn short_unit_name(name: &str) -> String {
 #[must_use]
 pub fn systemd_unit_facts(
     name: String,
-    description: Option<String>,
+    description: UnitDescription,
     after: Vec<String>,
     before: Vec<String>,
     timeouts: UnitTimeouts,
