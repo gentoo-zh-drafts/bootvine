@@ -6,6 +6,8 @@ variables:
   - &nix_config
     NIX_CONFIG: |
       experimental-features = nix-command flakes
+      max-jobs = 1
+      cores = 4
       accept-flake-config = true
   - &after_dependency_step
     - status: [success, failure]
