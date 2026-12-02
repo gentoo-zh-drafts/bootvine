@@ -15,18 +15,20 @@
       '';
     in
     {
-      imports = [ machine ];
+      imports = [
+        machine
+        ../shared/unit-holds.nix
+      ];
       services.displayManager.sddm.settings.Wayland.SessionCommand = toString sessionWithSlowExit;
       virtualisation = {
         memorySize = 4096;
         cores = 4;
       };
-      systemd.services = {
-        sample-database.serviceConfig.ExecStop = lib.mkForce "/bin/sh -c 'until [ -e /run/release-sample-database ]; do sleep 0.1; done'";
-        backdoor.before = [ "sample-database.service" ];
-      };
+      bootvineCheck.unitHolds.sample-database = "stop";
     };
 
-  testScript = builtins.readFile ../shared/console.py
-    + builtins.readFile ../shared/unit_states.py + builtins.readFile ./check.py;
+  testScript =
+    builtins.readFile ../shared/console.py
+    + builtins.readFile ../shared/unit_states.py
+    + builtins.readFile ./check.py;
 }

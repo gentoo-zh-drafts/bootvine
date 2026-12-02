@@ -5,16 +5,17 @@
   nodes.machine =
     { lib, ... }:
     {
-      imports = [ machine ];
+      imports = [
+        machine
+        ../shared/unit-holds.nix
+      ];
+      bootvineCheck.unitHolds.greeter-gate = "start";
       systemd = {
         defaultUnit = "graphical.target";
         services = {
           greeter-gate = {
             wantedBy = [ "multi-user.target" ];
-            serviceConfig = {
-              Type = "oneshot";
-              ExecStart = "/bin/sh -c 'until [ -e /run/release-greeter ]; do sleep 0.1; done'";
-            };
+            serviceConfig.Type = "oneshot";
           };
           sample-greeter = {
             aliases = [ "display-manager.service" ];
@@ -30,6 +31,8 @@
       };
     };
 
-  testScript = builtins.readFile ../shared/console.py
-    + builtins.readFile ../shared/unit_states.py + builtins.readFile ./check.py;
+  testScript =
+    builtins.readFile ../shared/console.py
+    + builtins.readFile ../shared/unit_states.py
+    + builtins.readFile ./check.py;
 }

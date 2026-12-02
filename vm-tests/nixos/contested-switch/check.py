@@ -18,7 +18,7 @@ print(machine.succeed("journalctl -b -o cat -u bootvine-shutdown"))
 print(bootvine_journal())
 terminal_in_front = foreground_terminal()
 print(f"foreground terminal during shutdown: {terminal_in_front}")
-machine.succeed("touch /run/release-sample-database")
+release_unit("sample-database")
 assert "release requested" in holder_journal, "bootvine never asked the session terminal to release"
 assert "releasing the terminal failed" in holder_journal, "the session teardown did not lose the switch"
 assert reached_front, f"bootvine-shutdown drew its screen but {terminal_in_front} stayed in front"

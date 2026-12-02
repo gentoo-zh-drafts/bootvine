@@ -3,45 +3,41 @@
   name = "bootvine-failures";
 
   nodes.machine =
-    { pkgs, ... }:
-    let
-      holdUntilReleased =
-        marker: "${pkgs.bash}/bin/bash -c 'until [ -e /run/${marker} ]; do sleep 0.1; done'";
-    in
+    { ... }:
     {
       imports = [
         machine
         ../shared/recorded-display.nix
+        ../shared/unit-holds.nix
       ];
       bootvineSample.startFailuresByHand = true;
       testing.initrdBackdoor = true;
+      bootvineCheck.unitHolds = {
+        initrd-failures-hold = "initrd-start";
+        boot-failures-hold = "start";
+      };
 
       boot.initrd.systemd = {
-        storePaths = [ "${pkgs.bash}/bin/bash" ];
         services.initrd-failures-hold = {
           description = "Initrd held for the check";
           wantedBy = [ "initrd.target" ];
           before = [ "initrd.target" ];
           unitConfig.DefaultDependencies = false;
-          serviceConfig = {
-            Type = "oneshot";
-            ExecStart = holdUntilReleased "release-initrd-failures-hold";
-          };
+          serviceConfig.Type = "oneshot";
         };
       };
 
       systemd.services.boot-failures-hold = {
         description = "Boot held for the check";
         wantedBy = [ "multi-user.target" ];
-        serviceConfig = {
-          Type = "oneshot";
-          ExecStart = holdUntilReleased "release-boot-failures-hold";
-        };
+        serviceConfig.Type = "oneshot";
       };
 
     };
 
-  testScript = builtins.readFile ../shared/console.py
+  testScript =
+    builtins.readFile ../shared/console.py
     + builtins.readFile ../shared/unit_states.py
-    + builtins.readFile ../shared/screen_recording.py + builtins.readFile ./check.py;
+    + builtins.readFile ../shared/screen_recording.py
+    + builtins.readFile ./check.py;
 }

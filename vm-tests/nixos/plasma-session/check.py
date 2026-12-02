@@ -22,6 +22,6 @@ print(machine.succeed("journalctl -b -o short-monotonic -u systemd-logind -u dis
 print(bootvine_journal())
 terminal_in_front = foreground_terminal()
 print(f"foreground terminal during shutdown: {terminal_in_front}")
-machine.succeed("touch /run/release-sample-database")
+release_unit("sample-database")
 assert reached_front, f"bootvine-shutdown drew its screen but {terminal_in_front} stayed in front"
 machine.wait_for_shutdown()

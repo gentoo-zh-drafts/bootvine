@@ -5,16 +5,20 @@
   nodes.machine =
     { lib, ... }:
     {
-      imports = [ machine ];
+      imports = [
+        machine
+        ../shared/unit-holds.nix
+      ];
+      bootvineCheck.unitHolds.sample-database = "stop";
       systemd.services = {
-        sample-database.serviceConfig.ExecStop = lib.mkForce "/bin/sh -c 'until [ -e /run/release-sample-database ]; do sleep 0.1; done'";
-        backdoor.before = [ "sample-database.service" ];
         session-terminal-holder = {
           serviceConfig.ExecStart = "${lib.getExe pkgs.python3} ${./hold_session_terminal.py} 2 2";
         };
       };
     };
 
-  testScript = builtins.readFile ../shared/console.py
-    + builtins.readFile ../shared/unit_states.py + builtins.readFile ./check.py;
+  testScript =
+    builtins.readFile ../shared/console.py
+    + builtins.readFile ../shared/unit_states.py
+    + builtins.readFile ./check.py;
 }

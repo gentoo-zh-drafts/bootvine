@@ -5,7 +5,7 @@ def wait_for_held_boot():
 
 
 def release_boot():
-    machine.succeed("touch /run/release-boot-hold")
+    release_unit("boot-hold")
     wait_for_viewer_state("inactive")
     machine.wait_until_tty_matches("1", "login: ")
 

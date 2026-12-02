@@ -17,7 +17,7 @@ start_failing_unit("initrd-nic-firmware-load")
 wait_for_screen("Failures", "initrd-nic-firmware-load  exited with status 1", "rtl8168h-2.fw not found")
 assert_bootvine_in_front()
 assert_text_visible(font_has_512_glyphs=True)
-machine.succeed("touch /run/release-initrd-failures-hold")
+release_unit("initrd-failures-hold")
 machine.switch_root()
 
 wait_for_screen("Stage 2", "Boot held for the check")
@@ -50,7 +50,7 @@ wait_for_screen("× 9 failed", "connection refused")
 assert "Started Upstream uplink" not in failure_panel(), f"systemd's own start line reached the panel:\n{screen()}"
 print(screen())
 
-machine.succeed("touch /run/release-boot-failures-hold")
+release_unit("boot-failures-hold")
 wait_for_bootvine_message("handing the console over")
 print(bootvine_journal())
 recording.stop()

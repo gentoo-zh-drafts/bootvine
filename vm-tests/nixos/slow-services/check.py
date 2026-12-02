@@ -12,7 +12,7 @@ wait_for_screen("Initrd", "Slow hardware probe")
 assert_bootvine_in_front()
 assert_text_visible(font_has_512_glyphs=True)
 assert console_level() == "1", f"the kernel console was not quieted: {console_level()}"
-machine.succeed("touch /run/release-initrd-hardware-probe")
+release_unit("initrd-hardware-probe")
 machine.switch_root()
 
 wait_for_unit_state("sample-database", "activating", timeout_seconds=60)
@@ -34,7 +34,7 @@ assert_unit_start_stays_off_console("Mid boot status probe")
 status_output = show_status()
 assert status_output == "no", f"systemd status output came back before the boot finished: {status_output}"
 assert unit_state("bootvine") == "active", "bootvine left before the boot finished"
-machine.succeed("touch /run/release-late-sensor-probe")
+release_unit("late-sensor-probe")
 machine.wait_for_unit("graphical.target")
 wait_for_unit_state("bootvine", "inactive", timeout_seconds=60)
 
@@ -77,6 +77,6 @@ wait_for_screen("Shutdown", "sample-database")
 assert_bootvine_in_front()
 assert_no_shutdown_status_on(terminal_before_shutdown)
 assert_text_visible(font_has_512_glyphs=True)
-machine.succeed("touch /run/release-sample-database")
+release_unit("sample-database")
 machine.wait_for_shutdown()
 recording.stop()

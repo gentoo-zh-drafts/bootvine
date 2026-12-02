@@ -4,7 +4,7 @@ retry(lambda _: foreground_terminal() == f"tty{BOOTVINE_TERMINAL}", timeout_seco
 assert unit_state("bootvine") == "active", "bootvine is not watching the boot"
 
 machine.succeed("systemctl kill --signal=SIGSTOP bootvine")
-machine.succeed("touch /run/release-greeter")
+release_unit("greeter-gate")
 wait_for_unit_state("sample-greeter", "active", timeout_seconds=60)
 retry(lambda _: foreground_terminal() == "tty1", timeout_seconds=30)
 machine.sleep(1)

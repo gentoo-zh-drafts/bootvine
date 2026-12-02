@@ -35,3 +35,7 @@ def wait_for_viewer_state(expected):
 
 def run_systemctl(*commands):
     machine.succeed(*(f"systemctl --no-ask-password {command}" for command in commands))
+
+
+def release_unit(unit):
+    machine.succeed(f"touch /run/release-{unit}")

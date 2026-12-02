@@ -10,7 +10,7 @@ def begin_shutdown(command):
     wait_for_unit_state("sample-database", "deactivating", timeout_seconds=60)
     wait_for_screen("Shutdown", "sample-database")
     assert_bootvine_in_front()
-    machine.succeed("touch /run/release-sample-database")
+    release_unit("sample-database")
 
 
 machine.start(allow_reboot=True)

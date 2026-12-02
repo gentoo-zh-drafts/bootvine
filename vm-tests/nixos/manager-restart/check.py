@@ -9,7 +9,7 @@ with subtest("a reload of the manager keeps the tree"):
 with subtest("a re-executed manager is followed again"):
     machine.succeed("systemctl start --no-block finishing-during-restart")
     wait_for_screen("finishing-during-restart")
-    machine.succeed("touch /run/finish-during-restart")
+    release_unit("finishing-during-restart")
     watches_before = bootvine_journal().count("watching the boot")
     machine.succeed("systemctl daemon-reexec")
     wait_for_bootvine_message("watching the boot", occurrences=watches_before + 1)

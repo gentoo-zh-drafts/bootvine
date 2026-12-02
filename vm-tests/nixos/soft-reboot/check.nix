@@ -3,13 +3,13 @@
   name = "bootvine-soft-reboot";
 
   nodes.machine =
-    { lib, ... }:
+    { ... }:
     {
-      imports = [ machine ];
-      systemd.services = {
-        sample-database.serviceConfig.ExecStop = lib.mkForce "/bin/sh -c 'until [ -e /run/release-sample-database ]; do sleep 0.1; done'";
-        backdoor.before = [ "sample-database.service" ];
-      };
+      imports = [
+        machine
+        ../shared/unit-holds.nix
+      ];
+      bootvineCheck.unitHolds.sample-database = "stop";
     };
 
   testScript =

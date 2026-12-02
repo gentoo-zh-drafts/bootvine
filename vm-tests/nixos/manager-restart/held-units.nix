@@ -1,4 +1,6 @@
 {
+  bootvineCheck.unitHolds.finishing-during-restart = "start";
+
   systemd.services = {
     failing-after-restart = {
       description = "Unit failing after a restart of the manager";
@@ -9,10 +11,7 @@
     };
     finishing-during-restart = {
       description = "Unit finishing around a restart of the manager";
-      serviceConfig = {
-        Type = "oneshot";
-        ExecStart = "/bin/sh -c 'until [ -e /run/finish-during-restart ]; do sleep 0.1; done'";
-      };
+      serviceConfig.Type = "oneshot";
     };
   };
 }

@@ -4,21 +4,16 @@
 
   nodes.machine =
     { lib, ... }:
-    let
-      waitFor = flag: "/bin/sh -c 'until [ -e /run/${flag} ]; do sleep 0.1; done'";
-    in
     {
       imports = [
         machine
         ../shared/recorded-display.nix
+        ../shared/unit-holds.nix
       ];
       testing.initrdBackdoor = true;
-      boot.initrd.systemd.services.initrd-hardware-probe.serviceConfig.ExecStart = lib.mkForce (
-        waitFor "release-initrd-hardware-probe"
-      );
-      systemd.services = {
-        sample-database.serviceConfig.ExecStop = lib.mkForce (waitFor "release-sample-database");
-        backdoor.before = [ "sample-database.service" ];
+      bootvineCheck.unitHolds = {
+        initrd-hardware-probe = "initrd-start";
+        sample-database = "stop";
       };
     };
 

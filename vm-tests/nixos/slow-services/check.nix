@@ -4,35 +4,32 @@
 
   nodes.machine =
     { lib, ... }:
-    let
-      waitFor = flag: "/bin/sh -c 'until [ -e /run/${flag} ]; do sleep 0.1; done'";
-    in
     {
       imports = [
         machine
         ../shared/recorded-display.nix
+        ../shared/unit-holds.nix
       ];
       testing.initrdBackdoor = true;
+      bootvineCheck.unitHolds = {
+        initrd-hardware-probe = "initrd-start";
+        late-sensor-probe = "start";
+        sample-database = "stop";
+      };
       boot.kernelParams = lib.mkAfter [ "console=tty0" ];
-      boot.initrd.systemd.services.initrd-hardware-probe.serviceConfig.ExecStart = lib.mkForce (
-        waitFor "release-initrd-hardware-probe"
-      );
       systemd = {
         settings.Manager.ShowStatus = lib.mkForce true;
-        services.sample-database.serviceConfig.ExecStop = lib.mkForce (waitFor "release-sample-database");
-        services.backdoor.before = [ "sample-database.service" ];
         services.late-sensor-probe = {
           wantedBy = [ "graphical.target" ];
           after = [ "greetd.service" ];
-          serviceConfig = {
-            Type = "oneshot";
-            ExecStart = waitFor "release-late-sensor-probe";
-          };
+          serviceConfig.Type = "oneshot";
         };
       };
     };
 
-  testScript = builtins.readFile ../shared/console.py
+  testScript =
+    builtins.readFile ../shared/console.py
     + builtins.readFile ../shared/unit_states.py
-    + builtins.readFile ../shared/screen_recording.py + builtins.readFile ./check.py;
+    + builtins.readFile ../shared/screen_recording.py
+    + builtins.readFile ./check.py;
 }
