@@ -17,6 +17,7 @@ let
     failing-units = "units that fail in every way systemd reports, each with journal messages";
     hibernation-swap = "a swap disk to hibernate to, showing the kernel's image loading progress on resume";
     sddm-autologin = "the slow units behind SDDM, logging in to a Plasma Wayland session";
+    gdm-plymouth = "GDM and GNOME behind Plymouth, with bootvine in stage 2 only, as on a default Ubuntu";
     plasma-greeter = "the slow units behind the Plasma Login Manager greeter";
     kmscon-getty-login = "the getty login machine with bootvine drawn by kmscon in a Nerd Font";
     kmscon-luks-volume = "the LUKS volume machine with bootvine drawn by kmscon in a TrueType font without Nerd Font glyphs";
@@ -151,6 +152,13 @@ let
       machineName = "kmscon";
       group = "desktop";
       recording = "kept";
+    }
+    {
+      flow = "boot-to-login";
+      machineName = "gdm-plymouth";
+      group = "desktop";
+      enableOCR = true;
+      timeoutSeconds = 1800;
     }
   ];
 
