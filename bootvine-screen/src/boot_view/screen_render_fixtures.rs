@@ -149,6 +149,7 @@ pub(super) fn ryzen_origin() -> BootOrigin {
         host: "ryzen".to_owned(),
         system: OriginDetail::Known("NixOS 26.11".to_owned()),
         generation: OriginDetail::Known("2771".to_owned()),
+        specialisation: OriginDetail::Unknown,
         kernel: "Linux 7.2.9".to_owned(),
     }
 }

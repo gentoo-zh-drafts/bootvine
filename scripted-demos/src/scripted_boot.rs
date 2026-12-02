@@ -556,6 +556,7 @@ fn demo_origin() -> BootOrigin {
         host: "demo".to_owned(),
         system: OriginDetail::Known("NixOS 26.11.20261007.39ad350".to_owned()),
         generation: OriginDetail::Known("42".to_owned()),
+        specialisation: OriginDetail::Known("performance".to_owned()),
         kernel: "Linux 7.2.9".to_owned(),
     }
 }

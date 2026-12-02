@@ -10,11 +10,19 @@ pub struct BootOrigin {
     pub host: String,
     pub system: OriginDetail,
     pub generation: OriginDetail,
+    pub specialisation: OriginDetail,
     pub kernel: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum OriginDetail {
+    Known(String),
+    #[default]
+    Unknown,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum SpecialisationDetail {
     Known(String),
     #[default]
     Unknown,
@@ -44,10 +52,14 @@ impl BootOrigin {
             }],
             OriginDetail::Unknown => Vec::new(),
         };
+        let specialisation = match &self.specialisation {
+            OriginDetail::Known(special) => format!(" ({special})"),
+            OriginDetail::Unknown => String::new(),
+        };
         let generation = match &self.generation {
             OriginDetail::Known(generation) => vec![OriginPart {
                 role: OriginRole::Generation,
-                text: format!("generation {generation}"),
+                text: format!("generation {generation}{specialisation}"),
             }],
             OriginDetail::Unknown => Vec::new(),
         };
@@ -92,6 +104,7 @@ pub fn pretty_name(os_release: &str) -> Option<String> {
 
 pub struct SystemLink {
     pub generation: String,
+    pub specialisation: SpecialisationDetail,
     pub target: PathBuf,
 }
 
@@ -101,6 +114,17 @@ pub fn booted_generation(system_path: &Path, links: &[SystemLink]) -> Option<Str
         .iter()
         .find(|link| link.target == system_path)
         .map(|link| link.generation.clone())
+}
+
+#[must_use]
+pub fn specialisation_of(system_path: &Path, links: &[SystemLink]) -> Option<String> {
+    links
+        .iter()
+        .find(|link| link.target == system_path)
+        .and_then(|link| match &link.specialisation {
+            SpecialisationDetail::Known(name) => Some(name.clone()),
+            SpecialisationDetail::Unknown => None,
+        })
 }
 
 #[cfg(test)]
@@ -128,10 +152,12 @@ mod tests {
         let links = [
             SystemLink {
                 generation: "2770".to_owned(),
+                specialisation: SpecialisationDetail::Unknown,
                 target: "/nix/store/x43q-nixos-system-ryzen-26.11".into(),
             },
             SystemLink {
                 generation: "2771".to_owned(),
+                specialisation: SpecialisationDetail::Unknown,
                 target: system.into(),
             },
         ];
@@ -156,6 +182,7 @@ mod tests {
             host: "ryzen".to_owned(),
             system: OriginDetail::Known("NixOS 26.11".to_owned()),
             generation: OriginDetail::Unknown,
+            specialisation: OriginDetail::Unknown,
             kernel: "Linux 7.2.9".to_owned(),
         };
         let part_texts: Vec<String> = origin.parts().into_iter().map(|part| part.text).collect();
