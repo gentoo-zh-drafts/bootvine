@@ -21,7 +21,7 @@ use rustix::stdio::stdin;
 use tracing::{info, warn};
 
 use crate::console_session::{
-    console_takeover::{HeldTerminal, KernelConsole, StdinTerminal, console_look},
+    console_takeover::{HeldTerminal, KernelConsole, StdinTerminal, console_look, keep_raw_mode},
     monotonic_clock::monotonic_now,
     origin_reading::read_boot_origin,
     resume_console::resume_marker_presence,
@@ -212,10 +212,16 @@ where
                 self.kernel.keep_quiet();
                 Performed::Now(Vec::new())
             }
-            Command::InspectConsole => Performed::Now(vec![Message::ConsoleInspected {
-                kernel: self.kernel.level(),
-                look: console_look(self.stdin_terminal, self.hosted_look),
-            }]),
+            Command::InspectConsole => {
+                match &self.held_terminal {
+                    HeldTerminal::Holding(_) => keep_raw_mode(),
+                    HeldTerminal::Hosted | HeldTerminal::StayingBehind => {}
+                }
+                Performed::Now(vec![Message::ConsoleInspected {
+                    kernel: self.kernel.level(),
+                    look: console_look(self.stdin_terminal, self.hosted_look),
+                }])
+            }
             Command::ReadOrigin => Performed::Now(vec![Message::OriginRead(read_boot_origin())]),
             Command::StayInFront => {
                 self.held_terminal.stay_switched();

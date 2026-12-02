@@ -5,8 +5,12 @@ use bootvine_screen::{
     screen_components::console_claim::{KernelLevel, OwnTerminalPlacement},
     screen_settings::font_glyphs::Glyphs,
 };
-use rustix::{io::Errno, stdio::stdin, termios::ttyname};
-use tracing::warn;
+use rustix::{
+    io::Errno,
+    stdio::stdin,
+    termios::{LocalModes, OptionalActions, tcgetattr, tcsetattr, ttyname},
+};
+use tracing::{info, warn};
 
 use crate::console_session::virtual_console_ioctls::{
     activate_virtual_console, active_virtual_console, console_unicode_pairs,
@@ -210,6 +214,17 @@ impl ForegroundVt {
 
     fn stay_switched(self) {
         mem::forget(self);
+    }
+}
+
+pub(super) fn keep_raw_mode() {
+    let mut terminal_mode =
+        tcgetattr(stdin()).expect("bootvine's own virtual console reports its mode");
+    if terminal_mode.local_modes.contains(LocalModes::ICANON) {
+        info!("the terminal fell back to line mode, making it raw again");
+        terminal_mode.make_raw();
+        tcsetattr(stdin(), OptionalActions::Now, &terminal_mode)
+            .expect("bootvine's own virtual console accepts raw mode");
     }
 }
 

@@ -514,8 +514,10 @@ Subscriptions wait on the kernel or on the init system rather than on timers:
 | Frame ticks | while something animates | a 16 ms timer, for spinners and running times |
 | Deadline | while handing over or settling for a shell | a one-shot timer |
 
-The console log level and font are read after each batch of boot changes,
-since units such as `systemd-sysctl` and `systemd-vconsole-setup` change them.
+The console log level, the font and the terminal mode are read after each batch
+of boot changes, since units such as `systemd-sysctl` and
+`systemd-vconsole-setup` change the first two, and PID 1 puts the console back
+into line mode with echo when it re-executes in the real root.
 A switch to `tty12` that has not completed yet is asked for again at the same
 moment.
 Timers remain only where time itself is the point: frame ticks, deadlines, call
