@@ -1,4 +1,4 @@
-use std::{future::ready, io, rc::Rc, time::Duration};
+use std::{future::Future, path::PathBuf, rc::Rc, time::Duration};
 
 use bootvine_screen::{
     boot_model::{BootState, ConsolePrompt, Phase, RootRequest, Scope},
@@ -6,15 +6,18 @@ use bootvine_screen::{
     screen_components::{
         console_claim::{ConsoleClaim, Foreground, ForegroundOutcome, OwnConsole},
         handover::Handover,
+        password_request::{PasswordAnswer, PromptAsker, PromptDeadline},
         prompt::Prompt,
-        screen_application::{Command, Message, Model, Subscription},
+        screen_application::{Command, Message, Model},
     },
     screen_settings::{color_scheme::ColorChoice, config_file::Timing},
     service_manager::ServiceManager,
 };
-use futures::{FutureExt, StreamExt, stream, stream::LocalBoxStream};
+use futures::{
+    Stream, StreamExt,
+    stream::{self, select},
+};
 use rustix::stdio::stdin;
-use tokio::time::sleep;
 use tracing::{info, warn};
 
 use crate::console_session::{
@@ -23,15 +26,14 @@ use crate::console_session::{
     origin_reading::read_boot_origin,
     resume_console::resume_marker_presence,
     run_error::RunError,
-    screen_loop::{Performed, ScreenRuntime},
+    screen_loop::{Performed, ScreenInputs, ScreenRuntime},
     stream_sources::{
-        ConsoleContentWatch, console_overwrite_inputs, frame_inputs, key_inputs,
-        resume_marker_inputs, terminal_switch_inputs, termination_inputs,
+        ConsoleContentWatch, console_overwrite_inputs, key_inputs, resume_marker_inputs,
+        terminal_switch_inputs, termination_inputs,
     },
     terminal_font_coverage::probe_hosted_terminal_look,
 };
 
-#[derive(Clone)]
 enum ConsoleContents {
     Watched(Rc<ConsoleContentWatch>),
     Unwatched,
@@ -78,8 +80,39 @@ fn foreground_of(held_terminal: &HeldTerminal) -> Foreground {
     }
 }
 
-fn failure_stream(error: io::Error) -> LocalBoxStream<'static, Result<Message, RunError>> {
-    stream::once(ready(Err(error.into()))).boxed_local()
+enum ManagerRequest {
+    AnswerPassword {
+        file: PathBuf,
+        answer: PasswordAnswer,
+    },
+    ShellStart,
+    DisplayManager,
+}
+
+async fn ask_manager<Manager: ServiceManager>(
+    service_manager: Manager,
+    request: ManagerRequest,
+) -> Vec<Message> {
+    vec![match request {
+        ManagerRequest::AnswerPassword { file, answer } => {
+            match service_manager.answer_password(answer).await {
+                Ok(()) => {
+                    info!(path = %file.display(), "answered a password prompt");
+                    Message::AnswerDelivered(file)
+                }
+                Err(error) => {
+                    warn!(path = %file.display(), error = %error, "cannot answer the password prompt");
+                    Message::AnswerUndelivered(file)
+                }
+            }
+        }
+        ManagerRequest::ShellStart => {
+            Message::ShellQueryAnswered(service_manager.shell_start().await)
+        }
+        ManagerRequest::DisplayManager => {
+            Message::DisplayManagerAnswered(service_manager.display_manager().await)
+        }
+    }]
 }
 
 impl<Manager: ServiceManager> LiveRuntime<Manager> {
@@ -151,7 +184,11 @@ impl<Manager: ServiceManager> ScreenRuntime for LiveRuntime<Manager>
 where
     Manager::ManagerError: Into<RunError>,
 {
-    fn perform(&mut self, command: Command) -> Performed {
+    fn perform(
+        &mut self,
+        command: Command,
+    ) -> Performed<impl Future<Output = Vec<Message>> + use<Manager>> {
+        let ask = |request| ask_manager(self.service_manager.clone(), request);
         match command {
             Command::TakeForeground => {
                 self.held_terminal = HeldTerminal::take(self.stdin_terminal);
@@ -182,107 +219,70 @@ where
                 Performed::Now(Vec::new())
             }
             Command::SendAnswer { file, answer } => {
-                let service_manager = self.service_manager.clone();
-                Performed::Later(
-                    async move {
-                        match service_manager.answer_password(answer).await {
-                            Ok(()) => {
-                                info!(path = %file.display(), "answered a password prompt");
-                                vec![Message::AnswerDelivered(file)]
-                            }
-                            Err(error) => {
-                                warn!(error = %error, "cannot answer the password prompt");
-                                vec![Message::AnswerUndelivered(file)]
-                            }
-                        }
-                    }
-                    .boxed_local(),
-                )
+                Performed::Later(ask(ManagerRequest::AnswerPassword { file, answer }))
             }
-            Command::AskShellStarting => {
-                let service_manager = self.service_manager.clone();
-                Performed::Later(
-                    async move {
-                        vec![Message::ShellQueryAnswered(
-                            service_manager.shell_start().await,
-                        )]
-                    }
-                    .boxed_local(),
-                )
-            }
+            Command::AskShellStarting => Performed::Later(ask(ManagerRequest::ShellStart)),
             Command::AskDisplayManagerState => {
-                let service_manager = self.service_manager.clone();
-                Performed::Later(
-                    async move {
-                        vec![Message::DisplayManagerAnswered(
-                            service_manager.display_manager().await,
-                        )]
-                    }
-                    .boxed_local(),
-                )
+                Performed::Later(ask(ManagerRequest::DisplayManager))
             }
         }
     }
 
-    fn subscribe(
-        &mut self,
-        subscription: &Subscription,
-    ) -> LocalBoxStream<'static, Result<Message, RunError>> {
-        match subscription {
-            Subscription::BootFeed => self
-                .service_manager
-                .boot_changes(self.phase, self.scope, self.target.clone())
-                .map(|batch| batch.map(Message::Boot).map_err(Into::into))
-                .boxed_local(),
-            Subscription::Keys => key_inputs().map_or_else(failure_stream, StreamExt::boxed_local),
-            Subscription::Termination => termination_inputs()
-                .map_or_else(failure_stream, |inputs| inputs.map(Ok).boxed_local()),
-            Subscription::ConsolePrompts => self
-                .service_manager
-                .console_prompts()
-                .map(Message::ConsolePromptChanged)
-                .map(Ok)
-                .boxed_local(),
-            Subscription::PasswordRequests => self
-                .service_manager
-                .password_requests()
-                .map(Message::PasswordRequestsListed)
-                .map(Ok)
-                .boxed_local(),
-            Subscription::AbandonmentOf {
-                file,
-                deadline,
-                asker,
-            } => {
-                let file = file.clone();
-                stream::once(
+    fn inputs(
+        &self,
+    ) -> Result<
+        ScreenInputs<
+            impl Stream<Item = Result<Vec<Message>, RunError>> + use<Manager>,
+            impl Stream<Item = Message> + use<Manager>,
+        >,
+        RunError,
+    > {
+        let boot_batches = self
+            .service_manager
+            .boot_changes(self.phase, self.scope, self.target.clone())
+            .map(|batch| {
+                batch
+                    .map(|changes| vec![Message::Boot(changes)])
+                    .map_err(Into::into)
+            });
+        let key_batches = key_inputs()?.map(|batch| batch.map_err(RunError::from));
+        let system_messages = match self.scope {
+            Scope::System => select(
+                select(
                     self.service_manager
-                        .password_abandoned(*deadline, *asker)
-                        .map(move |()| Message::PromptAbandoned(file)),
-                )
-                .map(Ok)
-                .boxed_local()
+                        .password_requests()
+                        .map(Message::PasswordRequestsListed),
+                    self.service_manager
+                        .console_prompts()
+                        .map(Message::ConsolePromptChanged),
+                ),
+                resume_marker_inputs(),
+            )
+            .left_stream(),
+            Scope::User => stream::pending().right_stream(),
+        };
+        let console_writes = match &self.console_contents {
+            ConsoleContents::Watched(watch) => {
+                console_overwrite_inputs(Rc::clone(watch)).left_stream()
             }
-            Subscription::TerminalSwitches => terminal_switch_inputs().map(Ok).boxed_local(),
-            Subscription::ResumeMarker => resume_marker_inputs().map(Ok).boxed_local(),
-            Subscription::ConsoleWrites => match self.console_contents.clone() {
-                ConsoleContents::Watched(watch) => {
-                    console_overwrite_inputs(watch).map(Ok).boxed_local()
-                }
-                ConsoleContents::Unwatched => stream::pending().map(Ok).boxed_local(),
-            },
-            Subscription::FrameTicks => frame_inputs().map(Ok).boxed_local(),
-            Subscription::DeadlineAt(deadline) => {
-                #[expect(
-                    clippy::disallowed_methods,
-                    reason = "a deadline already behind the clock passes at once"
-                )]
-                let remaining = deadline.saturating_sub(monotonic_now());
-                stream::once(sleep(remaining).map(|()| Message::DeadlinePassed))
-                    .map(Ok)
-                    .boxed_local()
-            }
-        }
+            ConsoleContents::Unwatched => stream::pending().right_stream(),
+        };
+        let console_messages = select(
+            select(termination_inputs()?, terminal_switch_inputs()),
+            console_writes,
+        );
+        Ok(ScreenInputs {
+            batches: select(boot_batches, key_batches),
+            messages: select(console_messages, system_messages),
+        })
+    }
+
+    fn abandonment(
+        &self,
+        deadline: PromptDeadline,
+        asker: PromptAsker,
+    ) -> impl Future<Output = ()> + use<Manager> {
+        self.service_manager.password_abandoned(deadline, asker)
     }
 
     fn now(&self) -> Duration {

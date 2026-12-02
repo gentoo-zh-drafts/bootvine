@@ -81,19 +81,11 @@ pub enum Command {
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Subscription {
-    BootFeed,
-    Keys,
-    Termination,
-    PasswordRequests,
-    ConsolePrompts,
     AbandonmentOf {
         file: PathBuf,
         deadline: PromptDeadline,
         asker: PromptAsker,
     },
-    TerminalSwitches,
-    ResumeMarker,
-    ConsoleWrites,
     FrameTicks,
     DeadlineAt(Duration),
 }
@@ -379,31 +371,18 @@ pub fn subscriptions(model: &Model) -> Vec<Subscription> {
         Handover::Watching | Handover::HandingOver { .. }
     ) && model.console.lending != Lending::Lent
         && model.boot.progress() == BootProgress::InProgress;
-    let system = model.scope == Scope::System;
-    [
-        Subscription::BootFeed,
-        Subscription::Keys,
-        Subscription::Termination,
-        Subscription::TerminalSwitches,
-        Subscription::ConsoleWrites,
-    ]
-    .into_iter()
-    .chain(system.then_some(Subscription::PasswordRequests))
-    .chain(system.then_some(Subscription::ConsolePrompts))
-    .chain(system.then_some(Subscription::ResumeMarker))
-    .chain(
-        model
-            .prompt
-            .asked()
-            .map(|asked| Subscription::AbandonmentOf {
-                file: asked.request.file.clone(),
-                deadline: asked.request.not_after,
-                asker: asked.request.asker,
-            }),
-    )
-    .chain(animating.then_some(Subscription::FrameTicks))
-    .chain(model.handover.deadline().map(Subscription::DeadlineAt))
-    .collect()
+    model
+        .prompt
+        .asked()
+        .map(|asked| Subscription::AbandonmentOf {
+            file: asked.request.file.clone(),
+            deadline: asked.request.not_after,
+            asker: asked.request.asker,
+        })
+        .into_iter()
+        .chain(animating.then_some(Subscription::FrameTicks))
+        .chain(model.handover.deadline().map(Subscription::DeadlineAt))
+        .collect()
 }
 
 #[cfg(test)]

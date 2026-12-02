@@ -81,11 +81,11 @@ impl ServiceManager for OpenrcLink {
         phase: Phase,
         _scope: Scope,
         _root: RootRequest,
-    ) -> impl Stream<Item = Result<Vec<BootChange>, OpenrcError>> + 'static {
+    ) -> impl Stream<Item = Result<Vec<BootChange>, OpenrcError>> + use<> {
         boot_change_stream(self.paths.clone(), phase)
     }
 
-    fn password_requests(&self) -> impl Stream<Item = Vec<PasswordRequest>> + 'static {
+    fn password_requests(&self) -> impl Stream<Item = Vec<PasswordRequest>> + use<> {
         stream::pending()
     }
 
@@ -93,7 +93,7 @@ impl ServiceManager for OpenrcLink {
         &self,
         _deadline: PromptDeadline,
         _asker: PromptAsker,
-    ) -> impl Future<Output = ()> + 'static {
+    ) -> impl Future<Output = ()> + use<> {
         pending()
     }
 
@@ -101,7 +101,7 @@ impl ServiceManager for OpenrcLink {
         ConsolePrompt::from(&read_snapshot(&self.paths))
     }
 
-    fn console_prompts(&self) -> impl Stream<Item = ConsolePrompt> + 'static {
+    fn console_prompts(&self) -> impl Stream<Item = ConsolePrompt> + use<> {
         let paths = self.paths.clone();
         match state_changes(&paths) {
             Err(error) => {
@@ -135,12 +135,12 @@ impl ServiceManager for OpenrcLink {
         })
     }
 
-    fn restore_status_output(&self) -> Result<(), OpenrcError> {
-        Ok(())
+    fn restore_status_output(&self) -> impl Future<Output = Result<(), OpenrcError>> {
+        ready(Ok(()))
     }
 
-    fn silence_status_output(&self) -> Result<(), OpenrcError> {
-        Ok(())
+    fn silence_status_output(&self) -> impl Future<Output = Result<(), OpenrcError>> {
+        ready(Ok(()))
     }
 
     async fn quiet_status_output_during<Outer: From<OpenrcError>>(

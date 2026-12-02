@@ -5,6 +5,7 @@ use std::{
 
 use bootvine_screen::service_manager::ServiceManager;
 use clap::ValueEnum;
+use tokio::runtime::Builder;
 
 use crate::console_session::{
     console_takeover::{KERNEL_PRINTK, bring_own_terminal_forward, console_level},
@@ -32,11 +33,19 @@ pub fn save_console_state() -> Result<(), RunError> {
 pub fn take_shutdown_console() -> Result<(), RunError> {
     save_console_state()?;
     bring_own_terminal_forward().map_err(io::Error::from)?;
+    let runtime = Builder::new_current_thread()
+        .enable_io()
+        .enable_time()
+        .build()?;
     match DetectedManager::running()? {
         #[cfg(feature = "systemd")]
-        DetectedManager::Systemd(service_manager) => service_manager.silence_status_output()?,
+        DetectedManager::Systemd(service_manager) => {
+            runtime.block_on(service_manager.silence_status_output())?;
+        }
         #[cfg(feature = "openrc")]
-        DetectedManager::Openrc(service_manager) => service_manager.silence_status_output()?,
+        DetectedManager::Openrc(service_manager) => {
+            runtime.block_on(service_manager.silence_status_output())?;
+        }
     }
     Ok(())
 }
@@ -56,11 +65,19 @@ pub fn restore_console_state(status_output_restore: StatusOutputRestore) -> Resu
         (StatusOutputRestore::Always, _)
         | (StatusOutputRestore::UnlessCleanExit, Ok(_) | Err(VarError::NotPresent)) => {}
     }
+    let runtime = Builder::new_current_thread()
+        .enable_io()
+        .enable_time()
+        .build()?;
     match DetectedManager::running()? {
         #[cfg(feature = "systemd")]
-        DetectedManager::Systemd(service_manager) => service_manager.restore_status_output()?,
+        DetectedManager::Systemd(service_manager) => {
+            runtime.block_on(service_manager.restore_status_output())?;
+        }
         #[cfg(feature = "openrc")]
-        DetectedManager::Openrc(service_manager) => service_manager.restore_status_output()?,
+        DetectedManager::Openrc(service_manager) => {
+            runtime.block_on(service_manager.restore_status_output())?;
+        }
     }
     Ok(())
 }

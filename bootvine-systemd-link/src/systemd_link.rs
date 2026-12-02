@@ -24,8 +24,7 @@ use crate::{
     password_agent::{console_prompt, password_request_stream, send_answer, until_abandoned},
     switch_root::INITRD_RELEASE,
     systemd_bus::{
-        BusConnection, StatusOutput, UnitLookup, change_status_output_now,
-        restore_status_after_watch,
+        BusConnection, StatusOutput, UnitLookup, change_status_output, restore_status_after_watch,
     },
     systemd_vocabulary::{HANDOFF_UNIT, SHELL_UNITS, systemd_vocabulary},
 };
@@ -102,11 +101,11 @@ impl ServiceManager for SystemdLink {
         phase: Phase,
         scope: Scope,
         root: RootRequest,
-    ) -> impl Stream<Item = Result<Vec<BootChange>, LinkError>> + 'static {
+    ) -> impl Stream<Item = Result<Vec<BootChange>, LinkError>> + use<> {
         boot_change_stream(phase, scope, root)
     }
 
-    fn password_requests(&self) -> impl Stream<Item = Vec<PasswordRequest>> + 'static {
+    fn password_requests(&self) -> impl Stream<Item = Vec<PasswordRequest>> + use<> {
         password_request_stream()
     }
 
@@ -114,7 +113,7 @@ impl ServiceManager for SystemdLink {
         &self,
         deadline: PromptDeadline,
         asker: PromptAsker,
-    ) -> impl Future<Output = ()> + 'static {
+    ) -> impl Future<Output = ()> + use<> {
         until_abandoned(deadline, asker)
     }
 
@@ -122,7 +121,7 @@ impl ServiceManager for SystemdLink {
         console_prompt()
     }
 
-    fn console_prompts(&self) -> impl Stream<Item = ConsolePrompt> + 'static {
+    fn console_prompts(&self) -> impl Stream<Item = ConsolePrompt> + use<> {
         stream::pending()
     }
 
@@ -142,12 +141,12 @@ impl ServiceManager for SystemdLink {
             .expect("the private socket of systemd answers while the boot runs")
     }
 
-    fn restore_status_output(&self) -> Result<(), LinkError> {
-        Ok(change_status_output_now(StatusOutput::Configured)?)
+    async fn restore_status_output(&self) -> Result<(), LinkError> {
+        Ok(change_status_output(StatusOutput::Configured).await?)
     }
 
-    fn silence_status_output(&self) -> Result<(), LinkError> {
-        Ok(change_status_output_now(StatusOutput::Silent)?)
+    async fn silence_status_output(&self) -> Result<(), LinkError> {
+        Ok(change_status_output(StatusOutput::Silent).await?)
     }
 
     async fn quiet_status_output_during<Outer: From<LinkError>>(

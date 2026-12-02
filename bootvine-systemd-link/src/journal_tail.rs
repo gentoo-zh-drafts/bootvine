@@ -5,7 +5,6 @@ use std::{
 };
 
 use sdjournal::{EntryRef, Journal, JournalConfig, LiveJournal, LiveSubscription, SdJournalError};
-use tokio::task::spawn_blocking;
 use tracing::warn;
 
 use crate::bootvine_runs::RunRecordError;
@@ -52,19 +51,11 @@ enum JournalGrowth {
     DeadlinePassed,
 }
 
-pub(crate) async fn settled_unit_messages(
-    unit: String,
-    wanted: usize,
-    patience: Duration,
-) -> Vec<String> {
-    spawn_blocking(move || {
-        read_settled_messages(&unit, wanted, Instant::now() + patience).unwrap_or_else(|error| {
-            warn!(unit = %unit, error = %error, "could not read the journal of the unit");
-            Vec::new()
-        })
+pub(crate) fn settled_unit_messages(unit: &str, wanted: usize, patience: Duration) -> Vec<String> {
+    read_settled_messages(unit, wanted, Instant::now() + patience).unwrap_or_else(|error| {
+        warn!(unit = %unit, error = %error, "could not read the journal of the unit");
+        Vec::new()
     })
-    .await
-    .expect("reading the journal does not panic")
 }
 
 fn read_settled_messages(

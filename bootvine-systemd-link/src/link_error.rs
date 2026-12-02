@@ -17,8 +17,6 @@ pub(crate) enum LinkFailure {
     UnknownObject,
     #[error("connecting to the private socket of systemd: {0}")]
     PrivateSocket(io::Error),
-    #[error("starting a runtime to reach systemd: {0}")]
-    CallRuntime(io::Error),
     #[error("the service manager closed the connection")]
     Disconnected,
     #[error("the service manager did not answer in time")]

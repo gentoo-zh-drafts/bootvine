@@ -1,0 +1,7 @@
+id: map-into-ok
+valid:
+  - "fn names(units: &[Unit]) -> Vec<String> { units.iter().map(name).collect() }"
+  - "fn keys(drained: io::Result<Vec<Event>>) -> io::Result<Vec<Key>> { drained.map(|events| keys_of(&events)) }"
+invalid:
+  - "fn ticks() { forward(frame_inputs().map(Ok), mailbox) }"
+  - "fn ticks() { stream::iter(items).map(Ok::<Item, LinkFailure>) }"

@@ -27,19 +27,19 @@ pub trait ServiceManager: Clone + 'static {
         phase: Phase,
         scope: Scope,
         root: RootRequest,
-    ) -> impl Stream<Item = Result<Vec<BootChange>, Self::ManagerError>> + 'static;
+    ) -> impl Stream<Item = Result<Vec<BootChange>, Self::ManagerError>> + use<Self>;
 
-    fn password_requests(&self) -> impl Stream<Item = Vec<PasswordRequest>> + 'static;
+    fn password_requests(&self) -> impl Stream<Item = Vec<PasswordRequest>> + use<Self>;
 
     fn password_abandoned(
         &self,
         deadline: PromptDeadline,
         asker: PromptAsker,
-    ) -> impl Future<Output = ()> + 'static;
+    ) -> impl Future<Output = ()> + use<Self>;
 
     fn console_prompt(&self) -> ConsolePrompt;
 
-    fn console_prompts(&self) -> impl Stream<Item = ConsolePrompt> + 'static;
+    fn console_prompts(&self) -> impl Stream<Item = ConsolePrompt> + use<Self>;
 
     fn answer_password(&self, answer: PasswordAnswer) -> impl Future<Output = io::Result<()>>;
 
@@ -47,9 +47,9 @@ pub trait ServiceManager: Clone + 'static {
 
     fn display_manager(&self) -> impl Future<Output = DisplayManager>;
 
-    fn restore_status_output(&self) -> Result<(), Self::ManagerError>;
+    fn restore_status_output(&self) -> impl Future<Output = Result<(), Self::ManagerError>>;
 
-    fn silence_status_output(&self) -> Result<(), Self::ManagerError>;
+    fn silence_status_output(&self) -> impl Future<Output = Result<(), Self::ManagerError>>;
 
     fn quiet_status_output_during<Outer: From<Self::ManagerError>>(
         &self,

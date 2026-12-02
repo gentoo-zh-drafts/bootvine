@@ -1,7 +1,10 @@
 use std::{
-    collections::VecDeque,
-    future::poll_fn,
+    future::{Future, pending, poll_fn},
     io::{self, Write},
+    iter,
+    ops::ControlFlow,
+    path::PathBuf,
+    pin::pin,
     task::{Context, Poll},
     time::Duration,
 };
@@ -11,6 +14,7 @@ use bootvine_screen::{
     screen_components::{
         console_claim::Refresh,
         handover::Handover,
+        password_request::{PromptAsker, PromptDeadline},
         screen_application::{
             Command, Message, Model, ScreenView, Subscription, subscriptions, update, view,
         },
@@ -22,11 +26,7 @@ use crossterm::{
     style::ResetColor,
     terminal::{Clear, ClearType, size},
 };
-use futures::{
-    StreamExt,
-    future::LocalBoxFuture,
-    stream::{FuturesUnordered, LocalBoxStream},
-};
+use futures::{FutureExt, Stream, StreamExt, stream::FuturesUnordered};
 use ratatui::{
     Terminal,
     backend::{Backend, CrosstermBackend},
@@ -34,127 +34,122 @@ use ratatui::{
     layout::Rect,
     widgets::Widget,
 };
+use tokio::time::sleep;
 
-use crate::console_session::run_error::RunError;
+use crate::console_session::{run_error::RunError, stream_sources::FRAME_INTERVAL};
 
 const INPUT_BATCH: usize = 64;
 const PROJECTION_REFRESH: Duration = Duration::from_millis(100);
 const ROWS_LEFT_FOR_SHELL: u16 = 8;
 
-pub enum Performed {
+pub enum Performed<Finishing> {
     Now(Vec<Message>),
-    Later(LocalBoxFuture<'static, Vec<Message>>),
+    Later(Finishing),
+}
+
+pub struct ScreenInputs<Batches, Messages> {
+    pub batches: Batches,
+    pub messages: Messages,
 }
 
 pub trait ScreenRuntime {
-    fn perform(&mut self, command: Command) -> Performed;
-    fn subscribe(
+    fn perform(
         &mut self,
-        subscription: &Subscription,
-    ) -> LocalBoxStream<'static, Result<Message, RunError>>;
+        command: Command,
+    ) -> Performed<impl Future<Output = Vec<Message>> + use<Self>>;
+    fn inputs(
+        &self,
+    ) -> Result<
+        ScreenInputs<
+            impl Stream<Item = Result<Vec<Message>, RunError>> + use<Self>,
+            impl Stream<Item = Message> + use<Self>,
+        >,
+        RunError,
+    >;
+    fn abandonment(
+        &self,
+        deadline: PromptDeadline,
+        asker: PromptAsker,
+    ) -> impl Future<Output = ()> + use<Self>;
     fn now(&self) -> Duration;
     fn drawn(&mut self) {}
 }
 
-enum SubscriptionSource {
-    Running(LocalBoxStream<'static, Result<Message, RunError>>),
-    Exhausted,
+#[derive(PartialEq, Eq)]
+enum WatchedRequest {
+    Asked {
+        file: PathBuf,
+        deadline: PromptDeadline,
+        asker: PromptAsker,
+    },
+    Nothing,
 }
 
-struct ActiveSubscription {
-    subscription: Subscription,
-    source: SubscriptionSource,
-}
-
-enum SourcePoll {
-    Delivered,
-    Waiting,
-    Ended,
-}
-
-#[derive(Default)]
-struct SubscriptionSet {
-    active: Vec<ActiveSubscription>,
-    next_start: usize,
-}
-
-impl SubscriptionSet {
-    fn sync(&mut self, wanted: Vec<Subscription>, runtime: &mut impl ScreenRuntime) {
-        self.active
-            .retain(|active| wanted.contains(&active.subscription));
-        wanted.into_iter().for_each(|subscription| {
-            if !self
-                .active
-                .iter()
-                .any(|active| active.subscription == subscription)
-            {
-                let source = SubscriptionSource::Running(runtime.subscribe(&subscription));
-                self.active.push(ActiveSubscription {
-                    subscription,
-                    source,
-                });
-            }
-        });
-    }
-
-    fn drain_source(
-        source: &mut LocalBoxStream<'static, Result<Message, RunError>>,
-        context: &mut Context<'_>,
-        ready: &mut Vec<Result<Message, RunError>>,
-    ) -> SourcePoll {
-        while ready.len() < INPUT_BATCH {
-            match source.poll_next_unpin(context) {
-                Poll::Ready(Some(message)) => ready.push(message),
-                Poll::Ready(None) => return SourcePoll::Ended,
-                Poll::Pending => return SourcePoll::Waiting,
-            }
-        }
-        SourcePoll::Delivered
-    }
-
-    fn poll_ready_messages(
-        &mut self,
-        context: &mut Context<'_>,
-        commands: &mut PendingCommands,
-    ) -> Poll<Vec<Result<Message, RunError>>> {
-        let count = self.active.len();
-        let mut ready = Vec::new();
-        commands.poll_finished(context, &mut ready);
-        for offset in 0..count {
-            let active = &mut self.active[(self.next_start + offset) % count];
-            let SubscriptionSource::Running(source) = &mut active.source else {
-                continue;
-            };
-            match Self::drain_source(source, context, &mut ready) {
-                SourcePoll::Ended => active.source = SubscriptionSource::Exhausted,
-                SourcePoll::Delivered => break,
-                SourcePoll::Waiting => {}
-            }
-        }
-        self.next_start = (self.next_start + 1) % count.max(1);
-        if ready.is_empty() {
-            Poll::Pending
-        } else {
-            Poll::Ready(ready)
-        }
+impl From<&[Subscription]> for WatchedRequest {
+    fn from(subscriptions: &[Subscription]) -> Self {
+        subscriptions
+            .iter()
+            .find_map(|subscription| match subscription {
+                Subscription::AbandonmentOf {
+                    file,
+                    deadline,
+                    asker,
+                } => Some(Self::Asked {
+                    file: file.clone(),
+                    deadline: *deadline,
+                    asker: *asker,
+                }),
+                Subscription::FrameTicks | Subscription::DeadlineAt(_) => None,
+            })
+            .unwrap_or(Self::Nothing)
     }
 }
 
-#[derive(Default)]
-struct PendingCommands {
-    running: FuturesUnordered<LocalBoxFuture<'static, Vec<Message>>>,
+struct Wakeup {
+    after: Duration,
+    message: Message,
 }
 
-impl PendingCommands {
-    fn poll_finished(
-        &mut self,
-        context: &mut Context<'_>,
-        ready: &mut Vec<Result<Message, RunError>>,
-    ) {
-        while let Poll::Ready(Some(messages)) = self.running.poll_next_unpin(context) {
-            ready.extend(messages.into_iter().map(Ok));
-        }
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a deadline already behind the clock passes at once"
+)]
+fn scheduled_wakeup(subscription: &Subscription, now: Duration) -> Option<Wakeup> {
+    match subscription {
+        Subscription::FrameTicks => Some(Wakeup {
+            after: FRAME_INTERVAL,
+            message: Message::Tick,
+        }),
+        Subscription::DeadlineAt(deadline) => Some(Wakeup {
+            after: deadline.saturating_sub(now),
+            message: Message::DeadlinePassed,
+        }),
+        Subscription::AbandonmentOf { .. } => None,
     }
+}
+
+async fn next_wakeup(subscriptions: &[Subscription], now: Duration) -> Message {
+    let earliest = subscriptions
+        .iter()
+        .filter_map(|subscription| scheduled_wakeup(subscription, now))
+        .min_by_key(|wakeup| wakeup.after);
+    match earliest {
+        Some(wakeup) => {
+            sleep(wakeup.after).await;
+            wakeup.message
+        }
+        None => pending().await,
+    }
+}
+
+fn ready_items<Source: Stream + Unpin>(
+    source: &mut Source,
+    context: &mut Context<'_>,
+) -> impl Iterator<Item = Source::Item> {
+    iter::from_fn(move || match source.poll_next_unpin(context) {
+        Poll::Ready(arrived) => arrived,
+        Poll::Pending => None,
+    })
 }
 
 enum ProjectionCache {
@@ -190,6 +185,45 @@ impl ProjectionCache {
     }
 }
 
+enum WatchContinuation {
+    Continues,
+    Ended,
+}
+
+fn deliver_messages<Runtime: ScreenRuntime, Finishing>(
+    model: &mut Model,
+    runtime: &mut Runtime,
+    perform: &impl Fn(&mut Runtime, Command) -> Performed<Finishing>,
+    pending_commands: &FuturesUnordered<Finishing>,
+    messages: Vec<Message>,
+) -> WatchContinuation {
+    if messages.is_empty() {
+        return WatchContinuation::Continues;
+    }
+    let followed_up = messages
+        .into_iter()
+        .try_fold(Vec::new(), |mut follow_ups, message| {
+            update(model, message, runtime.now())
+                .into_iter()
+                .for_each(|command| match perform(runtime, command) {
+                    Performed::Now(answers) => follow_ups.extend(answers),
+                    Performed::Later(finishing) => pending_commands.push(finishing),
+                });
+            match model.handover {
+                Handover::Ended(_) => ControlFlow::Break(()),
+                Handover::Watching
+                | Handover::HandingOver { .. }
+                | Handover::SettlingForShell { .. } => ControlFlow::Continue(follow_ups),
+            }
+        });
+    match followed_up {
+        ControlFlow::Break(()) => WatchContinuation::Ended,
+        ControlFlow::Continue(follow_ups) => {
+            deliver_messages(model, runtime, perform, pending_commands, follow_ups)
+        }
+    }
+}
+
 pub async fn run_screen<Runtime: ScreenRuntime, Console: Backend>(
     model: &mut Model,
     runtime: &mut Runtime,
@@ -198,33 +232,74 @@ pub async fn run_screen<Runtime: ScreenRuntime, Console: Backend>(
 where
     RunError: From<Console::Error>,
 {
-    let mut active_subscriptions = SubscriptionSet::default();
-    let mut pending_commands = PendingCommands::default();
+    let ScreenInputs { batches, messages } = runtime.inputs()?;
+    let mut batches = pin!(batches.fuse());
+    let mut messages = pin!(messages.fuse());
+    let mut pending_commands = FuturesUnordered::new();
+    let mut watched_request = WatchedRequest::Nothing;
+    let mut abandonment = pin!(pending().left_future());
     let mut projection = ProjectionCache::Stale;
     loop {
-        active_subscriptions.sync(subscriptions(model), runtime);
-        let batch = poll_fn(|context| {
-            active_subscriptions.poll_ready_messages(context, &mut pending_commands)
-        })
-        .await;
-        let mut queue = VecDeque::from(batch);
-        while let Some(arrival) = queue.pop_front() {
-            let message = arrival?;
-            if matches!(message, Message::Boot(_)) {
-                projection = ProjectionCache::Stale;
-            }
-            let commands = update(model, message, runtime.now());
-            commands
-                .into_iter()
-                .for_each(|command| match runtime.perform(command) {
-                    Performed::Now(messages) => queue.extend(messages.into_iter().map(Ok)),
-                    Performed::Later(finishing) => pending_commands.running.push(finishing),
-                });
-            if matches!(model.handover, Handover::Ended(_)) {
-                return Ok(());
-            }
+        let wanted = subscriptions(model);
+        let wanted_request = WatchedRequest::from(wanted.as_slice());
+        if wanted_request != watched_request {
+            watched_request = wanted_request;
+            abandonment.set(match &watched_request {
+                WatchedRequest::Asked {
+                    deadline, asker, ..
+                } => runtime.abandonment(*deadline, *asker).right_future(),
+                WatchedRequest::Nothing => pending().left_future(),
+            });
         }
-        draw_screen(model, runtime, terminal, &mut projection)?;
+        let mut wakeup = pin!(next_wakeup(&wanted, runtime.now()));
+        let arrived = poll_fn(|context| -> Poll<Result<Vec<Message>, RunError>> {
+            let mut arrived: Vec<_> = ready_items(&mut pending_commands, context)
+                .flatten()
+                .collect();
+            let delivered: Result<(), RunError> =
+                ready_items(&mut batches, context).try_for_each(|batch| {
+                    arrived.extend(batch?);
+                    Ok(())
+                });
+            if let Err(error) = delivered {
+                return Poll::Ready(Err(error));
+            }
+            arrived.extend(ready_items(&mut messages, context).take(INPUT_BATCH));
+            if let WatchedRequest::Asked { file, .. } = &watched_request
+                && abandonment.as_mut().poll(context).is_ready()
+            {
+                arrived.push(Message::PromptAbandoned(file.clone()));
+                abandonment.set(pending().left_future());
+            }
+            if let Poll::Ready(message) = wakeup.as_mut().poll(context) {
+                arrived.push(message);
+            }
+            if arrived.is_empty() {
+                Poll::Pending
+            } else {
+                Poll::Ready(Ok(arrived))
+            }
+        })
+        .await?;
+        if arrived
+            .iter()
+            .any(|message| matches!(message, Message::Boot(_)))
+        {
+            projection = ProjectionCache::Stale;
+        }
+        let continuation = deliver_messages(
+            model,
+            runtime,
+            &Runtime::perform,
+            &pending_commands,
+            arrived,
+        );
+        match continuation {
+            WatchContinuation::Continues => {
+                draw_screen(model, runtime, terminal, &mut projection)?;
+            }
+            WatchContinuation::Ended => return Ok(()),
+        }
     }
 }
 

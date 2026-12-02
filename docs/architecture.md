@@ -408,13 +408,15 @@ Everything runs on one thread, shaped as an
   `Command`s to carry out. It reads no files, devices or clocks; the time
   arrives with it.
 - **`view(model)`** renders the frame, the shell summary or nothing.
-- **`subscriptions(model)`** lists the `Subscription`s the model needs. After
-  every update the loop compares that list with what runs, starts what is new
-  and drops what is no longer wanted.
+- **`subscriptions(model)`** lists the `Subscription`s that depend on the model:
+  the next frame, the next deadline and the abandonment of the password request
+  on screen. The loop turns the first two into one sleep per iteration.
 
-A runtime carries out commands and turns subscriptions into streams of
-messages. The live runtime does it with syscalls and the bus; the scripted
-demos have their own runtime that plays a script through the same messages.
+A runtime carries out commands and merges the inputs that run the whole time,
+such as the boot feed and the keys, into two streams: one whose items can fail
+and one whose items cannot. The live runtime does it with syscalls and the bus;
+the scripted demos have their own runtime that plays a script through the same
+messages. An error in a stream ends the loop, which returns it.
 A command's result comes back as a message, such as `AskShellStarting`
 answered by `ShellQueryAnswered`.
 
@@ -461,13 +463,12 @@ asks of an init system. Each link crate implements it directly:
 - **Plain calls** for what is known at once: the vocabulary, the starting
   phase, whether a prompt shows right now.
 
-Errors are the link's own typed `Failure`; the boot stream carries
-`WatchFailure`, the screen's message for a lost feed. Nothing crosses the
-boundary boxed: the screen loop boxes once, when it stores a subscription's
-stream or a command's future next to the others.
+Errors are the link's own `ManagerError`, also for a lost boot feed. No stream
+or future is boxed and no channel lies between them: the loop pins the merged
+streams on its stack and polls them in one place.
 
 Commands that ask the init system something return `Performed::Later` with a
-future; the loop polls those beside the subscriptions and feeds their messages
+future; the loop polls those beside the inputs and feeds their messages
 back to `update`. Console commands stay `Performed::Now`, so their effects keep
 their order.
 

@@ -4,7 +4,6 @@ use std::{
     io, mem,
     num::NonZeroUsize,
     pin::pin,
-    thread,
     time::Duration,
 };
 
@@ -23,7 +22,6 @@ use futures::{
 use serde::{Deserialize, Serialize};
 use tokio::{
     net::UnixStream,
-    runtime::Builder as RuntimeBuilder,
     signal::unix::{Signal as OsSignal, SignalKind, signal},
     time::timeout,
 };
@@ -237,55 +235,30 @@ async fn termination_or_boot_finish(terminated: impl Future<Output = ()>) {
 pub(crate) async fn restore_status_after_watch<Failure: From<LinkError>>(
     watch: impl Future<Output = Result<StatusRelease, Failure>>,
 ) -> Result<(), Failure> {
-    let silenced_status = SilencedStatus;
     let terminated = termination_request(signal(SignalKind::terminate()));
     match watch.await {
-        Ok(StatusRelease::Immediately) => silenced_status.restore()?,
-        Ok(StatusRelease::AtShutdown) => {
-            termination_or_boot_finish(terminated).await;
-            mem::forget(silenced_status);
+        Ok(StatusRelease::Immediately) => {
+            change_status_output(StatusOutput::Configured)
+                .await
+                .map_err(LinkError::from)?;
         }
+        Ok(StatusRelease::AtShutdown) => termination_or_boot_finish(terminated).await,
         Err(watch_error) => {
             termination_or_boot_finish(terminated).await;
-            drop(silenced_status);
+            if let Err(error) = change_status_output(StatusOutput::Configured).await {
+                error!(error = %error, "could not restore the status output of systemd");
+            }
             return Err(watch_error);
         }
     }
     Ok(())
 }
 
-struct SilencedStatus;
-
-impl SilencedStatus {
-    fn restore(self) -> Result<(), LinkError> {
-        mem::forget(self);
-        Ok(change_status_output_now(StatusOutput::Configured)?)
-    }
-}
-
-impl Drop for SilencedStatus {
-    fn drop(&mut self) {
-        if let Err(error) = change_status_output_now(StatusOutput::Configured) {
-            error!(error = %error, "could not restore the status output of systemd");
-        }
-    }
-}
-
-pub(crate) fn change_status_output_now(output: StatusOutput) -> Result<(), LinkFailure> {
-    thread::spawn(move || {
-        RuntimeBuilder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(LinkFailure::CallRuntime)?
-            .block_on(async {
-                BusConnection::open(Scope::System)
-                    .await?
-                    .change_status_output(output)
-                    .await
-            })
-    })
-    .join()
-    .expect("changing the status output of systemd does not panic")
+pub(crate) async fn change_status_output(output: StatusOutput) -> Result<(), LinkFailure> {
+    BusConnection::open(Scope::System)
+        .await?
+        .change_status_output(output)
+        .await
 }
 
 async fn private_socket_connection() -> Result<Connection, LinkFailure> {

@@ -17,13 +17,11 @@ use rustix::{
 use tokio::{
     io::{Interest, unix::AsyncFd},
     signal::unix::{SignalKind, signal},
-    time::{MissedTickBehavior, interval},
 };
 use tracing::info;
 
 use crate::console_session::{
     resume_console::{RESUME_CONSOLE_DIRECTORY, resume_marker_presence},
-    run_error::RunError,
     stable_descriptor_registration::{StableDescriptor, register_descriptor},
 };
 
@@ -167,12 +165,6 @@ pub fn resume_marker_inputs() -> impl Stream<Item = Message> {
         .left_stream()
 }
 
-pub fn frame_inputs() -> impl Stream<Item = Message> {
-    let mut ticks = interval(FRAME_INTERVAL);
-    ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    stream::poll_fn(move |context| ticks.poll_tick(context).map(|_| Some(Message::Tick)))
-}
-
 fn items_when_readable<Source: StableDescriptor, Item>(
     source: Source,
     read: impl Fn(&Source) -> Item,
@@ -219,23 +211,18 @@ fn key_press_of(event: &Event) -> Option<KeyPress> {
     })
 }
 
-fn terminal_inputs(drained: io::Result<Vec<Event>>) -> Vec<Result<Message, RunError>> {
-    match drained {
-        Ok(events) => events
-            .iter()
-            .filter_map(key_press_of)
-            .map(Message::KeyPressed)
-            .map(Ok)
-            .collect(),
-        Err(error) => vec![Err(error.into())],
-    }
+fn key_messages(events: &[Event]) -> Vec<Message> {
+    events
+        .iter()
+        .filter_map(key_press_of)
+        .map(Message::KeyPressed)
+        .collect()
 }
 
-pub fn key_inputs() -> io::Result<impl Stream<Item = Result<Message, RunError>>> {
+pub fn key_inputs() -> io::Result<impl Stream<Item = io::Result<Vec<Message>>>> {
     Ok(
         items_when_readable(io::stdin(), |_| drain_terminal_events())?
-            .map(terminal_inputs)
-            .flat_map(stream::iter),
+            .map(|drained| drained.map(|events| key_messages(&events))),
     )
 }
 

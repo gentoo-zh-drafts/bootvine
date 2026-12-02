@@ -1,0 +1,11 @@
+id: map-into-ok
+language: rust
+severity: error
+message: Wrapping every item in Ok claims a step can fail when it cannot, and the Result is easily dropped later.
+note: Keep infallible streams and iterators infallible, and carry the Result only from the step that produces it.
+files:
+  - "*/src/**/*.rs"
+rule:
+  any:
+    - pattern: $SOURCE.map(Ok)
+    - pattern: $SOURCE.map(Ok::<$ITEM, $ERROR>)

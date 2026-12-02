@@ -2,7 +2,7 @@ use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
     env,
-    future::ready,
+    future::{Future, Ready, pending},
     iter::once,
     mem,
     path::PathBuf,
@@ -13,8 +13,8 @@ use std::{
 use bootvine::console_session::{
     monotonic_clock::monotonic_now,
     run_error::RunError,
-    screen_loop::{Performed, ScreenRuntime, run_screen},
-    stream_sources::{frame_inputs, key_inputs},
+    screen_loop::{Performed, ScreenInputs, ScreenRuntime, run_screen},
+    stream_sources::{FRAME_INTERVAL, key_inputs},
 };
 use bootvine_screen::{
     boot_model::{
@@ -30,20 +30,16 @@ use bootvine_screen::{
             PasswordRequest, PromptAsker, PromptDeadline, RequestHint, TypingDisplay,
         },
         prompt::Prompt,
-        screen_application::{Command, Message, Model, Subscription},
+        screen_application::{Command, Message, Model},
     },
     screen_settings::{color_scheme::ColorChoice, config_file::Timing, font_glyphs::Glyphs},
 };
 use bootvine_systemd_link::{systemd_unit_facts, systemd_vocabulary};
-use futures::{FutureExt, StreamExt, stream, stream::LocalBoxStream};
+use futures::{Stream, StreamExt, stream};
 use ratatui::DefaultTerminal;
-use tokio::{
-    runtime::Builder,
-    time::{interval, sleep},
-};
+use tokio::{runtime::Builder, time::interval};
 
 const FINAL_FRAME: Duration = Duration::from_secs(3);
-const FRAME_TICK: Duration = Duration::from_millis(16);
 
 pub const DEMO_PASSPHRASE: &str = "demo";
 const DEMO_PASSPHRASE_HINT: &str = "This demo unlocks with the passphrase \"demo\"";
@@ -552,8 +548,11 @@ fn demo_now(epoch: Duration) -> Duration {
 }
 
 impl ScreenRuntime for DemoRuntime {
-    fn perform(&mut self, command: Command) -> Performed {
-        Performed::Now(match command {
+    fn perform(
+        &mut self,
+        command: Command,
+    ) -> Performed<impl Future<Output = Vec<Message>> + use<>> {
+        Performed::<Ready<_>>::Now(match command {
             Command::SendAnswer { file, answer } => {
                 let mut boot = self.boot.borrow_mut();
                 boot.script
@@ -573,42 +572,33 @@ impl ScreenRuntime for DemoRuntime {
         })
     }
 
-    fn subscribe(
-        &mut self,
-        subscription: &Subscription,
-    ) -> LocalBoxStream<'static, Result<Message, RunError>> {
+    fn inputs(
+        &self,
+    ) -> Result<
+        ScreenInputs<
+            impl Stream<Item = Result<Vec<Message>, RunError>> + use<>,
+            impl Stream<Item = Message> + use<>,
+        >,
+        RunError,
+    > {
         let epoch = self.epoch;
-        match subscription {
-            Subscription::BootFeed => {
-                let boot = Rc::clone(&self.boot);
-                let mut ticks = interval(FRAME_TICK);
-                stream::poll_fn(move |context| ticks.poll_tick(context).map(|_| Some(())))
-                    .flat_map(move |()| stream::iter(boot.borrow_mut().advance(demo_now(epoch))))
-                    .map(Ok)
-                    .boxed_local()
-            }
-            Subscription::Keys => match key_inputs() {
-                Ok(keys) => keys.boxed_local(),
-                Err(error) => stream::once(ready(Err(error.into()))).boxed_local(),
-            },
-            Subscription::FrameTicks => frame_inputs().map(Ok).boxed_local(),
-            Subscription::DeadlineAt(deadline) => {
-                let passing = match deadline.checked_sub(demo_now(epoch)) {
-                    Some(remaining) => sleep(remaining).left_future(),
-                    None => ready(()).right_future(),
-                };
-                stream::once(passing.map(|()| Message::DeadlinePassed))
-                    .map(Ok)
-                    .boxed_local()
-            }
-            Subscription::Termination
-            | Subscription::PasswordRequests
-            | Subscription::ConsolePrompts
-            | Subscription::AbandonmentOf { .. }
-            | Subscription::TerminalSwitches
-            | Subscription::ResumeMarker
-            | Subscription::ConsoleWrites => stream::pending().map(Ok).boxed_local(),
-        }
+        let boot = Rc::clone(&self.boot);
+        let mut ticks = interval(FRAME_INTERVAL);
+        let boot_messages =
+            stream::poll_fn(move |context| ticks.poll_tick(context).map(|_| Some(())))
+                .flat_map(move |()| stream::iter(boot.borrow_mut().advance(demo_now(epoch))));
+        Ok(ScreenInputs {
+            batches: key_inputs()?.map(|batch| batch.map_err(RunError::from)),
+            messages: boot_messages,
+        })
+    }
+
+    fn abandonment(
+        &self,
+        _deadline: PromptDeadline,
+        _asker: PromptAsker,
+    ) -> impl Future<Output = ()> + use<> {
+        pending()
     }
 
     fn now(&self) -> Duration {

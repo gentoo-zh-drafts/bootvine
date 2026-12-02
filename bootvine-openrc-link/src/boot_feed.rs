@@ -344,6 +344,7 @@ mod tests {
         env, fs,
         os::unix::fs::symlink,
         path::{Path, PathBuf},
+        pin::pin,
         process,
     };
 
@@ -581,7 +582,7 @@ mod tests {
             .build()
             .expect("a test runtime starts");
         runtime.block_on(async {
-            let mut batches = Box::pin(boot_change_stream(scratch.paths(), Phase::Host));
+            let mut batches = pin!(boot_change_stream(scratch.paths(), Phase::Host));
             let opening = next_batch(&mut batches).await;
             assert_eq!(queued_units(&opening), BOOT_RUNLEVEL_NAMES);
             scratch.mark("starting", "sshd");

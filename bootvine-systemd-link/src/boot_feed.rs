@@ -1,6 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
-    iter::once,
+    iter::{self, once},
     pin::pin,
     process,
     time::{Duration, Instant},
@@ -11,13 +11,16 @@ use bootvine_screen::boot_model::{
     RootRequest, Scope, UnitDescription, UnitFacts, UnitTimeouts,
 };
 use futures::{
-    FutureExt, Stream, StreamExt, TryStreamExt,
-    future::{BoxFuture, Either, select},
+    FutureExt, Stream, StreamExt,
+    future::{Either, select},
     stream,
     stream::FuturesUnordered,
 };
 use rustix::io::Errno;
-use tokio::time::sleep;
+use tokio::{
+    task::{JoinHandle, spawn_blocking},
+    time::sleep,
+};
 use tracing::{debug, info, warn};
 use zbus::OwnedObjectPath;
 
@@ -39,6 +42,7 @@ use crate::{
 const RECONNECT_PATIENCE: Duration = Duration::from_secs(60);
 const JOURNAL_SETTLING_PATIENCE: Duration = Duration::from_secs(1);
 const LOG_LINES_KEPT: usize = 6;
+const JOURNAL_READ_PANICKED: &str = "reading the journal does not panic";
 const SWITCH_ROOT_UNIT: &str = "initrd-switch-root.service";
 const SHUTDOWN_ROOTS: [&str; 5] = [
     "poweroff.target",
@@ -121,6 +125,16 @@ fn queued_units(signals: &[Signal]) -> impl Iterator<Item = &str> {
 
 pub(crate) type FeedBatch = Result<Vec<BootChange>, LinkError>;
 
+fn spawn_explanation(unit: String, reason: String) -> JoinHandle<BootChange> {
+    spawn_blocking(move || {
+        let log_lines = settled_unit_messages(&unit, LOG_LINES_KEPT, JOURNAL_SETTLING_PATIENCE);
+        BootChange::ExplainFailure {
+            unit,
+            cause: FailureCause { reason, log_lines },
+        }
+    })
+}
+
 fn connected_inputs(changes: Vec<BootChange>) -> Vec<FeedBatch> {
     (!changes.is_empty())
         .then_some(Ok(changes))
@@ -136,7 +150,7 @@ struct BootTracker {
     explained_failures: HashSet<String>,
     units_in_failed_state: HashSet<String>,
     root_switch: RootSwitch,
-    pending_journal_reads: FuturesUnordered<BoxFuture<'static, BootChange>>,
+    pending_journal_reads: FuturesUnordered<JoinHandle<BootChange>>,
 }
 
 struct BusFeed {
@@ -257,7 +271,7 @@ impl BootTracker {
         )
         .await
         {
-            Either::Right((Some(change), _)) => vec![change],
+            Either::Right((Some(read), _)) => vec![read.expect(JOURNAL_READ_PANICKED)],
             Either::Left(_) | Either::Right((None, _)) => Vec::new(),
         }
     }
@@ -308,20 +322,18 @@ impl BootTracker {
         step: impl AsyncFn(&mut Self, &mut BusConnection, Item) -> Result<Vec<BootChange>, LinkFailure>,
     ) -> Result<Vec<BootChange>, LinkFailure> {
         let step = &step;
+        let opening = FeedProgress {
+            tracker: self,
+            connection,
+            changes: Vec::new(),
+        };
         let progress = stream::iter(items)
-            .map(Ok::<Item, LinkFailure>)
-            .try_fold(
-                FeedProgress {
-                    tracker: self,
-                    connection,
-                    changes: Vec::new(),
-                },
-                |mut progress, item| async move {
-                    let changes = step(progress.tracker, progress.connection, item).await?;
-                    progress.changes.extend(changes);
-                    Ok(progress)
-                },
-            )
+            .fold(Ok(opening), |progress, item| async move {
+                let mut progress: FeedProgress = progress?;
+                let changes = step(progress.tracker, progress.connection, item).await?;
+                progress.changes.extend(changes);
+                Ok::<_, LinkFailure>(progress)
+            })
             .await?;
         Ok(progress.changes)
     }
@@ -531,35 +543,15 @@ impl BootTracker {
             FailureReason::Explained(reason) => reason,
             FailureReason::Unexplained => fallback_reason.to_owned(),
         };
-        let settled_unit = unit.clone();
-        let settled_reason = reason.clone();
-        self.pending_journal_reads.push(
-            async move {
-                let log_lines = settled_unit_messages(
-                    settled_unit.clone(),
-                    LOG_LINES_KEPT,
-                    JOURNAL_SETTLING_PATIENCE,
-                )
-                .await;
-                BootChange::ExplainFailure {
-                    unit: settled_unit,
-                    cause: FailureCause {
-                        reason: settled_reason,
-                        log_lines,
-                    },
-                }
-            }
-            .boxed(),
-        );
+        self.pending_journal_reads
+            .push(spawn_explanation(unit.clone(), reason.clone()));
         Ok(Some(BootChange::ReasonFailure { unit, reason }))
     }
 
     fn finished_journal_reads(&mut self) -> Vec<BootChange> {
-        let mut finished_reads = Vec::new();
-        while let Some(Some(change)) = self.pending_journal_reads.next().now_or_never() {
-            finished_reads.push(change);
-        }
-        finished_reads
+        iter::from_fn(|| self.pending_journal_reads.next().now_or_never().flatten())
+            .map(|read| read.expect(JOURNAL_READ_PANICKED))
+            .collect()
     }
 
     fn boot_finished(&self) -> Vec<BootChange> {
@@ -641,6 +633,10 @@ pub(crate) fn boot_change_stream(
 #[cfg(test)]
 mod tests {
     use futures::future::{pending, ready};
+    use tokio::{
+        runtime::Builder,
+        task::{spawn, yield_now},
+    };
 
     use super::*;
 
@@ -701,25 +697,31 @@ mod tests {
 
     #[test]
     fn journal_reads_reach_the_screen_once_finished_without_holding_back_others() {
-        let mut tracker = host_tracker();
-        tracker.pending_journal_reads.push(pending().boxed());
-        tracker.pending_journal_reads.push(
-            ready(BootChange::ExplainFailure {
-                unit: "http-listener.service".to_owned(),
-                cause: FailureCause {
-                    reason: "exited with status 1".to_owned(),
-                    log_lines: vec!["port 80 already in use".to_owned()],
-                },
-            })
-            .boxed(),
-        );
-        let finished_reads = tracker.finished_journal_reads();
-        assert!(matches!(
-            finished_reads.as_slice(),
-            [BootChange::ExplainFailure { unit, cause }]
-                if unit == "http-listener.service" && cause.log_lines == ["port 80 already in use"]
-        ));
-        assert!(tracker.finished_journal_reads().is_empty());
-        assert_eq!(tracker.pending_journal_reads.len(), 1);
+        let runtime = Builder::new_current_thread()
+            .build()
+            .expect("a test runtime starts");
+        runtime.block_on(async {
+            let mut tracker = host_tracker();
+            tracker.pending_journal_reads.push(spawn(pending()));
+            tracker
+                .pending_journal_reads
+                .push(spawn(ready(BootChange::ExplainFailure {
+                    unit: "http-listener.service".to_owned(),
+                    cause: FailureCause {
+                        reason: "exited with status 1".to_owned(),
+                        log_lines: vec!["port 80 already in use".to_owned()],
+                    },
+                })));
+            yield_now().await;
+            let finished_reads = tracker.finished_journal_reads();
+            assert!(matches!(
+                finished_reads.as_slice(),
+                [BootChange::ExplainFailure { unit, cause }]
+                    if unit == "http-listener.service"
+                        && cause.log_lines == ["port 80 already in use"]
+            ));
+            assert!(tracker.finished_journal_reads().is_empty());
+            assert_eq!(tracker.pending_journal_reads.len(), 1);
+        });
     }
 }
