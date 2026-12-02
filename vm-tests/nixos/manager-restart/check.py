@@ -27,7 +27,6 @@ with subtest("failures after the restarts are explained"):
 assert viewer_pid() == first_pid, "the viewer did not survive the restarts of the manager"
 wait_for_show_status("no")
 release_boot()
-assert_no_panic()
 machine.succeed('test "$(systemctl show -p Result --value bootvine)" = success')
 
 with subtest("a forged run record does not crash the health report"):

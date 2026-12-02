@@ -14,3 +14,8 @@ def assert_no_panic():
     journal = bootvine_journal()
     print(journal)
     assert "panicked" not in journal, "bootvine panicked"
+
+
+def assert_no_panic_if_running():
+    if machine.booted:
+        assert_no_panic()

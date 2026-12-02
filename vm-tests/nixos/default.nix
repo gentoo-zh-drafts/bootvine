@@ -22,15 +22,6 @@ let
     kmscon-encrypted-volume = "the LUKS volume machine with bootvine drawn by kmscon in a TrueType font without Nerd Font glyphs";
   };
 
-  heldBootChecks = [
-    "manager-restart"
-    "leaving-early"
-    "console-interference"
-    "password-prompts"
-    "stage-two-emergency"
-    "soft-reboot"
-  ];
-
   machines = lib.mapAttrs (machineName: _: machineModule machineName) machineDescriptions;
 in
 {
@@ -49,40 +40,94 @@ in
     };
 
   checksFor =
-    pkgs:
-    lib.mapAttrs (
-      machineName: machine:
-      pkgs.testers.runNixOSTest (import ./${machineName}/check.nix { inherit machine pkgs; })
-    ) machines
-    // {
-      crash-recovery = pkgs.testers.runNixOSTest (
-        import ./crash-recovery/check.nix {
+    { pkgs, scriptedDemos }:
+    let
+      flowCheck = import ./flow-check.nix { inherit lib pkgs; };
+      heldBoot = [ ./shared/held-boot.nix ];
+      flows = {
+        slow-services = {
+          machine = machines.slow-services;
+          recording = "kept";
+        };
+        text-console = {
+          machine = machines.text-console;
+          recording = "kept";
+        };
+        encrypted-volume = {
           machine = machines.encrypted-volume;
-          inherit pkgs;
-        }
-      );
-      early-greeter-switch = pkgs.testers.runNixOSTest (
-        import ./early-greeter-switch/check.nix {
+          recording = "kept";
+        };
+        failed-unlock = {
+          machine = machines.failed-unlock;
+          recording = "kept";
+        };
+        failures = {
+          machine = machines.failures;
+          recording = "kept";
+        };
+        hibernate-resume = {
+          machine = machines.hibernate-resume;
+          timeoutSeconds = 1200;
+        };
+        plasma-session = {
+          machine = machines.plasma-session;
+          timeoutSeconds = 1800;
+        };
+        plasma-login = {
+          machine = machines.plasma-login;
+          timeoutSeconds = 1800;
+        };
+        kmscon-console = {
+          machine = machines.kmscon-console;
+          recording = "kept";
+          enableOCR = true;
+        };
+        kmscon-encrypted-volume = {
+          machine = machines.kmscon-encrypted-volume;
+          recording = "kept";
+          enableOCR = true;
+        };
+        kmscon-scripted-demo = {
+          machine = import ./kmscon-scripted-demo/machine.nix { inherit scriptedDemos; };
+          recording = "kept";
+        };
+        crash-recovery.machine = machines.encrypted-volume;
+        early-greeter-switch.machine = machines.text-console;
+        contested-switch.machine = machines.text-console;
+        soft-reboot.machine = machines.text-console;
+        manager-restart = {
           machine = machines.text-console;
-          inherit pkgs;
-        }
-      );
-    }
-    // lib.genAttrs heldBootChecks (
-      checkName:
-      pkgs.testers.runNixOSTest (
-        import ./${checkName}/check.nix {
+          checkModules = heldBoot;
+        };
+        leaving-early = {
           machine = machines.text-console;
-          inherit pkgs;
+          checkModules = heldBoot;
+        };
+        console-interference = {
+          machine = machines.text-console;
+          checkModules = heldBoot;
+        };
+        password-prompts = {
+          machine = machines.text-console;
+          checkModules = heldBoot;
+        };
+        stage-two-emergency = {
+          machine = machines.text-console;
+          checkModules = heldBoot;
+        };
+      };
+    in
+    lib.mapAttrs (
+      checkName: pair:
+      flowCheck (
+        pair
+        // {
+          inherit checkName;
+          flow = ./${checkName}/check.py;
+          checkModules =
+            (pair.checkModules or [ ])
+            ++ lib.optional (builtins.pathExists ./${checkName}/check-machine.nix) ./${checkName}/check-machine.nix;
         }
       )
-    )
-    // {
-      contested-switch = pkgs.testers.runNixOSTest (
-        import ./contested-switch/check.nix {
-          machine = machines.text-console;
-          inherit pkgs;
-        }
-      );
-    };
+    ) flows;
 }

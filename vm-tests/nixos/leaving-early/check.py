@@ -41,4 +41,3 @@ with subtest("a terminated viewer gives the console back"):
 with subtest("the boot still finishes under a fresh viewer"):
     restart_viewer()
     release_boot()
-assert_no_panic()

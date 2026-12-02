@@ -18,4 +18,3 @@ assert "essential-mount-check" in shown, "the failed unit is not in the summary"
 assert "superblock is corrupt" in shown, "the summary misses the failed unit's journal line"
 wait_for_show_status("yes")
 assert console_level() != "1", "the kernel level was not restored"
-assert_no_panic()

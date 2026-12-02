@@ -49,4 +49,3 @@ with subtest("a stopped viewer catches up"):
 assert_text_visible(font_has_512_glyphs=True)
 release_boot()
 assert console_level() != "1", "the kernel level was not restored"
-assert_no_panic()

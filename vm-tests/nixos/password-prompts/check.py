@@ -105,4 +105,3 @@ with subtest("a fresh viewer attaches once the prompt is answered"):
     wait_for_held_boot()
 
 release_boot()
-assert_no_panic()

@@ -34,5 +34,3 @@ with subtest("a reboot after the soft reboot shows the shutdown"):
     machine.connected = False
     wait_for_finished_boot()
     assert machine.succeed("cat /proc/sys/kernel/random/boot_id") != boot_id, "the kernel did not reboot"
-
-assert_no_panic()

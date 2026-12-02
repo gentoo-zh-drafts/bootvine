@@ -34,17 +34,11 @@ in
         }
       ) sampleMachines.machineDescriptions;
 
-      checks =
-        lib.mapAttrs' (machineName: check: lib.nameValuePair "vm-${machineName}" check) (
-          sampleMachines.checksFor pkgs
-        )
-        // {
-          vm-kmscon-scripted-demo = pkgs.testers.runNixOSTest (
-            import ../vm-tests/nixos/kmscon-scripted-demo/check.nix {
-              inherit pkgs;
-              scriptedDemos = config.packages.scripted-demos;
-            }
-          );
-        };
+      checks = lib.mapAttrs' (checkName: check: lib.nameValuePair "vm-${checkName}" check) (
+        sampleMachines.checksFor {
+          inherit pkgs;
+          scriptedDemos = config.packages.scripted-demos;
+        }
+      );
     };
 }
