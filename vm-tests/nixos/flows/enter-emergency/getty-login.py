@@ -1,16 +1,8 @@
-def emergency_message_shown(last_try):
-    shown = foreground_console_text()
-    if last_try:
-        print(shown)
-        print(bootvine_journal())
-    return "emergency mode" in shown or "root account is locked" in shown
-
-
 machine.start()
 wait_for_held_boot()
 machine.succeed("systemctl start --no-block essential-mount-check")
 wait_for_unit_state("emergency.service", "active", timeout_seconds=60)
-retry(emergency_message_shown, timeout_seconds=30)
+retry(lambda _: maintenance_shell_shown("emergency"), timeout_seconds=30)
 shown = foreground_console_text()
 print(shown)
 assert unit_state("bootvine") != "active", "bootvine still runs in emergency mode"

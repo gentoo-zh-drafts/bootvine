@@ -172,3 +172,8 @@ def assert_no_shutdown_status_on(terminal_name):
         f"systemd printed shutdown status {leaked_markers} on {terminal_name} before bootvine took the console:\n"
         f"{leaked_text}"
     )
+
+
+def maintenance_shell_shown(mode):
+    shown = foreground_console_text()
+    return f"{mode} mode" in shown or "root account is locked" in shown

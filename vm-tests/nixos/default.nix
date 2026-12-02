@@ -165,12 +165,19 @@ let
       machineName = "luks-volume";
       group = "quick";
     }
+    {
+      flow = "enter-rescue";
+      machineName = "getty-login";
+      group = "quick";
+      checkModules = heldBoot;
+    }
   ];
 
   flowDescriptions = {
     boot-to-login = "watch the boot, hand over to the login and watch the shutdown";
     boot-repeatedly = "reach the greeter on every boot";
     unlock-during-root-switch = "switch to the real root while a passphrase prompt is open";
+    enter-rescue = "reach the rescue shell in stage 2";
     unlock-volume = "type the passphrase bootvine asks for";
     fail-unlock = "mistype a passphrase and land in the emergency shell";
     kill-viewer = "unlock the volume after bootvine was killed";
