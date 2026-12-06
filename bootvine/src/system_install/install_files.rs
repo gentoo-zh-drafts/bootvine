@@ -108,8 +108,6 @@ pub struct InstallOptions {
         num_args = 0,
         default_value = "enable",
         default_missing_value = "leave-disabled",
-        hide_default_value = true,
-        hide_possible_values = true,
         help = "Leave the units disabled"
     )]
     activation: UnitActivation,

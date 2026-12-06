@@ -44,13 +44,13 @@ struct Cli {
     watch: WatchOptions,
 }
 
-#[derive(Clone, Copy, ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 enum WatchedScope {
     System,
     User,
 }
 
-#[derive(Clone, Copy, ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 enum WatchedRun {
     Boot,
     Shutdown,
@@ -63,8 +63,6 @@ struct WatchOptions {
         num_args = 0,
         default_value = "system",
         default_missing_value = "user",
-        hide_default_value = true,
-        hide_possible_values = true,
         help = "Watch the user service manager instead of PID 1"
     )]
     scope: WatchedScope,
@@ -73,8 +71,6 @@ struct WatchOptions {
         num_args = 0,
         default_value = "boot",
         default_missing_value = "shutdown",
-        hide_default_value = true,
-        hide_possible_values = true,
         help = "Follow a shutdown instead of a boot; started by bootvine-shutdown.service"
     )]
     request: WatchedRun,
@@ -285,4 +281,26 @@ fn watch_boot(options: WatchOptions) -> ExitCode {
         colors: config.colors,
     };
     report_outcome(run(&settings))
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::{CommandFactory, Parser};
+
+    use super::{Cli, WatchedRun, WatchedScope};
+
+    #[test]
+    fn command_line_definition_passes_clap_checks() {
+        Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn watch_flags_pick_their_variants() {
+        let defaults = Cli::try_parse_from(["bootvine"]).unwrap();
+        assert_eq!(defaults.watch.scope, WatchedScope::System);
+        assert_eq!(defaults.watch.request, WatchedRun::Boot);
+        let flagged = Cli::try_parse_from(["bootvine", "--user", "--shutdown"]).unwrap();
+        assert_eq!(flagged.watch.scope, WatchedScope::User);
+        assert_eq!(flagged.watch.request, WatchedRun::Shutdown);
+    }
 }
