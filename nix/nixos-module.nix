@@ -44,17 +44,22 @@ let
       }
     );
   };
+  fontFileCopyingPackage =
+    if canRunPackage then cfg.package else pkgs.buildPackages.callPackage ./package.nix { };
   kmsconFontFiles =
     pkgs.runCommand "bootvine-kmscon-fonts"
       {
-        nativeBuildInputs = [ pkgs.fontconfig ];
+        LD_LIBRARY_PATH = "${lib.getLib pkgs.buildPackages.fontconfig}/lib";
         FONTCONFIG_FILE = pkgs.makeFontsConf {
           fontDirectories = config.fonts.packages;
           impureFontDirectories = [ ];
           includes = [ "${config.environment.etc.fonts.source}/conf.d" ];
         };
       }
-      "${pkgs.writers.writeNu "kmscon-font-files" ./kmscon-font-files.nu} ${lib.escapeShellArg kmsconFontName} $out";
+      ''
+        export XDG_CACHE_HOME=$TMPDIR
+        ${lib.getExe fontFileCopyingPackage} copy-font-files ${lib.escapeShellArg kmsconFontName} $out
+      '';
   kmsconFontsConf = pkgs.makeFontsConf {
     fontDirectories = [ kmsconFontFiles ];
     impureFontDirectories = [ ];

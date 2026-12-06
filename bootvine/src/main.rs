@@ -1,5 +1,7 @@
 use std::{fmt::Display, io::ErrorKind, path::PathBuf, process::ExitCode, time::Duration};
 
+#[cfg(feature = "fontconfig")]
+use bootvine::system_install::initrd_font_files::{CopyFontFilesOptions, copy_font_files};
 use bootvine::{
     config_reading::{ConfigError, read_config_file},
     console_session::{
@@ -137,6 +139,13 @@ enum Command {
                  ended; run as ExecStopPost of the bootvine units"
     )]
     RestoreConsoleState(RestoreConsoleOptions),
+    #[cfg(feature = "fontconfig")]
+    #[command(
+        about = "Copy the regular and bold files of a font family into a directory, for an \
+                 initramfs that runs bootvine inside kmscon; warns when the font lacks Nerd Font \
+                 glyphs"
+    )]
+    CopyFontFiles(CopyFontFilesOptions),
 }
 
 #[derive(Args)]
@@ -198,6 +207,8 @@ fn main() -> ExitCode {
         Some(Command::RestoreConsoleState(options)) => {
             report_outcome(restore_console_state(options.status_output))
         }
+        #[cfg(feature = "fontconfig")]
+        Some(Command::CopyFontFiles(options)) => report_outcome(copy_font_files(&options)),
         None => watch_boot(cli.watch),
     }
 }

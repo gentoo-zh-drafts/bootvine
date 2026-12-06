@@ -1,6 +1,6 @@
 pub mod console_takeover;
 #[cfg(feature = "fontconfig")]
-mod fontconfig_library;
+pub mod fontconfig_library;
 pub mod live_runtime;
 pub mod monotonic_clock;
 pub mod origin_reading;
