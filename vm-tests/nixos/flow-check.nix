@@ -39,5 +39,5 @@ pkgs.testers.runNixOSTest {
 
   ''
   + scriptOf (helpers ++ [ flow ])
-  + "\n\nassert_no_panic_if_running()\n";
+  + "\n\nassert_no_panic_after_flow()\n";
 }

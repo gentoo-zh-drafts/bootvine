@@ -16,6 +16,16 @@ def assert_no_panic():
     assert "panicked" not in journal, "bootvine panicked"
 
 
-def assert_no_panic_if_running():
+def bootvine_panics_on_console():
+    return [
+        line
+        for line in machine.get_console_log().splitlines()
+        if "bootvine" in line and "panicked" in line
+    ]
+
+
+def assert_no_panic_after_flow():
     if machine.booted:
         assert_no_panic()
+    panic_lines = bootvine_panics_on_console()
+    assert not panic_lines, "bootvine panicked:\n" + "\n".join(panic_lines)

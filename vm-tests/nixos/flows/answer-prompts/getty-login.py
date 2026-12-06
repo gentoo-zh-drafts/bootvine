@@ -17,6 +17,15 @@ def wait_for_answer(unit, expected):
         raise AssertionError(f"{unit} got {answer_of(unit)!r} instead of {expected!r}")
 
 
+def assert_screen_never_shows(fragments, seconds):
+    deadline = monotonic() + seconds
+    while monotonic() < deadline:
+        shown = bootvine_screen_text()
+        leaked = [fragment for fragment in fragments if fragment in shown]
+        assert not leaked, f"the screen shows {leaked} while typing:\n{shown}"
+        sleep(SCREEN_READ_INTERVAL_SECONDS)
+
+
 def wait_until_gone(text):
     retry(lambda _: text not in bootvine_screen_text(), timeout_seconds=30)
 
@@ -47,6 +56,7 @@ with subtest("a silent answer shows nothing while typing"):
     ask_passphrase("silent", "--timeout=0", "--echo=no")
     wait_for_screen("Passphrase for silent")
     machine.send_chars("hidden")
+    assert_screen_never_shows(["hidden", "*" * len("hidden")], seconds=2)
     machine.send_key("ret")
     wait_for_answer("silent", "hidden")
     wait_until_gone("Passphrase for silent")
