@@ -145,6 +145,21 @@ def bootvine_journal():
     return machine.succeed(f"journalctl -b -o cat {BOOTVINE_ENTRIES}")
 
 
+def kmscon_loaded_fonts():
+    status, loaded_fonts = machine.execute("journalctl -b -o cat --grep 'font_freetype: Using'")
+    return loaded_fonts if status == 0 else ""
+
+
+def assert_kmscon_loaded_font(face_family):
+    retry(lambda _: kmscon_loaded_fonts() != "", timeout_seconds=30)
+    loaded_fonts = kmscon_loaded_fonts()
+    print(loaded_fonts)
+    for face_style in ["Regular", "Bold"]:
+        assert f"[{face_family} {face_style}]" in loaded_fonts, (
+            f"kmscon did not load the {face_style} face of {face_family}"
+        )
+
+
 def bootvine_watched(phase):
     return "watching the boot" in machine.succeed(f"journalctl -b -u bootvine 'PHASE={phase}' -o cat")
 

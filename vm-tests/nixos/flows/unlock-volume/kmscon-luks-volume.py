@@ -13,6 +13,7 @@ assert_bootvine_in_front()
 wait_for_bootvine_message("asking for a password")
 machine.wait_for_text("passphrase")
 machine.screenshot("kmscon-passphrase")
+assert_kmscon_loaded_font("Lilex")
 glyphs = picked_glyphs()
 print(glyphs)
 assert "STAGE_CURRENT=" in glyphs, "bootvine never logged the glyphs it picked"

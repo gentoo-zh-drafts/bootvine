@@ -6,12 +6,6 @@ def assert_nerd_font_glyphs():
     assert "ICONS=Covered" in glyphs, "did not pick the Nerd Font icons"
 
 
-def assert_kmscon_font_engine():
-    engines = machine.succeed("journalctl -b -o cat --grep 'font engine' || true")
-    print(engines)
-    assert "font engine [8x16]" not in engines, "kmscon fell back to its built-in bitmap font"
-
-
 recording = ScreenRecording(machine)
 machine.start()
 recording.start()
@@ -20,7 +14,7 @@ retry(lambda _: main_process_name("bootvine") == "kmscon", timeout_seconds=60)
 assert_bootvine_in_front()
 machine.wait_for_text("Slow hardware probe")
 machine.screenshot("kmscon-initrd")
-assert_kmscon_font_engine()
+assert_kmscon_loaded_font("JetBrainsMono NFM")
 assert_nerd_font_glyphs()
 release_unit("initrd-hardware-probe")
 machine.switch_root()
