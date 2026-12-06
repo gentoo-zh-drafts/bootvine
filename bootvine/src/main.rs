@@ -1,4 +1,4 @@
-use std::{fmt::Display, io::ErrorKind, path::PathBuf, process::ExitCode, time::Duration};
+use std::{fmt::Display, io::ErrorKind, panic, path::PathBuf, process::ExitCode, time::Duration};
 
 #[cfg(feature = "fontconfig")]
 use bootvine::system_install::initrd_font_files::{CopyFontFilesOptions, copy_font_files};
@@ -28,7 +28,7 @@ use ser_nix::Error as NixError;
 use toml::ser::Error as TomlError;
 #[cfg(feature = "systemd")]
 use tracing::info;
-use tracing::warn;
+use tracing::{error, warn};
 use tracing_subscriber::{filter::LevelFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
 #[derive(Parser)]
@@ -250,6 +250,11 @@ fn watch_boot(options: WatchOptions) -> ExitCode {
             .init(),
         Err(error) => eprintln!("bootvine: cannot log to the journal: {error}"),
     }
+    let default_panic_hook = panic::take_hook();
+    panic::set_hook(Box::new(move |panic_info| {
+        error!(panic = %panic_info, "the viewer panicked");
+        default_panic_hook(panic_info);
+    }));
     #[cfg(feature = "systemd")]
     info!(version = env!("CARGO_PKG_VERSION"), "{STARTING_MESSAGE}");
     let config = match read_config_file(&options.config) {
