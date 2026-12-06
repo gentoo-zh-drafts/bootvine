@@ -50,7 +50,7 @@ use crate::{
         BootState, FailureKind, MilestoneRow, RowStatus, TreeNode, TreeRow, UnitKind,
         boot_origin::BootOrigin, flatten_forest,
     },
-    screen_settings::{color_scheme::Colors, config_file::Timing, font_glyphs::Glyphs},
+    screen_settings::{color_scheme::ResolvedColors, config_file::Timing, font_glyphs::Glyphs},
 };
 
 const MIN_TIMELINE_HEIGHT: u16 = RULED_ROW_HEIGHT + PANEL_MINIMUM_HEIGHT;
@@ -71,7 +71,7 @@ const WHOLE_UNITS: SpanPrinter = SpanPrinter::new()
 pub struct BootView<'a> {
     pub state: &'a BootState,
     pub projection: &'a BootProjection,
-    pub colors: Colors,
+    pub colors: ResolvedColors,
     pub timing: &'a Timing,
     pub glyphs: &'a Glyphs,
     pub now: Duration,
@@ -81,7 +81,7 @@ pub struct BootView<'a> {
 
 fn failures_with_own_cause<'a>(
     state: &'a BootState,
-    colors: &'a Colors,
+    colors: &'a ResolvedColors,
     glyphs: &'a Glyphs,
 ) -> FailurePanel<'a> {
     FailurePanel {

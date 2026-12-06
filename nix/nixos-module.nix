@@ -8,13 +8,55 @@
 let
   cfg = config.services.bootvine;
   settingsFormat = pkgs.formats.toml { };
-  uncheckedConfigFile = settingsFormat.generate "bootvine-unchecked.toml" cfg.settings;
+  themeCfg = cfg.theme;
+  base16SlotNames = map (digit: "base0${digit}") [
+    "0"
+    "1"
+    "2"
+    "3"
+    "4"
+    "5"
+    "6"
+    "7"
+    "8"
+    "9"
+    "A"
+    "B"
+    "C"
+    "D"
+    "E"
+    "F"
+  ];
+  stylixSuppliesSlots = config ? stylix && (config.stylix.enable or false) && themeCfg.name == null;
+  chosenSlotColor =
+    slot:
+    if themeCfg.${slot} != null then
+      themeCfg.${slot}
+    else if stylixSuppliesSlots then
+      config.lib.stylix.colors.${slot}
+    else
+      null;
+  themeSlotColors = lib.mapAttrs (_: color: "#${lib.removePrefix "#" color}") (
+    lib.filterAttrs (_: color: color != null) (lib.genAttrs base16SlotNames chosenSlotColor)
+  );
+  schemeDirectory = pkgs.runCommand "bootvine-base16-scheme" { } ''
+    install -D -m 444 ${themeCfg.package}/share/themes/${themeCfg.name}.yaml $out/${themeCfg.name}.yaml
+  '';
+  namedThemeSettings = lib.optionalAttrs (themeCfg.name != null) {
+    inherit (themeCfg) name;
+    scheme-directory = "${schemeDirectory}";
+  };
+  themeSettings = namedThemeSettings // themeSlotColors;
+  effectiveSettings = lib.recursiveUpdate (lib.optionalAttrs (themeSettings != { }) {
+    theme = themeSettings;
+  }) cfg.settings;
+  uncheckedConfigFile = settingsFormat.generate "bootvine-unchecked.toml" effectiveSettings;
   canRunPackage = pkgs.stdenv.buildPlatform.canExecute pkgs.stdenv.hostPlatform;
   configFile = pkgs.runCommand "bootvine.toml" { } ''
     ${lib.optionalString canRunPackage "${lib.getExe cfg.package} check ${uncheckedConfigFile}"}
     cp ${uncheckedConfigFile} $out
   '';
-  hasSettings = cfg.settings != { };
+  hasSettings = effectiveSettings != { };
   kmsconCfg = cfg.kmscon;
   systemKmscon = config.services.kmscon;
   kmsconFontName = systemKmscon.config.font-name or "monospace";
@@ -139,13 +181,58 @@ in
       inherit (settingsFormat) type;
       default = { };
       example = {
-        colors.tree.running-marker = "light-yellow";
+        palette.running = "base0A";
         timing.keep-final-frame-for = "500ms";
       };
       description = ''
         Written to {file}`/etc/bootvine.toml`, in the real root and the
         initrd. `bootvine defaults --format nix` prints every key with its
         default; the build fails if `bootvine check` rejects the result.
+      '';
+    };
+
+    theme = lib.mkOption {
+      type = lib.types.submodule {
+        options = {
+          name = lib.mkOption {
+            type = lib.types.nullOr lib.types.str;
+            default = null;
+            example = "catppuccin-mocha";
+            description = ''
+              A base16 scheme from {option}`services.bootvine.theme.package`,
+              by file name without `.yaml`. Only that scheme file goes into
+              the initrd. `null` keeps the built-in Nord. bootvine draws
+              the theme only on a truecolor terminal, such as kmscon.
+            '';
+          };
+          package = lib.mkPackageOption pkgs "base16-schemes" { };
+        }
+        // lib.genAttrs base16SlotNames (
+          slot:
+          lib.mkOption {
+            type = lib.types.nullOr (lib.types.strMatching "#?[0-9a-fA-F]{6}");
+            default = null;
+            example = "#f38ba8";
+            description = ''
+              Colour of the base16 slot ${slot}, with or without `#`. It takes
+              precedence over the slot of the scheme named in
+              {option}`services.bootvine.theme.name`.
+            '';
+          }
+        );
+      };
+      default = { };
+      example = lib.literalExpression ''
+        {
+          name = "catppuccin-mocha";
+          base09 = "#f9e2af";
+        }
+      '';
+      description = ''
+        The base16 theme bootvine draws with on a truecolor terminal, written
+        to the `[theme]` table of {file}`/etc/bootvine.toml`. Without a name and
+        with Stylix enabled, the slots default to Stylix's colours. An explicit
+        `theme` in {option}`services.bootvine.settings` takes precedence.
       '';
     };
 
@@ -180,7 +267,7 @@ in
 
         boot.initrd.systemd = {
           packages = [ cfg.package ];
-          storePaths = [ (lib.getExe cfg.package) ];
+          storePaths = [ (lib.getExe cfg.package) ] ++ lib.optional (themeCfg.name != null) schemeDirectory;
           services.bootvine.wantedBy = [ "sysinit.target" ];
           contents."/etc/bootvine.toml" = lib.mkIf hasSettings { source = configFile; };
         };

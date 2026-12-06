@@ -13,8 +13,9 @@ use crate::{
     boot_test_fixtures::{
         HANDOFF_UNIT, MS, queue_unit, queued_boot, running, test_vocabulary, waiting,
     },
+    boot_view::console_palette::ConsolePalette,
     screen_components::{password_request::RequestHint, prompt::AnswerState},
-    screen_settings::{color_scheme::Colors, font_glyphs::Glyphs},
+    screen_settings::{color_scheme::ColorSettings, font_glyphs::Glyphs},
 };
 
 const CRYPTSETUP_MESSAGE: &str =
@@ -45,7 +46,7 @@ fn a_nerd_font_on_a_truecolor_terminal_gets_the_rich_look() {
         12_400 * MS,
         Size::new(110, 24),
         &Glyphs::fitting(|_| true),
-        Colors::tokyo_night(),
+        ColorSettings::default().resolved(ConsolePalette::TrueColorTerminal),
     );
     let lines = screen_lines(&buffer);
     let screen = lines.join("\n");
@@ -55,7 +56,10 @@ fn a_nerd_font_on_a_truecolor_terminal_gets_the_rich_look() {
     );
     assert_eq!(
         buffer[(1, 0)].bg,
-        Colors::tokyo_night().header.host_background
+        ColorSettings::default()
+            .resolved(ConsolePalette::TrueColorTerminal)
+            .header
+            .host_background
     );
     assert!(lines.iter().any(|line| line.contains("╰─ ")), "{screen}");
     assert!(
@@ -165,7 +169,10 @@ fn password_prompt_floats_over_a_dimmed_view() {
     );
     assert_eq!(
         buffer[(0, 0)].fg,
-        Colors::default().password.backdrop,
+        ColorSettings::default()
+            .resolved(ConsolePalette::Terminal)
+            .password
+            .backdrop,
         "{screen}"
     );
     let corner = buffer
@@ -173,7 +180,14 @@ fn password_prompt_floats_over_a_dimmed_view() {
         .iter()
         .find(|cell| cell.symbol() == "┌")
         .unwrap_or_else(|| panic!("{screen}"));
-    assert_eq!(corner.fg, Colors::default().password.frame, "{screen}");
+    assert_eq!(
+        corner.fg,
+        ColorSettings::default()
+            .resolved(ConsolePalette::Terminal)
+            .password
+            .frame,
+        "{screen}"
+    );
 }
 
 #[test]
@@ -253,7 +267,14 @@ fn a_rejected_passphrase_is_called_out_under_the_hint() {
         .map(|column| &buffer[(column, rejection_row)])
         .find(|cell| cell.symbol() == "W")
         .unwrap_or_else(|| panic!("{screen}"));
-    assert_eq!(warning.fg, Colors::default().password.rejected, "{screen}");
+    assert_eq!(
+        warning.fg,
+        ColorSettings::default()
+            .resolved(ConsolePalette::Terminal)
+            .password
+            .rejected,
+        "{screen}"
+    );
 }
 
 #[test]

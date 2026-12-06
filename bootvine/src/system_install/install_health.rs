@@ -26,7 +26,7 @@ use self::{
     mkinitcpio_hooks::mkinitcpio_hook_check,
 };
 use crate::{
-    config_reading::{ConfigError, read_config_file},
+    config_reading::{ConfigError, read_config_with_theme},
     system_install::{
         install_error::{InstallError, InstallProgram},
         install_files::{
@@ -148,7 +148,7 @@ fn read_file(path: &Path) -> Result<String, InstallError> {
 }
 
 fn config_finding() -> HealthFinding {
-    match read_config_file(Path::new(CONFIG_PATH)) {
+    match read_config_with_theme(Path::new(CONFIG_PATH)) {
         Ok(_) => HealthFinding::healthy(format!("{CONFIG_PATH} is valid")),
         Err(ConfigError::Unreadable(error)) if error.kind() == ErrorKind::NotFound => {
             HealthFinding::healthy(format!("no {CONFIG_PATH}, using the defaults"))

@@ -10,7 +10,7 @@ use bootvine_screen::{
         prompt::Prompt,
         screen_application::{Command, Message, Model},
     },
-    screen_settings::{color_scheme::ColorChoice, config_file::Timing},
+    screen_settings::{color_scheme::ColorSettings, config_file::Timing},
     service_manager::ServiceManager,
 };
 use futures::{
@@ -61,7 +61,7 @@ pub struct LiveSettings {
     pub scope: Scope,
     pub phase: Phase,
     pub target: RootRequest,
-    pub colors: ColorChoice,
+    pub colors: ColorSettings,
     pub timing: Timing,
 }
 

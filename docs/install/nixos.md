@@ -75,13 +75,28 @@ Set only the keys you want to change under `services.bootvine.settings`; the
 
 ```nix
 services.bootvine.settings = {
-  colors.tree.running-marker = "light-yellow";
+  console-palette.running = "light-yellow";
   timing.keep-final-frame-for = "500ms";
 };
 ```
 
 `bootvine defaults --format nix` prints every key with its default, ready to
 paste.
+
+To draw with another base16 [theme](../configuration.md#themes) on a truecolor
+terminal such as kmscon, name a scheme from nixpkgs' `base16-schemes`, and set
+single slots to change them:
+
+```nix
+services.bootvine.theme = {
+  name = "catppuccin-mocha";
+  base09 = "f9e2af";
+};
+```
+
+Only the named scheme file goes into the initrd. With
+[Stylix](https://github.com/nix-community/stylix) enabled and no name set, the
+slots default to Stylix's colours.
 
 To change how the 16 console colours look, set `console.colors`. To keep the
 kernel messages from before bootvine starts to errors, set:

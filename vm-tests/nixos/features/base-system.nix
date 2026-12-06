@@ -6,12 +6,9 @@
 
   services.bootvine = {
     enable = true;
-    settings.colors = {
-      tree.current-stage = "light-yellow";
-      tree.running-marker = "light-yellow";
-      timeline.running = "light-yellow";
-      footer.running = "light-yellow";
-      password.frame = "light-yellow";
+    settings.console-palette = {
+      running = "light-yellow";
+      highlight = "light-yellow";
     };
   };
 

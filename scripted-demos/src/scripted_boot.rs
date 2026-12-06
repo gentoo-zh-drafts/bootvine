@@ -32,7 +32,7 @@ use bootvine_screen::{
         prompt::Prompt,
         screen_application::{Command, Message, Model},
     },
-    screen_settings::{color_scheme::ColorChoice, config_file::Timing, font_glyphs::Glyphs},
+    screen_settings::{color_scheme::ColorSettings, config_file::Timing, font_glyphs::Glyphs},
 };
 use bootvine_systemd_link::{systemd_unit_facts, systemd_vocabulary};
 use futures::{Stream, StreamExt, stream};
@@ -664,7 +664,7 @@ async fn play_scenario(
     let mut model = Model {
         boot,
         origin: demo_origin(),
-        colors: ColorChoice::Automatic,
+        colors: ColorSettings::default(),
         timing: Timing {
             keep_final_frame_for: FINAL_FRAME,
             ..Timing::default()

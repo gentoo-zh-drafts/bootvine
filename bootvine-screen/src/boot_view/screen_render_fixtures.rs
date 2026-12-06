@@ -9,7 +9,12 @@ use crate::{
         boot_origin::{BootOrigin, OriginDetail},
     },
     boot_test_fixtures::{MS, queued_boot, running, waiting},
-    screen_settings::{color_scheme::Colors, config_file::Timing, font_glyphs::Glyphs},
+    boot_view::console_palette::ConsolePalette,
+    screen_settings::{
+        color_scheme::{ColorSettings, ResolvedColors},
+        config_file::Timing,
+        font_glyphs::Glyphs,
+    },
 };
 
 pub(super) fn render(state: &BootState, now: Duration, width: u16, height: u16) -> Vec<String> {
@@ -27,7 +32,7 @@ pub(super) fn draw_in_font(
     now: Duration,
     size: Size,
     glyphs: &Glyphs,
-    colors: Colors,
+    colors: ResolvedColors,
 ) -> Buffer {
     draw_screen(state, now, size, ShownPrompt::Hidden, glyphs, colors)
 }
@@ -58,7 +63,7 @@ pub(super) fn render_prompted(
         Size::new(width, height),
         password_prompt,
         &classic_unicode_glyphs(),
-        Colors::default(),
+        ColorSettings::default().resolved(ConsolePalette::Terminal),
     )
 }
 
@@ -68,7 +73,7 @@ fn draw_screen(
     size: Size,
     password_prompt: ShownPrompt,
     glyphs: &Glyphs,
-    colors: Colors,
+    colors: ResolvedColors,
 ) -> Buffer {
     let mut terminal =
         Terminal::new(TestBackend::new(size.width, size.height)).expect("test backend");

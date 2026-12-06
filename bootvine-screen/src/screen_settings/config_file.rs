@@ -2,49 +2,45 @@ use std::{mem::take, str::FromStr, time::Duration};
 
 use heck::ToKebabCase;
 use jiff::fmt::serde::unsigned_duration::friendly::compact::required as friendly_duration;
+use ratatui_core::style::Color;
 use serde::{Deserialize, Serialize};
 use toml::{Table, Value, de::Error as ParseError, ser::Error as SerializeError};
 
-use crate::screen_settings::color_scheme::{ColorChoice, Colors};
+use crate::screen_settings::{
+    base16_scheme::{Base16Scheme, Base16Slot, ThemeSettings},
+    color_scheme::{ColorSettings, Colors},
+    semantic_palette::{SemanticColor, SemanticPalette},
+};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Config {
-    pub colors: ColorChoice,
+    pub colors: ColorSettings,
     pub timing: Timing,
 }
 
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            colors: ColorChoice::Automatic,
-            timing: Timing::default(),
-        }
-    }
-}
-
-#[derive(Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
-struct ConfigFile {
-    colors: Option<Colors>,
-    timing: Timing,
+pub struct ConfigFile {
+    pub colors: Colors<SemanticColor>,
+    pub palette: SemanticPalette<Base16Slot>,
+    pub console_palette: SemanticPalette<Color>,
+    pub theme: ThemeSettings,
+    pub timing: Timing,
 }
 
-impl From<ConfigFile> for Config {
-    fn from(file: ConfigFile) -> Self {
-        Self {
-            colors: file.colors.map_or(ColorChoice::Automatic, |colors| {
-                ColorChoice::Configured(Box::new(colors))
-            }),
-            timing: file.timing,
+impl ConfigFile {
+    #[must_use]
+    pub fn into_config(self, theme_scheme: Base16Scheme) -> Config {
+        Config {
+            colors: ColorSettings {
+                roles: self.colors,
+                palette: self.palette,
+                console_palette: self.console_palette,
+                theme: theme_scheme.with_slot_overrides(&self.theme.slot_overrides),
+            },
+            timing: self.timing,
         }
     }
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "kebab-case")]
-struct PrintedDefaults {
-    colors: Colors,
-    timing: Timing,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -71,37 +67,38 @@ impl Default for Timing {
     }
 }
 
-impl FromStr for Config {
+impl FromStr for ConfigFile {
     type Err = ParseError;
 
     fn from_str(text: &str) -> Result<Self, ParseError> {
-        toml::from_str::<ConfigFile>(text).map(Self::from)
+        toml::from_str(text)
     }
 }
 
 pub fn default_config_table() -> Result<Table, SerializeError> {
-    Table::try_from(PrintedDefaults {
-        colors: Colors::default(),
-        timing: Timing::default(),
-    })
-    .map(kebab_color_names)
+    let mut table = Table::try_from(ConfigFile {
+        theme: ThemeSettings::printed_default(),
+        ..ConfigFile::default()
+    })?;
+    if let Some(Value::Table(console_palette)) = table.get_mut("console-palette") {
+        *console_palette = kebab_color_names(take(console_palette));
+    }
+    Ok(table)
 }
 
 fn kebab_color_names(mut table: Table) -> Table {
-    table.iter_mut().for_each(|(_, value)| match value {
-        Value::Table(nested) => *nested = kebab_color_names(take(nested)),
-        Value::String(name) if name.starts_with(char::is_alphabetic) => {
+    table.iter_mut().for_each(|(_, value)| {
+        if let Value::String(name) = value
+            && name.starts_with(char::is_alphabetic)
+        {
             *name = name.to_kebab_case();
         }
-        _ => {}
     });
     table
 }
 
 #[cfg(test)]
 mod tests {
-    use ratatui_core::style::Color;
-
     use super::*;
     use crate::boot_view::console_palette::ConsolePalette;
 
@@ -110,11 +107,15 @@ mod tests {
             .expect("printable defaults")
     }
 
+    fn builtin_config(text: &str) -> Config {
+        text.parse::<ConfigFile>()
+            .expect("valid config")
+            .into_config(Base16Scheme::default())
+    }
+
     #[test]
     fn timing_reads_friendly_durations_and_keeps_unset_defaults() {
-        let config: Config = "[timing]\nkeep-finished-units-for = \"500ms\"\n"
-            .parse()
-            .expect("valid config");
+        let config = builtin_config("[timing]\nkeep-finished-units-for = \"500ms\"\n");
         assert_eq!(
             config.timing.keep_finished_units_for,
             Duration::from_millis(500)
@@ -128,43 +129,55 @@ mod tests {
     #[test]
     fn nonsense_durations_are_rejected() {
         "[timing]\nkeep-final-frame-for = \"soon\"\n"
-            .parse::<Config>()
+            .parse::<ConfigFile>()
             .expect_err("a duration that is not one");
     }
 
     #[test]
-    fn unknown_color_keys_are_rejected() {
-        "[colors.tree]\nbogus = \"red\"\n"
-            .parse::<Config>()
-            .expect_err("a color key that does not exist");
+    fn unknown_keys_are_rejected() {
+        [
+            "[colors.tree]\nbogus = \"dim\"\n",
+            "[colors.tree]\nfailed-unit = \"yellow\"\n",
+            "[palette]\nbogus = \"base00\"\n",
+            "[palette]\nrunning = \"base10\"\n",
+            "[theme]\nbase10 = \"#000000\"\n",
+            "[theme]\nbase08 = \"red\"\n",
+        ]
+        .iter()
+        .for_each(|text| {
+            text.parse::<ConfigFile>().expect_err(text);
+        });
     }
 
     #[test]
     fn printed_defaults_read_back_unchanged() {
         let printed = printed_defaults();
-        assert!(printed.contains("failed-unit = \"light-red\""), "{printed}");
-        assert_eq!(
-            printed.parse::<Config>().expect("valid defaults").colors,
-            ColorChoice::Configured(Box::default())
-        );
+        assert!(printed.contains("failed-unit = \"failed\""), "{printed}");
+        assert!(printed.contains("failed = \"light-red\""), "{printed}");
+        assert!(printed.contains("base0A = \"#"), "{printed}");
+        assert_eq!(builtin_config(&printed), Config::default());
     }
 
     #[test]
-    fn a_config_without_colors_lets_the_terminal_pick_them() {
-        let config: Config = "[timing]\nkeep-final-frame-for = \"2s\"\n"
-            .parse()
-            .expect("valid config");
-        assert_eq!(config.colors, ColorChoice::Automatic);
-        let partial: Config = "[colors.tree]\nfailed-unit = \"red\"\n"
-            .parse()
-            .expect("valid config");
+    fn role_keys_take_semantic_names_and_theme_slots_override() {
+        let config = builtin_config(
+            "[colors.tree]\nfailed-unit = \"highlight\"\n[theme]\nbase0E = \"ff0000\"\n",
+        );
         assert_eq!(
-            partial
+            config
                 .colors
                 .resolved(ConsolePalette::TrueColorTerminal)
                 .tree
                 .failed_unit,
-            Color::Red
+            Color::Rgb(255, 0, 0)
+        );
+        assert_eq!(
+            config
+                .colors
+                .resolved(ConsolePalette::SixteenColorVt)
+                .tree
+                .failed_unit,
+            Color::Yellow
         );
     }
 }

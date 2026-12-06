@@ -3,7 +3,7 @@ use std::mem;
 use bootvine_screen::{
     boot_model::{BootProgress, Phase, RootRequest, RunRequest, Scope},
     screen_components::handover::{Handover, StatusRelease, WatchEnding},
-    screen_settings::{color_scheme::ColorChoice, config_file::Timing},
+    screen_settings::{color_scheme::ColorSettings, config_file::Timing},
     service_manager::ServiceManager,
 };
 use tokio::runtime::Builder;
@@ -21,7 +21,7 @@ pub struct Settings {
     pub request: RunRequest,
     pub target: RootRequest,
     pub timing: Timing,
-    pub colors: ColorChoice,
+    pub colors: ColorSettings,
 }
 
 pub fn run(settings: &Settings) -> Result<(), RunError> {
@@ -98,7 +98,7 @@ where
             scope: settings.scope,
             phase,
             target: settings.target.clone(),
-            colors: settings.colors.clone(),
+            colors: settings.colors,
             timing: settings.timing,
         },
     );

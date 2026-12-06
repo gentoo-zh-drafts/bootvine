@@ -61,7 +61,7 @@ pub(super) enum TotalTime {
 pub(super) struct Header<'a> {
     pub origin: &'a BootOrigin,
     pub total: TotalTime,
-    pub colors: &'a HeaderColors,
+    pub colors: &'a HeaderColors<Color>,
     pub glyphs: &'a Glyphs,
 }
 
@@ -175,7 +175,7 @@ impl Widget for Header<'_> {
 
 pub(super) struct Footer<'a> {
     pub tally: Tally,
-    pub colors: &'a FooterColors,
+    pub colors: &'a FooterColors<Color>,
     pub glyphs: &'a Glyphs,
 }
 
@@ -277,7 +277,7 @@ pub enum ShownPrompt<'a> {
 
 pub(super) struct PasswordPopup<'a> {
     pub asking: &'a PasswordPrompt<'a>,
-    pub colors: &'a PasswordColors,
+    pub colors: &'a PasswordColors<Color>,
     pub glyphs: &'a Glyphs,
 }
 

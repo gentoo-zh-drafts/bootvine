@@ -14,7 +14,8 @@ use super::{
 use crate::{
     boot_model::{BootState, JobResult, Phase, flatten_forest},
     boot_test_fixtures::{MS, QueuedUnit, queued_boot, running, waiting},
-    screen_settings::{color_scheme::Colors, config_file::Timing, font_glyphs::Glyphs},
+    boot_view::console_palette::ConsolePalette,
+    screen_settings::{color_scheme::ColorSettings, config_file::Timing, font_glyphs::Glyphs},
 };
 
 const SERVICE_COUNT: u32 = 200;
@@ -85,7 +86,7 @@ fn draw_boot_frame(
                 BootView {
                     state,
                     projection,
-                    colors: Colors::default(),
+                    colors: ColorSettings::default().resolved(ConsolePalette::Terminal),
                     timing: &Timing::default(),
                     glyphs: &Glyphs::default(),
                     now,

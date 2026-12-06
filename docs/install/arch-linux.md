@@ -61,14 +61,19 @@ Write only the keys you want to change to `/etc/bootvine.toml`; the
 [Configuration](../configuration.md) page lists them:
 
 ```toml
-[colors.tree]
-running-marker = "light-yellow"
+[theme]
+name = "catppuccin-mocha"
+
+[console-palette]
+running = "light-yellow"
 
 [timing]
 keep-final-frame-for = "500ms"
 ```
 
-Check the file, then rebuild the initramfs, which holds a copy of it:
+A named theme needs the base16 schemes in `/usr/share/themes`, as
+[Themes](../configuration.md#themes) describes. Check the file, then rebuild
+the initramfs, which holds a copy of it and of the named scheme:
 
 ```sh
 bootvine check /etc/bootvine.toml

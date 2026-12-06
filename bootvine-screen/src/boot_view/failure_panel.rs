@@ -1,6 +1,12 @@
 use std::iter::once;
 
-use ratatui_core::{buffer::Buffer, layout::Rect, style::Stylize, text::Line, widgets::Widget};
+use ratatui_core::{
+    buffer::Buffer,
+    layout::Rect,
+    style::{Color, Stylize},
+    text::Line,
+    widgets::Widget,
+};
 use ratatui_widgets::paragraph::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
@@ -15,7 +21,7 @@ use crate::{
 
 pub(super) struct FailurePanel<'a> {
     pub newest_first: Vec<&'a FailedUnit>,
-    pub colors: &'a FailureColors,
+    pub colors: &'a FailureColors<Color>,
     pub glyphs: &'a Glyphs,
 }
 
@@ -149,7 +155,11 @@ impl Widget for FailurePanel<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::boot_model::{FailureCause, FailureKind};
+    use crate::{
+        boot_model::{FailureCause, FailureKind},
+        boot_view::console_palette::ConsolePalette,
+        screen_settings::color_scheme::ColorSettings,
+    };
 
     fn explained(label: &str, log_lines: &[&str]) -> FailedUnit {
         FailedUnit {
@@ -166,7 +176,9 @@ mod tests {
     fn panel_text(failures: &[FailedUnit], rows: usize) -> Vec<String> {
         FailurePanel {
             newest_first: failures.iter().collect(),
-            colors: &FailureColors::default(),
+            colors: &ColorSettings::default()
+                .resolved(ConsolePalette::Terminal)
+                .failures,
             glyphs: &Glyphs::default(),
         }
         .lines_within(rows, 60)

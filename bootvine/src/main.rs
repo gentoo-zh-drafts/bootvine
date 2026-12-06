@@ -1,9 +1,16 @@
-use std::{fmt::Display, io::ErrorKind, panic, path::PathBuf, process::ExitCode, time::Duration};
+use std::{
+    fmt::Display,
+    io::ErrorKind,
+    panic,
+    path::{Path, PathBuf},
+    process::ExitCode,
+    time::Duration,
+};
 
 #[cfg(feature = "fontconfig")]
 use bootvine::system_install::initrd_font_files::{CopyFontFilesOptions, copy_font_files};
 use bootvine::{
-    config_reading::{ConfigError, read_config_file},
+    config_reading::{ConfigError, read_config_file, read_config_with_theme, read_theme_scheme},
     console_session::{
         resume_console::{close_resume_console, open_resume_console},
         saved_console_state::{
@@ -18,7 +25,10 @@ use bootvine::{
 };
 use bootvine_screen::{
     boot_model::{RootRequest, RunRequest, Scope},
-    screen_settings::config_file::{Config, Timing, default_config_table},
+    screen_settings::{
+        base16_scheme::{Base16Scheme, SchemeSource},
+        config_file::{ConfigFile, Timing, default_config_table},
+    },
 };
 #[cfg(feature = "systemd")]
 use bootvine_systemd_link::STARTING_MESSAGE;
@@ -89,7 +99,18 @@ struct WatchOptions {
     #[arg(
         long,
         default_value = "/etc/bootvine.toml",
-        help = "TOML file with [colors] and [timing] tables; see `bootvine defaults`"
+        help = "TOML file with [colors], [palette], [console-palette], [theme] and [timing] \
+                tables; see `bootvine defaults`"
+    )]
+    config: PathBuf,
+}
+
+#[derive(Args)]
+struct ThemeFileOptions {
+    #[arg(
+        long,
+        default_value = "/etc/bootvine.toml",
+        help = "Config file that names the theme"
     )]
     config: PathBuf,
 }
@@ -98,8 +119,16 @@ struct WatchOptions {
 enum Command {
     #[command(about = "Print every setting with its default value")]
     Defaults(DefaultsOptions),
-    #[command(about = "Exit with an error if a config file is unreadable or invalid")]
+    #[command(
+        about = "Exit with an error if a config file, or the theme it names, is unreadable or \
+                 invalid"
+    )]
     Check(CheckOptions),
+    #[command(
+        about = "Print the base16 scheme file the config names, for an initramfs hook to copy; \
+                 prints nothing for the built-in theme"
+    )]
+    ThemeFile(ThemeFileOptions),
     #[command(
         about = "Install this binary and the systemd units or OpenRC script, and enable them; \
                  asks sudo when needed"
@@ -182,13 +211,14 @@ fn main() -> ExitCode {
             render_defaults(options.format).map(|text| println!("{}", text.trim_end())),
         ),
         Some(Command::Check(options)) => report_outcome(
-            read_config_file(&options.path)
+            read_config_with_theme(&options.path)
                 .map(drop)
                 .map_err(|source| CheckError {
                     path: options.path,
                     source,
                 }),
         ),
+        Some(Command::ThemeFile(options)) => report_outcome(print_theme_file(&options.config)),
         Some(Command::Install(options)) => report_outcome(install_files(&options)),
         Some(Command::Uninstall(options)) => report_outcome(uninstall_files(&options)),
         Some(Command::Health) => match report_health() {
@@ -234,6 +264,21 @@ enum DefaultsError {
     Nix(#[from] NixError),
 }
 
+fn print_theme_file(config_path: &Path) -> Result<(), CheckError> {
+    let config_file = match read_config_file(config_path) {
+        Err(ConfigError::Unreadable(error)) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        read => read.map_err(|source| CheckError {
+            path: config_path.to_owned(),
+            source,
+        })?,
+    };
+    match config_file.theme.scheme_source() {
+        SchemeSource::SchemeFile(scheme_path) => println!("{}", scheme_path.display()),
+        SchemeSource::BuiltinScheme => {}
+    }
+    Ok(())
+}
+
 fn render_defaults(format: DefaultsFormat) -> Result<String, DefaultsError> {
     let defaults = default_config_table()?;
     Ok(match format {
@@ -257,16 +302,21 @@ fn watch_boot(options: WatchOptions) -> ExitCode {
     }));
     #[cfg(feature = "systemd")]
     info!(version = env!("CARGO_PKG_VERSION"), "{STARTING_MESSAGE}");
-    let config = match read_config_file(&options.config) {
-        Ok(config) => config,
+    let config_file = match read_config_file(&options.config) {
+        Ok(config_file) => config_file,
         Err(ConfigError::Unreadable(error)) if error.kind() == ErrorKind::NotFound => {
-            Config::default()
+            ConfigFile::default()
         }
         Err(error) => {
             warn!(path = %options.config.display(), error = %error, "ignoring the config file");
-            Config::default()
+            ConfigFile::default()
         }
     };
+    let theme_scheme = read_theme_scheme(&config_file.theme).unwrap_or_else(|error| {
+        warn!(error = %error, "using the built-in theme");
+        Base16Scheme::default()
+    });
+    let config = config_file.into_config(theme_scheme);
     let settings = Settings {
         scope: match options.scope {
             WatchedScope::User => Scope::User,

@@ -17,7 +17,7 @@ The terminal and its font decide which of three looks bootvine has:
 | Terminal and font | Look | Recordings |
 | --- | --- | --- |
 | Virtual terminal, bitmap font such as Terminus (the default) | 16 colours, or 8 with a 512-glyph font, square tree lines, `[ ]` marks, a `\| / - \` spinner | [boot](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/boot.gif), [greetd-login](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/greetd-login.webp), [failing-units](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/failing-units.webp) |
-| kmscon, TrueType font without Nerd Font glyphs | a truecolor [Tokyo Night](https://github.com/folke/tokyonight.nvim) theme and, where the font has the glyphs, rounded tree lines, bare marks and progress bars; a `\| / - \` spinner | [kmscon-luks-volume](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/kmscon-luks-volume.webp) |
+| kmscon, TrueType font without Nerd Font glyphs | a truecolor [Nord](https://www.nordtheme.com) theme and, where the font has the glyphs, rounded tree lines, bare marks and progress bars; a `\| / - \` spinner | [kmscon-luks-volume](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/kmscon-luks-volume.webp) |
 | kmscon, the "Mono" variant of a [Nerd Font](https://www.nerdfonts.com) | the same, with icons, a round spinner and powerline segments | [kmscon-getty-login](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/kmscon-getty-login.webp), and the scripted [boot](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/nerd-font-boot.gif) and [shutdown](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/nerd-font-shutdown.gif) |
 
 bootvine asks fontconfig which characters the font named in
@@ -115,9 +115,9 @@ stage 2 and shutdown, so you configure kmscon in one place.
 
 The module adds what kmscon needs in the initrd by itself: kmscon and its
 libraries, the `evdev` module for the keyboard, the two font files, xkb's
-layouts and fontconfig. It sets `COLORTERM=truecolor` so bootvine picks the
-truecolor theme; a `[colors]` table in `services.bootvine.settings` replaces
-that theme.
+layouts and fontconfig. It sets `COLORTERM=truecolor` so bootvine draws with its
+base16 theme; `services.bootvine.theme` picks another one, as
+[Themes](configuration.md#themes) describes.
 
 ## On other distributions
 

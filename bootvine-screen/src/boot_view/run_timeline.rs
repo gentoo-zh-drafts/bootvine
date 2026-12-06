@@ -57,7 +57,7 @@ pub(super) struct Timeline<'a> {
     pub milestones: &'a [MilestoneRow],
     pub finished: Vec<&'a FinishedRun>,
     pub running: Vec<RunningRun<'a>>,
-    pub colors: &'a TimelineColors,
+    pub colors: &'a TimelineColors<Color>,
     pub glyphs: &'a Glyphs,
 }
 

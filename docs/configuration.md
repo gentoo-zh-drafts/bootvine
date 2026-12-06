@@ -15,73 +15,120 @@ is on the page for your system: [NixOS](install/nixos.md#configure),
 
 ```toml
 [colors.header]
-origin = "white"
-separators = "dark-gray"
-total-time = "white"
-segment-text = "reset"
-host-background = "reset"
-system-background = "reset"
-generation-background = "reset"
-kernel-background = "reset"
+origin = "emphasis"
+separators = "dim"
+total-time = "emphasis"
+segment-text = "background"
+host-background = "info"
+system-background = "highlight"
+generation-background = "accent"
+kernel-background = "done"
 
 [colors.stages]
-branches = "dark-gray"
-finished-label = "gray"
-finished-time = "green"
-unit-count = "gray"
-failed-count = "light-red"
-current = "white"
+branches = "dim"
+finished-label = "muted"
+finished-time = "done"
+unit-count = "muted"
+failed-count = "failed"
+current = "highlight"
 
 [colors.tree]
-branches = "dark-gray"
-columns = "dark-gray"
-target = "cyan"
-current-stage = "yellow"
-reached-stage = "green"
-running-unit = "white"
-running-marker = "yellow"
-waiting-unit = "gray"
-waiting-marker = "gray"
-finished-unit = "dark-gray"
-finished-marker = "green"
-failed-unit = "light-red"
-overflow = "gray"
+branches = "dim"
+columns = "dim"
+target = "accent"
+current-stage = "highlight"
+reached-stage = "done"
+running-unit = "emphasis"
+running-marker = "running"
+waiting-unit = "muted"
+waiting-marker = "waiting"
+finished-unit = "dim"
+finished-marker = "done"
+failed-unit = "failed"
+overflow = "muted"
 
 [colors.timeline]
-rule = "dark-gray"
-title = "gray"
-axis = "dark-gray"
-milestone = "green"
-finished = "green"
-finished-label = "gray"
-failed = "light-red"
-queued-bar = "gray"
-running = "yellow"
-running-label = "white"
+rule = "line"
+title = "info"
+axis = "dim"
+milestone = "accent"
+finished = "done"
+finished-label = "muted"
+failed = "failed"
+queued-bar = "muted"
+running = "running"
+running-label = "emphasis"
 
 [colors.failures]
-rule = "dark-gray"
-title = "light-red"
-unit = "light-red"
-reason = "white"
-log = "gray"
-overflow = "dark-gray"
+rule = "line"
+title = "failed"
+unit = "failed"
+reason = "emphasis"
+log = "muted"
+overflow = "dim"
 
 [colors.footer]
-rule = "dark-gray"
-done = "green"
-running = "yellow"
-waiting = "gray"
-failed = "light-red"
-no-failures = "gray"
+rule = "line"
+done = "done"
+running = "running"
+waiting = "waiting"
+failed = "failed"
+no-failures = "muted"
 
 [colors.password]
-frame = "yellow"
-message = "white"
-hint = "dark-gray"
-checking = "gray"
-rejected = "light-red"
-backdrop = "dark-gray"
+frame = "highlight"
+message = "emphasis"
+hint = "dim"
+checking = "muted"
+rejected = "failed"
+backdrop = "line"
+
+[palette]
+background = "base00"
+emphasis = "base05"
+muted = "base04"
+dim = "base03"
+line = "base02"
+running = "base09"
+done = "base0B"
+failed = "base08"
+waiting = "base0D"
+info = "base0D"
+accent = "base0C"
+highlight = "base0E"
+
+[console-palette]
+background = "black"
+emphasis = "white"
+muted = "gray"
+dim = "dark-gray"
+line = "dark-gray"
+running = "yellow"
+done = "green"
+failed = "light-red"
+waiting = "gray"
+info = "gray"
+accent = "cyan"
+highlight = "yellow"
+
+[theme]
+scheme-directory = "/usr/share/themes"
+base00 = "#2E3440"
+base01 = "#3B4252"
+base02 = "#434C5E"
+base03 = "#4C566A"
+base04 = "#D8DEE9"
+base05 = "#E5E9F0"
+base06 = "#ECEFF4"
+base07 = "#8FBCBB"
+base08 = "#BF616A"
+base09 = "#D08770"
+base0A = "#EBCB8B"
+base0B = "#A3BE8C"
+base0C = "#88C0D0"
+base0D = "#81A1C1"
+base0E = "#B48EAD"
+base0F = "#5E81AC"
 
 [timing]
 keep-finished-units-for = "2s"
@@ -92,7 +139,49 @@ wait-for-display-manager = "10s"
 
 ## Colours
 
-Each `[colors.*]` table covers one part of the screen:
+Colours are set in four layers. Each layer names what the next one fills in:
+
+| Table | Maps | Used on |
+| --- | --- | --- |
+| `[colors.*]` | a part of the screen to a semantic colour name | every terminal |
+| `[palette]` | a semantic name to a base16 slot | truecolor terminals |
+| `[console-palette]` | a semantic name to one of the 16 console colours | the virtual terminal and other terminals |
+| `[theme]` | the base16 slots `base00` to `base0F` to `#rrggbb` | truecolor terminals |
+
+To change the whole look, change the `[theme]`. To recolour one meaning
+everywhere, such as everything that is running, change one key in `[palette]`
+or `[console-palette]`. To recolour one part of the screen, change one key in
+`[colors.*]`.
+
+On a terminal that sets `COLORTERM` to `truecolor` or `24bit`, as
+[kmscon](kmscon.md) does under the NixOS module, bootvine draws with the
+`[theme]` through `[palette]`; everywhere else it draws with
+`[console-palette]`. How those 16 console colours look is the console palette,
+set per system as described on its install page. The header's
+`*-background` keys draw its parts as powerline segments only on a truecolor
+terminal.
+
+### Semantic names
+
+| Name | `[palette]` default | `[console-palette]` default | Meaning |
+| --- | --- | --- | --- |
+| `background` | `base00` | `black` | text on coloured header segments |
+| `emphasis` | `base05` | `white` | running units, reasons, the origin |
+| `muted` | `base04` | `gray` | waiting units, labels, journal lines |
+| `dim` | `base03` | `dark-gray` | tree lines, finished units, hints |
+| `line` | `base02` | `dark-gray` | rules and the popup backdrop |
+| `running` | `base09` | `yellow` | running markers, bars and tallies |
+| `done` | `base0B` | `green` | finished markers, bars and tallies |
+| `failed` | `base08` | `light-red` | failed units and tallies |
+| `waiting` | `base0D` | `gray` | waiting markers and tallies |
+| `info` | `base0D` | `gray` | the timeline title, the host segment |
+| `accent` | `base0C` | `cyan` | the target, milestones |
+| `highlight` | `base0E` | `yellow` | the current stage, the passphrase popup |
+
+`[colors.*]` values are these names. `[console-palette]` values are the 16
+console colour names, such as `yellow`, `light-yellow`, `gray` and
+`dark-gray`, or `#rrggbb`. Each `[colors.*]` table covers one part of the
+screen:
 
 | Table | Part |
 | --- | --- |
@@ -104,19 +193,40 @@ Each `[colors.*]` table covers one part of the screen:
 | `footer` | the tallies of done, running, waiting and failed units |
 | `password` | the passphrase popup |
 
-Values are the 16 console colour names, such as `yellow`, `light-yellow`,
-`gray` and `dark-gray`, or `#rrggbb`. How those 16 colours look is the console
-palette, set per system as described on its install page.
+### Themes
 
-Without a `[colors]` table, bootvine picks the colours itself. On the virtual
-terminal it uses the defaults above. On a terminal that sets `COLORTERM` to
-`truecolor` or `24bit`, as [kmscon](kmscon.md) does under the NixOS module, it uses a
-[Tokyo Night](https://github.com/folke/tokyonight.nvim) theme: orange for
-running units, green for done, blue for waiting, red for failures, and a
-powerline header in coloured segments. A `[colors]` table replaces the whole
-theme, with the defaults above for the keys it leaves out. The header's
-`*-background` keys draw its parts as segments; they are `reset`, which turns
-segments off, on the virtual terminal.
+`[theme]` takes a [base16](https://github.com/tinted-theming/home) scheme.
+The built-in one is [Nord](https://www.nordtheme.com).
+Name one of the schemes from
+[tinted-theming](https://github.com/tinted-theming/schemes) to use it instead,
+and set single slots to change them; a slot set here takes precedence over the
+named scheme's:
+
+```toml
+[theme]
+name = "catppuccin-mocha"
+base09 = "#f9e2af"
+```
+
+bootvine reads `<scheme-directory>/<name>.yaml` when it starts. The
+`scheme-directory` defaults to `/usr/share/themes`, where the base16 scheme
+packages of distributions put them, such as `base16-schemes` in nixpkgs. To
+install the schemes by hand:
+
+```sh
+git clone https://github.com/tinted-theming/schemes
+sudo install -D -m 644 -t /usr/share/themes schemes/base16/*.yaml
+```
+
+The initramfs hooks copy the named scheme next to `/etc/bootvine.toml`;
+`bootvine theme-file` prints which file that is. `bootvine check` fails when
+the scheme is missing or invalid; at boot, bootvine then keeps the rest of the
+config and uses the built-in theme. Scheme files follow the current
+tinted-theming format, with the colours under a `palette:` map. Without a
+name, the slots set in
+`[theme]` change the built-in Nord. The `[theme]` that
+`bootvine defaults` prints lists all sixteen slots of Nord, so leave
+them out when you name a scheme, or they take precedence over it.
 
 With a font that has them, bootvine also draws tree lines with rounded
 corners (`├─ ╰─ │`),

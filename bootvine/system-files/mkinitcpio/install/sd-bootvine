@@ -6,6 +6,11 @@ build() {
     add_file /usr/lib/systemd/system/systemd-hibernate-resume.service.d/bootvine.conf
     if [[ -f /etc/bootvine.toml ]]; then
         add_file /etc/bootvine.toml
+        local theme_file
+        theme_file=$(bootvine theme-file) || return 1
+        if [[ -n $theme_file ]]; then
+            add_file "$theme_file"
+        fi
     fi
     add_symlink /usr/lib/systemd/system/sysinit.target.wants/bootvine.service \
         /usr/lib/systemd/system/bootvine.service

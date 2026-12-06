@@ -19,13 +19,13 @@ use crate::{
         password_request::{PasswordAnswer, PasswordRequest, PromptAsker, PromptDeadline},
         prompt::{AnswerState, Prompt, QuitRequest, TypedKey},
     },
-    screen_settings::{color_scheme::ColorChoice, config_file::Timing},
+    screen_settings::{color_scheme::ColorSettings, config_file::Timing},
 };
 
 pub struct Model {
     pub boot: BootState,
     pub origin: BootOrigin,
-    pub colors: ColorChoice,
+    pub colors: ColorSettings,
     pub timing: Timing,
     pub scope: Scope,
     pub prompt: Prompt,
@@ -403,7 +403,7 @@ mod tests {
         Model {
             boot: BootState::new(Phase::Host, &test_vocabulary()),
             origin: BootOrigin::default(),
-            colors: ColorChoice::Automatic,
+            colors: ColorSettings::default(),
             timing: Timing::default(),
             scope: Scope::System,
             prompt: Prompt::default(),
