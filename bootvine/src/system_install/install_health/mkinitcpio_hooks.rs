@@ -149,7 +149,7 @@ mod tests {
     }
 
     #[test]
-    fn the_last_uncommented_hooks_assignment_counts() {
+    fn hooks_assignments_skip_comments_and_join_continued_lines() {
         let config_text = "\
 #HOOKS=(base udev sd-bootvine)
 HOOKS=(base systemd autodetect

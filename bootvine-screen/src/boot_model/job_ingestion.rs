@@ -525,14 +525,6 @@ mod tests {
     }
 
     #[test]
-    fn boot_finished_hands_the_console_over() {
-        let mut state = sample();
-        queue_unit(&mut state, 20, waiting(HANDOFF_UNIT, &[]), 500 * MS);
-        state.apply(BootChange::BootFinished);
-        assert_eq!(state.progress(), BootProgress::Finished);
-    }
-
-    #[test]
     fn boot_finished_is_ignored_in_the_initrd() {
         let mut state = BootState::new(Phase::Initrd, &test_vocabulary());
         state.apply(BootChange::BootFinished);

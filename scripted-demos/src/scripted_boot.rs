@@ -42,7 +42,6 @@ use tokio::{runtime::Builder, time::interval};
 const FINAL_FRAME: Duration = Duration::from_secs(3);
 
 pub const DEMO_PASSPHRASE: &str = "demo";
-const DEMO_PASSPHRASE_HINT: &str = "This demo unlocks with the passphrase \"demo\"";
 
 #[derive(Clone, Copy)]
 pub struct ScriptedFailure {
@@ -341,7 +340,9 @@ impl Script {
             typing_display: TypingDisplay::Masked,
             not_after: PromptDeadline::Never,
             asker: PromptAsker::Unnamed,
-            hint: RequestHint::Shown(DEMO_PASSPHRASE_HINT.to_owned()),
+            hint: RequestHint::Shown(format!(
+                "This demo unlocks with the passphrase \"{DEMO_PASSPHRASE}\""
+            )),
         })
     }
 
@@ -719,19 +720,14 @@ mod tests {
     }
 
     #[test]
-    fn the_hint_names_the_demo_passphrase() {
-        assert!(DEMO_PASSPHRASE_HINT.contains(&format!("\"{DEMO_PASSPHRASE}\"")));
-    }
-
-    #[test]
     fn a_wrong_answer_is_checked_then_called_out() {
         let mut script = asking_demo();
         let ListedPrompt::Asking(asked) = script.asked_request() else {
             panic!("the demo asks for its passphrase");
         };
-        assert_eq!(
-            asked.hint,
-            RequestHint::Shown(DEMO_PASSPHRASE_HINT.to_owned())
+        assert!(
+            matches!(&asked.hint, RequestHint::Shown(hint) if hint.contains(DEMO_PASSPHRASE)),
+            "the hint names the demo passphrase"
         );
         assert_eq!(
             script.answer_verdict(Duration::ZERO),
