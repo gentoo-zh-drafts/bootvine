@@ -14,7 +14,7 @@ pub use self::{
         ActiveState, Activity, JobKind, JobResult, RunDeadline, TimeLimit, TransitionTime,
         UnitDescription, UnitFacts, UnitKind, UnitTimeouts,
     },
-    waiting_tree::{RowStatus, TreeNode, TreeRow, flatten_forest},
+    waiting_tree::{BootTreeNode, StageProgress, UnitStatus, UnitSummary},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]

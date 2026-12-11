@@ -190,7 +190,7 @@ fn drain_terminal_events() -> io::Result<Vec<Event>> {
     .collect()
 }
 
-fn key_press_of(event: &Event) -> Option<KeyPress> {
+fn pressed_key(event: &Event) -> Option<KeyPress> {
     let Event::Key(KeyEvent {
         code,
         modifiers,
@@ -216,7 +216,7 @@ fn key_press_of(event: &Event) -> Option<KeyPress> {
 fn key_messages(events: &[Event]) -> Vec<Message> {
     events
         .iter()
-        .filter_map(key_press_of)
+        .filter_map(pressed_key)
         .map(Message::KeyPressed)
         .collect()
 }

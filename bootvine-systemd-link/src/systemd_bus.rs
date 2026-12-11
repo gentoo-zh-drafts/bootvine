@@ -27,7 +27,7 @@ use crate::{
     failure_reason::FailureReason,
     link_error::LinkFailure,
     private_socket::SystemdPrivateSocket,
-    systemd_names::{job_kind_from, job_result_from, unit_kind_of},
+    systemd_names::{job_kind_from, job_result_from, systemd_unit_kind},
     unit_properties::{
         UnitKindProperties, UnitProperties, kind_interface, unit_facts_from, unit_id,
     },
@@ -375,7 +375,7 @@ impl BusConnection {
         path: OwnedObjectPath,
     ) -> Result<FetchedUnit, LinkFailure> {
         let properties: UnitProperties = self.all_properties(&path, UNIT_INTERFACE).await?;
-        let kind_properties = match kind_interface(unit_kind_of(&unit_id(name, &properties))) {
+        let kind_properties = match kind_interface(systemd_unit_kind(&unit_id(name, &properties))) {
             Some(interface) => self.all_properties(&path, interface).await?,
             None => UnitKindProperties::default(),
         };
@@ -390,7 +390,7 @@ impl BusConnection {
         &mut self,
         name: &str,
     ) -> Result<FailureReason, LinkFailure> {
-        let Some(interface) = kind_interface(unit_kind_of(name)) else {
+        let Some(interface) = kind_interface(systemd_unit_kind(name)) else {
             return Ok(FailureReason::Unexplained);
         };
         let path: OwnedObjectPath = match self.manager_call("GetUnit", &(name,)).await {

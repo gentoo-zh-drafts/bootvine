@@ -96,7 +96,7 @@ pub struct SystemLink {
 }
 
 #[must_use]
-pub fn generation_of(system_path: &Path, links: &[SystemLink]) -> Option<String> {
+pub fn booted_generation(system_path: &Path, links: &[SystemLink]) -> Option<String> {
     links
         .iter()
         .find(|link| link.target == system_path)
@@ -136,10 +136,10 @@ mod tests {
             },
         ];
         assert_eq!(
-            generation_of(Path::new(system), &links),
+            booted_generation(Path::new(system), &links),
             Some("2771".to_owned())
         );
-        assert_eq!(generation_of(Path::new(system), &links[..1]), None);
+        assert_eq!(booted_generation(Path::new(system), &links[..1]), None);
     }
 
     #[test]

@@ -155,11 +155,18 @@ fn read_u32(bytes: &[u8], offset: usize, order: &ByteOrder) -> Option<usize> {
     Some(usize::try_from(decoded_length).expect("a u32 fits in a usize on Linux"))
 }
 
-fn byte_order_of(message: &[u8]) -> Option<ByteOrder> {
-    match message.first()? {
-        b'l' => Some(ByteOrder::Little),
-        b'B' => Some(ByteOrder::Big),
-        _ => None,
+#[derive(Debug)]
+struct UnmarkedByteOrder;
+
+impl TryFrom<&[u8]> for ByteOrder {
+    type Error = UnmarkedByteOrder;
+
+    fn try_from(message: &[u8]) -> Result<Self, UnmarkedByteOrder> {
+        match message.first() {
+            Some(b'l') => Ok(Self::Little),
+            Some(b'B') => Ok(Self::Big),
+            Some(_) | None => Err(UnmarkedByteOrder),
+        }
     }
 }
 
@@ -167,7 +174,7 @@ fn framed_message_length(bytes: &[u8]) -> FramedBytes {
     if bytes.len() < PRIMARY_HEADER_LENGTH {
         return FramedBytes::Incomplete;
     }
-    let Some(order) = byte_order_of(bytes) else {
+    let Ok(order) = ByteOrder::try_from(bytes) else {
         return FramedBytes::Unframeable;
     };
     let (Some(body_length), Some(fields_length)) =
@@ -228,7 +235,9 @@ fn header_field_at(message: &[u8], start: usize, order: &ByteOrder) -> Option<He
 }
 
 fn sender_name_in(message: &[u8]) -> Option<TextValue> {
-    let order = byte_order_of(message)?;
+    let Ok(order) = ByteOrder::try_from(message) else {
+        return None;
+    };
     let fields_end = PRIMARY_HEADER_LENGTH + read_u32(message, 12, &order)?;
     let field_within = |start: usize| {
         (start + 4 <= fields_end)

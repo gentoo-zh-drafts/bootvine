@@ -214,7 +214,7 @@ impl BootFeed {
                 facts: unit_facts(
                     service,
                     UnitKind::Service,
-                    self.dependency_tree.ordering_of(service),
+                    self.dependency_tree.service_ordering(service),
                 ),
                 activity: Activity::default(),
             })
@@ -289,12 +289,14 @@ impl BootFeed {
             .collect();
         let moved_services: Vec<String> = service_names
             .into_iter()
-            .filter(|name| self.previous_snapshot.state_of(name) != current_snapshot.state_of(name))
+            .filter(|name| {
+                self.previous_snapshot.service_state(name) != current_snapshot.service_state(name)
+            })
             .cloned()
             .collect();
         let service_changes: Vec<BootChange> = moved_services
             .iter()
-            .flat_map(|name| self.service_moved(name, current_snapshot.state_of(name), at))
+            .flat_map(|name| self.service_moved(name, current_snapshot.service_state(name), at))
             .collect();
         let runlevel_changes = self.reached_runlevels(&current_snapshot, at);
         let finished_change = self.boot_finished(&current_snapshot);

@@ -5,7 +5,8 @@ use std::{
 };
 
 use bootvine_screen::boot_model::boot_origin::{
-    BootOrigin, OriginDetail, SystemLink, generation_of, init_system, nixos_version, pretty_name,
+    BootOrigin, OriginDetail, SystemLink, booted_generation, init_system, nixos_version,
+    pretty_name,
 };
 use rustix::system::uname;
 
@@ -36,7 +37,8 @@ pub fn read_boot_origin() -> BootOrigin {
                 })
                 .and_then(|release| pretty_name(&release))
         });
-    let generation = system_path.and_then(|path| generation_of(Path::new(path), &system_links()));
+    let generation =
+        system_path.and_then(|path| booted_generation(Path::new(path), &system_links()));
     BootOrigin {
         kernel: format!(
             "Linux {}",

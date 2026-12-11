@@ -366,7 +366,7 @@ fn stopping_units_wait_on_what_was_ordered_after_them() {
         [
             "   ├─ ◆ shutdown.target",
             "   ├─ ◇ poweroff.target",
-            "   └─ ◇ network.target",
+            "   └─ network.target",
             "      └─ [-] web",
         ]
     );

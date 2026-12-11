@@ -36,7 +36,7 @@ pub(crate) fn job_kind_from(text: &str) -> JobKind {
 }
 
 #[must_use]
-pub(crate) fn unit_kind_of(name: &str) -> UnitKind {
+pub(crate) fn systemd_unit_kind(name: &str) -> UnitKind {
     match name.rsplit_once('.').map(|(_, suffix)| suffix) {
         Some("service") => UnitKind::Service,
         Some("target") => UnitKind::Target,
@@ -55,7 +55,7 @@ pub(crate) fn unit_kind_of(name: &str) -> UnitKind {
 
 #[must_use]
 pub(crate) fn short_unit_name(name: &str) -> String {
-    match unit_kind_of(name) {
+    match systemd_unit_kind(name) {
         UnitKind::Target | UnitKind::Other => name.to_owned(),
         _ => name
             .rsplit_once('.')
@@ -73,7 +73,7 @@ pub fn systemd_unit_facts(
 ) -> UnitFacts {
     UnitFacts {
         short_name: short_unit_name(&name),
-        kind: unit_kind_of(&name),
+        kind: systemd_unit_kind(&name),
         name,
         description,
         after,
@@ -88,7 +88,7 @@ mod tests {
 
     #[test]
     fn kinds_with_a_tag_drop_their_suffix() {
-        assert_eq!(unit_kind_of("docker.socket"), UnitKind::Socket);
+        assert_eq!(systemd_unit_kind("docker.socket"), UnitKind::Socket);
         assert_eq!(short_unit_name("docker.socket"), "docker");
         assert_eq!(short_unit_name("sshd.service"), "sshd");
         assert_eq!(short_unit_name("basic.target"), "basic.target");

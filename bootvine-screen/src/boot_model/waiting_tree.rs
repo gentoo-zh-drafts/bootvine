@@ -1,4 +1,4 @@
-use std::{collections::HashSet, time::Duration};
+use std::{collections::HashSet, iter::from_fn, time::Duration};
 
 use petgraph::{
     Direction::Incoming,
@@ -8,7 +8,7 @@ use petgraph::{
 
 use super::{
     BootJobs, FailureKind, JobKind, Outcome, PendingJob, PendingRun, Phase, Progress, RunDeadline,
-    TransitionTime, UnitDescription, UnitKind, UnitRecord,
+    TransitionTime, UnitDescription, UnitFacts, UnitKind, UnitRecord,
     unit_facts::{display_label, summary},
 };
 
@@ -25,7 +25,7 @@ struct ReachableSibling<'a> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RowStatus {
+pub enum UnitStatus {
     Waiting,
     Running {
         queued_at: Duration,
@@ -37,37 +37,117 @@ pub enum RowStatus {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TreeRow {
-    pub depth: usize,
-    pub label: String,
-    pub description: UnitDescription,
-    pub kind: UnitKind,
-    pub status: RowStatus,
-    pub chain: Vec<String>,
+pub struct UnitSummary {
+    pub display_label: String,
+    pub unit_description: UnitDescription,
+    pub unit_kind: UnitKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StageProgress {
+    Reached,
+    Current,
+    Upcoming,
 }
 
 #[derive(Clone, Debug)]
-pub struct TreeNode {
-    pub row: TreeRow,
-    pub children: Vec<TreeNode>,
+pub enum BootTreeNode {
+    Stage {
+        target: UnitSummary,
+        stage_progress: StageProgress,
+        child_nodes: Vec<BootTreeNode>,
+    },
+    Unit {
+        unit: UnitSummary,
+        unit_status: UnitStatus,
+        folded_chain: Vec<String>,
+        child_nodes: Vec<BootTreeNode>,
+    },
 }
 
-impl TreeNode {
-    fn flatten_into(self, depth: usize, rows: &mut Vec<TreeRow>) {
-        rows.push(TreeRow { depth, ..self.row });
-        self.children
-            .into_iter()
-            .for_each(|child| child.flatten_into(depth + 1, rows));
+impl From<&UnitFacts> for UnitSummary {
+    fn from(facts: &UnitFacts) -> Self {
+        Self {
+            display_label: display_label(facts),
+            unit_description: summary(facts),
+            unit_kind: facts.kind,
+        }
     }
 }
 
-#[must_use]
-pub fn flatten_forest(forest: Vec<TreeNode>) -> Vec<TreeRow> {
-    let mut rows = Vec::new();
-    forest
-        .into_iter()
-        .for_each(|root| root.flatten_into(0, &mut rows));
-    rows
+impl BootTreeNode {
+    fn into_stage(self, stage_search: &mut StageSearch) -> Option<Self> {
+        let Self::Unit {
+            unit,
+            unit_status,
+            folded_chain,
+            child_nodes,
+        } = self
+        else {
+            return Some(self);
+        };
+        if unit_status == UnitStatus::Done && child_nodes.is_empty() {
+            return None;
+        }
+        if unit.unit_kind != UnitKind::Target {
+            return Some(Self::Unit {
+                unit,
+                unit_status,
+                folded_chain,
+                child_nodes,
+            });
+        }
+        let stage_progress = match (unit_status, &stage_search) {
+            (UnitStatus::Done, _) => StageProgress::Reached,
+            (_, StageSearch::Searching) => {
+                *stage_search = StageSearch::Found;
+                StageProgress::Current
+            }
+            (_, StageSearch::Found) => StageProgress::Upcoming,
+        };
+        Some(Self::Stage {
+            target: unit,
+            stage_progress,
+            child_nodes,
+        })
+    }
+
+    #[must_use]
+    pub fn summary(&self) -> &UnitSummary {
+        match self {
+            Self::Stage { target, .. } => target,
+            Self::Unit { unit, .. } => unit,
+        }
+    }
+
+    #[must_use]
+    pub fn folded_chain(&self) -> &[String] {
+        match self {
+            Self::Stage { .. } => &[],
+            Self::Unit { folded_chain, .. } => folded_chain,
+        }
+    }
+
+    #[must_use]
+    pub fn child_nodes(&self) -> &[Self] {
+        match self {
+            Self::Stage { child_nodes, .. } | Self::Unit { child_nodes, .. } => child_nodes,
+        }
+    }
+
+    pub fn depth_first(forest: &[Self]) -> impl Iterator<Item = &Self> {
+        let mut pending: Vec<&Self> = forest.iter().rev().collect();
+        from_fn(move || {
+            let node = pending.pop()?;
+            pending.extend(node.child_nodes().iter().rev());
+            Some(node)
+        })
+    }
+}
+
+enum StageSearch {
+    Searching,
+    Found,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -78,25 +158,25 @@ enum SiblingRank {
 }
 
 impl UnitRecord {
-    fn row_status(&self) -> RowStatus {
+    fn unit_status(&self) -> UnitStatus {
         match self.progress {
             Progress::Pending(job) => match self.pending_run(job) {
-                PendingRun::RunningSince(since) => RowStatus::Running {
+                PendingRun::RunningSince(since) => UnitStatus::Running {
                     queued_at: job.queued_at,
                     since,
                     deadline: self.run_deadline(job, since),
                 },
-                PendingRun::Waiting => RowStatus::Waiting,
+                PendingRun::Waiting => UnitStatus::Waiting,
             },
-            Progress::Finished(Outcome::Failed(kind)) => RowStatus::Failed(kind),
-            Progress::Finished(_) | Progress::Untouched => RowStatus::Done,
+            Progress::Finished(Outcome::Failed(kind)) => UnitStatus::Failed(kind),
+            Progress::Finished(_) | Progress::Untouched => UnitStatus::Done,
         }
     }
 }
 
 impl BootJobs {
     #[must_use]
-    pub fn waiting_forest(&self, finished_since: Duration) -> Vec<TreeNode> {
+    pub fn waiting_forest(&self, finished_since: Duration) -> Vec<BootTreeNode> {
         let milestone = |unit: &str| self.milestone_targets.iter().any(|target| target == unit);
         let mut graph = WaitingGraph::new();
         self.units
@@ -145,22 +225,36 @@ impl BootJobs {
             leftovers.clear();
         }
         let mut visited = HashSet::new();
-        let mut forest = Vec::new();
-        stages
+        let mut stage_search = StageSearch::Searching;
+        let stage_nodes: Vec<BootTreeNode> = stages
             .iter()
-            .copied()
-            .chain(unblocked)
+            .filter_map(|stage| {
+                if visited.contains(stage) {
+                    return None;
+                }
+                let grown = self.grow(stage, &graph, &mut visited);
+                grown.into_stage(&mut stage_search)
+            })
+            .collect();
+        let unit_nodes: Vec<BootTreeNode> = unblocked
+            .into_iter()
             .chain(leftovers)
-            .for_each(|top| {
+            .filter_map(|top| {
                 if visited.contains(top) {
-                    return;
+                    return None;
                 }
-                let stage = self.grow(top, &graph, &mut visited);
-                if stage.row.status != RowStatus::Done || !stage.children.is_empty() {
-                    forest.push(stage);
+                let node = self.grow(top, &graph, &mut visited);
+                match &node {
+                    BootTreeNode::Unit {
+                        unit_status: UnitStatus::Done,
+                        child_nodes,
+                        ..
+                    } if child_nodes.is_empty() => None,
+                    BootTreeNode::Unit { .. } | BootTreeNode::Stage { .. } => Some(node),
                 }
-            });
-        forest
+            })
+            .collect();
+        stage_nodes.into_iter().chain(unit_nodes).collect()
     }
 
     fn grow<'a>(
@@ -168,17 +262,8 @@ impl BootJobs {
         unit: &'a str,
         graph: &WaitingGraph<'a>,
         visited: &mut HashSet<&'a str>,
-    ) -> TreeNode {
+    ) -> BootTreeNode {
         visited.insert(unit);
-        let record = &self.units[unit];
-        let row = TreeRow {
-            depth: 0,
-            label: display_label(&record.facts),
-            description: summary(&record.facts),
-            kind: record.facts.kind,
-            status: record.row_status(),
-            chain: Vec::new(),
-        };
         let siblings: Vec<ReachableSibling> = graph
             .neighbors(unit)
             .filter(|dependency| {
@@ -206,15 +291,18 @@ impl BootJobs {
             .collect();
         self.sort_siblings(&mut children);
         visited.extend(children.iter().copied());
-        TreeNode {
-            row,
-            children: children
-                .into_iter()
-                .map(|child| {
-                    visited.remove(child);
-                    self.grow(child, graph, visited)
-                })
-                .collect(),
+        let child_nodes = children
+            .into_iter()
+            .map(|child| {
+                visited.remove(child);
+                self.grow(child, graph, visited)
+            })
+            .collect();
+        BootTreeNode::Unit {
+            unit: UnitSummary::from(&self.units[unit].facts),
+            unit_status: self.units[unit].unit_status(),
+            folded_chain: Vec::new(),
+            child_nodes,
         }
     }
 

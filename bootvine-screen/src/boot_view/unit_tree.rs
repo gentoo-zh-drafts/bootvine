@@ -18,7 +18,10 @@ use super::{
     screen_spacing::{ANNOTATION_COLUMN_WIDTH, COLUMN_GAP_WIDTH, TEXT_ROW_HEIGHT},
 };
 use crate::{
-    boot_model::{FailureKind, RowStatus, RunDeadline, TreeRow, UnitDescription, UnitKind},
+    boot_model::{
+        BootTreeNode, FailureKind, RunDeadline, StageProgress, UnitDescription, UnitKind,
+        UnitStatus, UnitSummary,
+    },
     screen_settings::{
         color_scheme::TreeColors,
         font_glyphs::{Glyphs, TreeConnectors, UnitMarkers},
@@ -40,12 +43,17 @@ enum RunTimeout {
 
 pub(super) struct UnitTree<'a> {
     pub phase: Line<'static>,
-    pub rows: &'a [TreeRow],
+    pub tree_nodes: &'a [BootTreeNode],
     pub hidden: usize,
     pub now: Duration,
     pub hide_runs_shorter_than: Duration,
     pub colors: &'a TreeColors<Color>,
     pub glyphs: &'a Glyphs,
+}
+
+struct TreeLayout {
+    columns: Columns,
+    connectors: TreeConnectors,
 }
 
 struct Columns {
@@ -67,47 +75,10 @@ enum TimeoutColumn {
     Hidden,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum RowRole {
-    StageHeading,
-    Unit,
-}
-
-enum StageSearch {
-    Searching,
-    Found,
-}
-
 #[derive(PartialEq, Eq)]
 enum PhasePlacement {
     InLabelColumn,
     OverTheTable,
-}
-
-enum SiblingPosition {
-    Followed,
-    Last,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Stage {
-    Reached,
-    Current,
-    Upcoming,
-    Inside,
-}
-
-struct PlacedRow<'rows> {
-    tree_row: &'rows TreeRow,
-    stage_position: Stage,
-    branch_prefix: String,
-}
-
-fn row_role(row: &TreeRow) -> RowRole {
-    match (row.depth, row.kind) {
-        (0, UnitKind::Target) => RowRole::StageHeading,
-        _ => RowRole::Unit,
-    }
 }
 
 fn spinner_at(now: Duration, frames: &[char]) -> char {
@@ -171,14 +142,17 @@ impl UnitTree<'_> {
         reason = "a tree taller than the terminal is cut by layout anyway, so the height caps at \
                   u16::MAX"
     )]
-    pub(super) fn height_of(rows: usize, hidden: usize) -> u16 {
+    pub(super) fn table_height(rows: usize, hidden: usize) -> u16 {
         u16::try_from((rows + usize::from(hidden > 0)).min(usize::from(u16::MAX)))
             .expect("the height is capped at u16::MAX")
             .saturating_add(TEXT_ROW_HEIGHT)
     }
 
     pub(super) fn height(&self) -> u16 {
-        Self::height_of(self.rows.len(), self.hidden)
+        Self::table_height(
+            BootTreeNode::depth_first(self.tree_nodes).count(),
+            self.hidden,
+        )
     }
 
     fn phase_placement(&self, columns: &Columns) -> PhasePlacement {
@@ -203,12 +177,16 @@ impl UnitTree<'_> {
         ]))
     }
 
-    fn run_timeout(&self, row: &TreeRow) -> RunTimeout {
-        let RowStatus::Running {
-            since,
-            deadline: RunDeadline::At(deadline),
+    fn run_timeout(&self, node: &BootTreeNode) -> RunTimeout {
+        let BootTreeNode::Unit {
+            unit_status:
+                UnitStatus::Running {
+                    since,
+                    deadline: RunDeadline::At(deadline),
+                    ..
+                },
             ..
-        } = row.status
+        } = *node
         else {
             return RunTimeout::NotShown;
         };
@@ -233,9 +211,9 @@ impl UnitTree<'_> {
         }
     }
 
-    fn timeout_cell(&self, row: &TreeRow) -> Line<'static> {
+    fn timeout_cell(&self, node: &BootTreeNode) -> Line<'static> {
         let limit_text = |limit| Line::from(WHOLE_UNITS.unsigned_duration_to_string(&limit));
-        match self.run_timeout(row) {
+        match self.run_timeout(node) {
             RunTimeout::Within(limit) => limit_text(limit).fg(self.colors.columns),
             RunTimeout::Exceeded(limit) => limit_text(limit).fg(self.colors.failed_unit),
             RunTimeout::NotShown => Line::default(),
@@ -243,96 +221,117 @@ impl UnitTree<'_> {
         .right_aligned()
     }
 
-    fn placed_rows(&self) -> impl Iterator<Item = PlacedRow<'_>> {
-        let connectors = TreeConnectors::from(self.glyphs.tree);
-        self.stages()
-            .zip(self.rows)
-            .enumerate()
-            .map(move |(index, (stage, row))| PlacedRow {
-                tree_row: row,
-                stage_position: stage,
-                branch_prefix: tree_prefix(self.rows, index, &connectors),
-            })
-    }
-
-    fn stages(&self) -> impl Iterator<Item = Stage> {
-        self.rows
+    fn table_rows(
+        &self,
+        tree_nodes: &[BootTreeNode],
+        trunk_prefix: &str,
+        layout: &TreeLayout,
+    ) -> Vec<Row<'static>> {
+        tree_nodes
             .iter()
-            .scan(StageSearch::Searching, |search, row| {
-                Some(match (row_role(row), row.status, &search) {
-                    (RowRole::Unit, ..) => Stage::Inside,
-                    (RowRole::StageHeading, RowStatus::Done, _) => Stage::Reached,
-                    (RowRole::StageHeading, _, StageSearch::Searching) => {
-                        *search = StageSearch::Found;
-                        Stage::Current
-                    }
-                    (RowRole::StageHeading, _, StageSearch::Found) => Stage::Upcoming,
-                })
+            .enumerate()
+            .flat_map(|(index, node)| {
+                let (connector, passing_trunk) = if index + 1 == tree_nodes.len() {
+                    (layout.connectors.last_branch.as_str(), ENDED_TRUNK)
+                } else {
+                    (
+                        layout.connectors.branch.as_str(),
+                        layout.connectors.passing_trunk.as_str(),
+                    )
+                };
+                once(self.table_row(node, format!("{trunk_prefix}{connector}"), &layout.columns))
+                    .chain(self.table_rows(
+                        node.child_nodes(),
+                        &format!("{trunk_prefix}{passing_trunk}"),
+                        layout,
+                    ))
             })
+            .collect()
     }
 
-    fn label_style(&self, row: &TreeRow, stage: Stage) -> Style {
-        match stage {
-            Stage::Current => Style::from(self.colors.current_stage).bold(),
-            Stage::Reached => self.colors.reached_stage.into(),
-            Stage::Upcoming | Stage::Inside => self.unit_label_style(row),
+    fn label_style(&self, node: &BootTreeNode) -> Style {
+        match node {
+            BootTreeNode::Stage {
+                stage_progress: StageProgress::Current,
+                ..
+            } => Style::from(self.colors.current_stage).bold(),
+            BootTreeNode::Stage {
+                stage_progress: StageProgress::Reached,
+                ..
+            } => self.colors.reached_stage.into(),
+            BootTreeNode::Stage {
+                stage_progress: StageProgress::Upcoming,
+                ..
+            } => self.colors.target.into(),
+            BootTreeNode::Unit {
+                unit, unit_status, ..
+            } => self.unit_label_style(unit, *unit_status),
         }
     }
 
-    fn unit_label_style(&self, row: &TreeRow) -> Style {
-        match row.status {
-            RowStatus::Failed(kind) if kind != FailureKind::DependencyFailed => {
+    fn unit_label_style(&self, unit: &UnitSummary, unit_status: UnitStatus) -> Style {
+        match unit_status {
+            UnitStatus::Failed(kind) if kind != FailureKind::DependencyFailed => {
                 Style::from(self.colors.failed_unit).bold()
             }
-            RowStatus::Failed(_) => Style::from(self.colors.failed_unit).dim(),
-            _ if row.kind == UnitKind::Target => self.colors.target.into(),
-            RowStatus::Running { .. } => self.colors.running_unit.into(),
-            RowStatus::Waiting => self.colors.waiting_unit.into(),
-            RowStatus::Done => self.colors.finished_unit.into(),
+            UnitStatus::Failed(_) => Style::from(self.colors.failed_unit).dim(),
+            _ if unit.unit_kind == UnitKind::Target => self.colors.target.into(),
+            UnitStatus::Running { .. } => self.colors.running_unit.into(),
+            UnitStatus::Waiting => self.colors.waiting_unit.into(),
+            UnitStatus::Done => self.colors.finished_unit.into(),
         }
     }
 
-    fn status_marker(&self, row: &TreeRow, stage: Stage) -> Span<'static> {
-        match stage {
-            Stage::Current => {
-                format!("{} ", self.glyphs.stage_current).fg(self.colors.current_stage)
-            }
-            Stage::Upcoming => format!("{} ", self.glyphs.stage_upcoming).fg(self.colors.target),
-            Stage::Reached => format!("{} ", self.glyphs.done).fg(self.colors.reached_stage),
-            Stage::Inside => self.unit_marker(row),
+    fn status_marker(&self, node: &BootTreeNode) -> Span<'static> {
+        match node {
+            BootTreeNode::Stage {
+                stage_progress: StageProgress::Current,
+                ..
+            } => format!("{} ", self.glyphs.stage_current).fg(self.colors.current_stage),
+            BootTreeNode::Stage {
+                stage_progress: StageProgress::Upcoming,
+                ..
+            } => format!("{} ", self.glyphs.stage_upcoming).fg(self.colors.target),
+            BootTreeNode::Stage {
+                stage_progress: StageProgress::Reached,
+                ..
+            } => format!("{} ", self.glyphs.done).fg(self.colors.reached_stage),
+            BootTreeNode::Unit {
+                unit, unit_status, ..
+            } => self.unit_marker(unit, *unit_status),
         }
     }
 
-    fn unit_marker(&self, row: &TreeRow) -> Span<'static> {
+    fn unit_marker(&self, unit: &UnitSummary, unit_status: UnitStatus) -> Span<'static> {
         let framed = |mark: char| match self.glyphs.unit_markers {
             UnitMarkers::Bare { .. } => format!("{mark} "),
             UnitMarkers::Bracketed => format!("[{mark}] "),
         };
-        match row.status {
-            RowStatus::Failed(_) => framed(self.glyphs.failed).fg(self.colors.failed_unit),
-            _ if row.kind == UnitKind::Target => Span::default(),
-            RowStatus::Running { .. } => {
+        match unit_status {
+            UnitStatus::Failed(_) => framed(self.glyphs.failed).fg(self.colors.failed_unit),
+            _ if unit.unit_kind == UnitKind::Target => Span::default(),
+            UnitStatus::Running { .. } => {
                 framed(spinner_at(self.now, self.glyphs.spinner)).fg(self.colors.running_marker)
             }
-            RowStatus::Waiting => match self.glyphs.unit_markers {
+            UnitStatus::Waiting => match self.glyphs.unit_markers {
                 UnitMarkers::Bare { waiting } => {
                     format!("{waiting} ").fg(self.colors.waiting_marker)
                 }
                 UnitMarkers::Bracketed => "[ ] ".fg(self.colors.waiting_marker),
             },
-            RowStatus::Done => framed(self.glyphs.done).fg(self.colors.finished_marker),
+            UnitStatus::Done => framed(self.glyphs.done).fg(self.colors.finished_marker),
         }
     }
 
-    fn chained_label(&self, row: &TreeRow, room: usize) -> String {
+    fn chained_label(&self, label: &str, folded_chain: &[String], room: usize) -> String {
         let link = format!(" {} ", self.glyphs.chain_link);
-        let chained_labels: Vec<_> = once(row.label.as_str())
-            .chain(row.chain.iter().map(String::as_str))
+        let chained_labels: Vec<_> = once(label)
+            .chain(folded_chain.iter().map(String::as_str))
             .collect();
         let full = chained_labels.join(&link);
-        let label = match row.chain.as_slice() {
+        let label = match folded_chain {
             [_, .., last] if full.width() > room => {
-                format!("{}{link}{}{link}{last}", row.label, self.glyphs.ellipsis)
+                format!("{label}{link}{}{link}{last}", self.glyphs.ellipsis)
             }
             _ => full,
         };
@@ -340,18 +339,17 @@ impl UnitTree<'_> {
     }
 
     fn columns(&self, width: u16) -> Columns {
-        let timeout = if self
-            .rows
-            .iter()
-            .any(|row| self.run_timeout(row) != RunTimeout::NotShown)
+        let timeout = if BootTreeNode::depth_first(self.tree_nodes)
+            .any(|node| self.run_timeout(node) != RunTimeout::NotShown)
         {
             TimeoutColumn::Shown
         } else {
             TimeoutColumn::Hidden
         };
-        let has_annotated_rows = self.rows.iter().any(|row| {
-            row.chain.is_empty()
-                && (row.description != UnitDescription::Missing || row.kind.tag().is_some())
+        let has_annotated_rows = BootTreeNode::depth_first(self.tree_nodes).any(|node| {
+            node.folded_chain().is_empty()
+                && (node.summary().unit_description != UnitDescription::Missing
+                    || node.summary().unit_kind.tag().is_some())
         });
         let annotated = annotated_columns(width, timeout);
         match annotated.annotations {
@@ -372,50 +370,57 @@ impl UnitTree<'_> {
                   arrive out of order; showing zero keeps the boot screen up where a panic would \
                   blank the console"
     )]
-    fn table_row(&self, placed: PlacedRow<'_>, columns: &Columns) -> Row<'static> {
-        let PlacedRow {
-            tree_row: row,
-            stage_position: stage,
-            branch_prefix: prefix,
-        } = placed;
-        let marker = self.status_marker(row, stage);
+    fn table_row(
+        &self,
+        node: &BootTreeNode,
+        branch_prefix: String,
+        columns: &Columns,
+    ) -> Row<'static> {
+        let summary = node.summary();
+        let folded_chain = node.folded_chain();
+        let marker = self.status_marker(node);
         #[expect(
             clippy::disallowed_methods,
             reason = "when the prefix and marker fill the label column there is no room left for \
                       the label"
         )]
-        let room = usize::from(columns.label).saturating_sub(prefix.width() + marker.width());
+        let room =
+            usize::from(columns.label).saturating_sub(branch_prefix.width() + marker.width());
         let annotation = |text: &str, width: u16| {
-            if row.chain.is_empty() {
+            if folded_chain.is_empty() {
                 fit_width(text, usize::from(width), self.glyphs.ellipsis)
             } else {
                 String::new()
             }
         };
-        let timer = match row.status {
-            RowStatus::Running { since, .. }
-                if self.now.saturating_sub(since) >= self.hide_runs_shorter_than =>
-            {
-                RUNNING_ELAPSED.unsigned_duration_to_string(&self.now.saturating_sub(since))
+        let timer = match node {
+            BootTreeNode::Unit {
+                unit_status: UnitStatus::Running { since, .. },
+                ..
+            } if self.now.saturating_sub(*since) >= self.hide_runs_shorter_than => {
+                RUNNING_ELAPSED.unsigned_duration_to_string(&self.now.saturating_sub(*since))
             }
             _ => String::new(),
         };
-        let style = self.label_style(row, stage);
+        let style = self.label_style(node);
         Row::new(
             columns.shown([
                 Line::from(vec![
-                    prefix.fg(self.colors.branches),
+                    branch_prefix.fg(self.colors.branches),
                     marker,
-                    Span::styled(self.chained_label(row, room), style),
+                    Span::styled(
+                        self.chained_label(&summary.display_label, folded_chain, room),
+                        style,
+                    ),
                 ]),
                 Line::from(annotation(
-                    &row.kind.tag().map_or_else(String::new, |tag| {
-                        format!("{}{tag}", self.glyphs.icons.kind_icon(row.kind))
+                    &summary.unit_kind.tag().map_or_else(String::new, |tag| {
+                        format!("{}{tag}", self.glyphs.icons.kind_icon(summary.unit_kind))
                     }),
                     ANNOTATION_COLUMN_WIDTH,
                 ))
                 .fg(self.colors.columns),
-                match (&row.description, columns.annotations) {
+                match (&summary.unit_description, columns.annotations) {
                     (
                         UnitDescription::Text(description),
                         AnnotationColumns::Shown { description_width },
@@ -426,7 +431,7 @@ impl UnitTree<'_> {
                     }
                 },
                 Line::from(timer).style(style).right_aligned(),
-                self.timeout_cell(row),
+                self.timeout_cell(node),
             ]),
         )
     }
@@ -458,66 +463,39 @@ impl Widget for UnitTree<'_> {
     )]
     fn render(self, area: Rect, buf: &mut Buffer) {
         let capacity = usize::from(area.height.saturating_sub(TEXT_ROW_HEIGHT));
+        let node_count = BootTreeNode::depth_first(self.tree_nodes).count();
         let shown = if usize::from(self.height() - TEXT_ROW_HEIGHT) > capacity {
-            capacity.saturating_sub(1).min(self.rows.len())
+            capacity.saturating_sub(1).min(node_count)
         } else {
-            self.rows.len()
+            node_count
         };
-        let hidden = self.rows.len() - shown + self.hidden;
+        let hidden = node_count - shown + self.hidden;
         let overflow = (hidden > 0).then(|| {
             Row::new([
                 format!("{ENDED_TRUNK}{} {hidden} more", self.glyphs.ellipsis)
                     .fg(self.colors.overflow),
             ])
         });
-        let columns = self.columns(area.width);
+        let layout = TreeLayout {
+            columns: self.columns(area.width),
+            connectors: TreeConnectors::from(self.glyphs.tree),
+        };
         let table = Table::new(
-            self.placed_rows()
-                .take(shown)
-                .map(|placed| self.table_row(placed, &columns)),
-            columns.constraints.clone(),
+            self.table_rows(self.tree_nodes, ENDED_TRUNK, &layout)
+                .into_iter()
+                .take(shown),
+            layout.columns.constraints.clone(),
         )
         .column_spacing(COLUMN_GAP_WIDTH)
-        .header(self.header(&columns));
+        .header(self.header(&layout.columns));
         match overflow {
             Some(overflow_row) => table.footer(overflow_row),
             None => table,
         }
         .render(area, buf);
-        if self.phase_placement(&columns) == PhasePlacement::OverTheTable {
+        if self.phase_placement(&layout.columns) == PhasePlacement::OverTheTable {
             let [phase_row, _] = area.layout(&Layout::vertical([Length(TEXT_ROW_HEIGHT), Fill(1)]));
             self.phase.render(phase_row, buf);
         }
     }
-}
-
-fn sibling_position(rows: &[TreeRow], index: usize, depth: usize) -> SiblingPosition {
-    if rows[index + 1..]
-        .iter()
-        .take_while(|later_row| later_row.depth >= depth)
-        .any(|later_row| later_row.depth == depth)
-    {
-        SiblingPosition::Followed
-    } else {
-        SiblingPosition::Last
-    }
-}
-
-fn tree_prefix(rows: &[TreeRow], index: usize, connectors: &TreeConnectors) -> String {
-    let depth = rows[index].depth;
-    let trunks =
-        (0..depth).map(
-            |ancestor_depth| match sibling_position(rows, index, ancestor_depth) {
-                SiblingPosition::Followed => connectors.passing_trunk.as_str(),
-                SiblingPosition::Last => ENDED_TRUNK,
-            },
-        );
-    let connector = match sibling_position(rows, index, depth) {
-        SiblingPosition::Followed => connectors.branch.as_str(),
-        SiblingPosition::Last => connectors.last_branch.as_str(),
-    };
-    once(ENDED_TRUNK)
-        .chain(trunks)
-        .chain(once(connector))
-        .collect()
 }

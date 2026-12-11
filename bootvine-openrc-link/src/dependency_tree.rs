@@ -16,7 +16,7 @@ pub(crate) struct DependencyTree {
 }
 
 impl DependencyTree {
-    pub(crate) fn ordering_of(&self, service: &str) -> ServiceOrdering {
+    pub(crate) fn service_ordering(&self, service: &str) -> ServiceOrdering {
         self.services.get(service).cloned().unwrap_or_default()
     }
 }
@@ -149,7 +149,7 @@ depinfo_1_keyword_0='-docker'
     #[test]
     fn needed_and_used_services_come_before_the_service() {
         assert_eq!(
-            parsed().ordering_of("localmount").after,
+            parsed().service_ordering("localmount").after,
             vec!["fsck".to_owned(), "lvm".to_owned()]
         );
     }
@@ -157,7 +157,7 @@ depinfo_1_keyword_0='-docker'
     #[test]
     fn ordering_before_is_kept_apart_and_keywords_are_ignored() {
         assert_eq!(
-            parsed().ordering_of("sshd"),
+            parsed().service_ordering("sshd"),
             ServiceOrdering {
                 after: vec!["net".to_owned()],
                 before: vec!["local".to_owned()],

@@ -100,46 +100,51 @@ fn config_texts() -> Result<Vec<String>, InstallError> {
 }
 
 pub(super) fn mkinitcpio_hook_check() -> Result<InitrdHookCheck, InstallError> {
-    Ok(hook_check_of(&config_texts()?))
+    Ok(InitrdHookCheck::from(
+        configured_placement(&config_texts()?),
+    ))
 }
 
-fn hook_check_of(config_texts: &[String]) -> InitrdHookCheck {
-    match configured_placement(config_texts) {
-        HookPlacement::AfterSystemd => InitrdHookCheck {
-            finding: HealthFinding::healthy(format!(
-                "HOOKS has {BOOTVINE_HOOK} after {SYSTEMD_HOOK}"
-            )),
-            initrd_setup: InitrdSetup::Prepared,
-        },
-        HookPlacement::Absent => InitrdHookCheck {
-            finding: HealthFinding::advice(
-                format!("HOOKS has no {BOOTVINE_HOOK}, so the initrd is not shown"),
-                format!(
-                    "add {BOOTVINE_HOOK} after {SYSTEMD_HOOK} in HOOKS in {MKINITCPIO_CONFIG}, \
-                     then run mkinitcpio -P"
+impl From<HookPlacement> for InitrdHookCheck {
+    fn from(placement: HookPlacement) -> Self {
+        match placement {
+            HookPlacement::AfterSystemd => InitrdHookCheck {
+                finding: HealthFinding::healthy(format!(
+                    "HOOKS has {BOOTVINE_HOOK} after {SYSTEMD_HOOK}"
+                )),
+                initrd_setup: InitrdSetup::Prepared,
+            },
+            HookPlacement::Absent => InitrdHookCheck {
+                finding: HealthFinding::advice(
+                    format!("HOOKS has no {BOOTVINE_HOOK}, so the initrd is not shown"),
+                    format!(
+                        "add {BOOTVINE_HOOK} after {SYSTEMD_HOOK} in HOOKS in \
+                         {MKINITCPIO_CONFIG}, then run mkinitcpio -P"
+                    ),
                 ),
-            ),
-            initrd_setup: InitrdSetup::Unprepared,
-        },
-        HookPlacement::BeforeSystemd => InitrdHookCheck {
-            finding: HealthFinding::unhealthy(
-                format!("HOOKS has {BOOTVINE_HOOK} before {SYSTEMD_HOOK}"),
-                format!(
-                    "move {BOOTVINE_HOOK} after {SYSTEMD_HOOK} in HOOKS, then run mkinitcpio -P"
+                initrd_setup: InitrdSetup::Unprepared,
+            },
+            HookPlacement::BeforeSystemd => InitrdHookCheck {
+                finding: HealthFinding::unhealthy(
+                    format!("HOOKS has {BOOTVINE_HOOK} before {SYSTEMD_HOOK}"),
+                    format!(
+                        "move {BOOTVINE_HOOK} after {SYSTEMD_HOOK} in HOOKS, then run mkinitcpio \
+                         -P"
+                    ),
                 ),
-            ),
-            initrd_setup: InitrdSetup::Prepared,
-        },
-        HookPlacement::WithoutSystemd => InitrdHookCheck {
-            finding: HealthFinding::unhealthy(
-                format!("HOOKS has {BOOTVINE_HOOK} but no {SYSTEMD_HOOK} hook"),
-                format!(
-                    "bootvine needs a systemd initramfs: use the {SYSTEMD_HOOK} hook, or remove \
-                     {BOOTVINE_HOOK}"
+                initrd_setup: InitrdSetup::Prepared,
+            },
+            HookPlacement::WithoutSystemd => InitrdHookCheck {
+                finding: HealthFinding::unhealthy(
+                    format!("HOOKS has {BOOTVINE_HOOK} but no {SYSTEMD_HOOK} hook"),
+                    format!(
+                        "bootvine needs a systemd initramfs: use the {SYSTEMD_HOOK} hook, or \
+                         remove {BOOTVINE_HOOK}"
+                    ),
                 ),
-            ),
-            initrd_setup: InitrdSetup::Unprepared,
-        },
+                initrd_setup: InitrdSetup::Unprepared,
+            },
+        }
     }
 }
 
@@ -149,7 +154,9 @@ mod tests {
 
     fn printed_finding(config_texts: &[&str]) -> String {
         let config_texts: Vec<String> = config_texts.iter().map(ToString::to_string).collect();
-        hook_check_of(&config_texts).finding.to_string()
+        InitrdHookCheck::from(configured_placement(&config_texts))
+            .finding
+            .to_string()
     }
 
     #[test]

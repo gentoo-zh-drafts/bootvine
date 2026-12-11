@@ -86,7 +86,7 @@ pub(crate) struct StateSnapshot {
 }
 
 impl StateSnapshot {
-    pub(crate) fn state_of(&self, service: &str) -> ServiceState {
+    pub(crate) fn service_state(&self, service: &str) -> ServiceState {
         self.services
             .get(service)
             .copied()

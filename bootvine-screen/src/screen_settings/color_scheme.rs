@@ -187,13 +187,13 @@ impl ColorSettings {
         match palette {
             ConsolePalette::TrueColorTerminal => self
                 .roles
-                .mapped(|name| self.theme.color_in_slot(self.palette.value_of(name))),
+                .mapped(|name| self.theme.color_in_slot(self.palette.role_value(name))),
             ConsolePalette::Terminal
             | ConsolePalette::SixteenColorVt
             | ConsolePalette::EightColorVt => {
                 let mut console_colors = self
                     .roles
-                    .mapped(|name| self.console_palette.value_of(name));
+                    .mapped(|name| self.console_palette.role_value(name));
                 console_colors.header = HeaderColors {
                     host_background: Color::Reset,
                     system_background: Color::Reset,

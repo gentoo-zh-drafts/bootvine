@@ -44,7 +44,7 @@ pub struct SemanticPalette<SlotValue> {
 
 impl<SlotValue: Copy> SemanticPalette<SlotValue> {
     #[must_use]
-    pub fn value_of(&self, name: SemanticColor) -> SlotValue {
+    pub fn role_value(&self, name: SemanticColor) -> SlotValue {
         match name {
             SemanticColor::Background => self.background,
             SemanticColor::Emphasis => self.emphasis,

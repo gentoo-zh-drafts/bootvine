@@ -36,7 +36,7 @@ impl From<&StateSnapshot> for ConsolePrompt {
     fn from(snapshot: &StateSnapshot) -> Self {
         if PROMPTING_SERVICES
             .iter()
-            .any(|service| snapshot.state_of(service) == ServiceState::Starting)
+            .any(|service| snapshot.service_state(service) == ServiceState::Starting)
         {
             Self::Showing
         } else {
@@ -126,13 +126,15 @@ impl ServiceManager for OpenrcLink {
     }
 
     fn display_manager(&self) -> impl Future<Output = DisplayManager> {
-        ready(match read_snapshot(&self.paths).state_of(HANDOFF_SERVICE) {
-            ServiceState::Starting | ServiceState::Started => DisplayManager::Running,
-            ServiceState::Stopped
-            | ServiceState::Inactive
-            | ServiceState::Stopping
-            | ServiceState::Failed => DisplayManager::NotRunning,
-        })
+        ready(
+            match read_snapshot(&self.paths).service_state(HANDOFF_SERVICE) {
+                ServiceState::Starting | ServiceState::Started => DisplayManager::Running,
+                ServiceState::Stopped
+                | ServiceState::Inactive
+                | ServiceState::Stopping
+                | ServiceState::Failed => DisplayManager::NotRunning,
+            },
+        )
     }
 
     fn restore_status_output(&self) -> impl Future<Output = Result<(), OpenrcError>> {

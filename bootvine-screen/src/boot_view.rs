@@ -39,7 +39,7 @@ use self::{
     screen_chrome::{Footer, Header, PasswordPopup, TotalTime},
     screen_spacing::{PANEL_MINIMUM_HEIGHT, RULED_ROW_HEIGHT, TEXT_ROW_HEIGHT},
     stage_summary::Stages,
-    tree_height_fitting::rows_within_height,
+    tree_height_fitting::nodes_within_height,
     unit_tree::UnitTree,
 };
 pub use self::{
@@ -48,8 +48,8 @@ pub use self::{
 };
 use crate::{
     boot_model::{
-        BootJobs, FailureKind, MilestoneRow, RowStatus, TreeNode, TreeRow, UnitKind,
-        boot_origin::BootOrigin, flatten_forest,
+        BootJobs, BootTreeNode, FailureKind, MilestoneRow, UnitKind, UnitStatus,
+        boot_origin::BootOrigin,
     },
     screen_settings::{color_scheme::ResolvedColors, config_file::Timing, font_glyphs::Glyphs},
 };
@@ -109,19 +109,22 @@ impl BootView<'_> {
         reason = "a run's start and finish are separate systemd timestamps; a reordered pair \
                   counts as an instant run instead of crashing the boot screen"
     )]
-    fn timeline<'a>(&'a self, rows: &'a [TreeRow]) -> Timeline<'a> {
-        let mut running: Vec<RunningRun> = rows
-            .iter()
-            .filter(|row| row.kind != UnitKind::Target)
-            .filter_map(|row| match row.status {
-                RowStatus::Running {
-                    queued_at, since, ..
-                } => Some(RunningRun {
-                    label: &row.label,
-                    queued_at,
-                    since,
+    fn timeline(&self) -> Timeline<'_> {
+        let mut running: Vec<RunningRun> = BootTreeNode::depth_first(&self.boot_projection.forest)
+            .filter_map(|node| match node {
+                BootTreeNode::Unit {
+                    unit,
+                    unit_status:
+                        UnitStatus::Running {
+                            queued_at, since, ..
+                        },
+                    ..
+                } if unit.unit_kind != UnitKind::Target => Some(RunningRun {
+                    label: &unit.display_label,
+                    queued_at: *queued_at,
+                    since: *since,
                 }),
-                _ => None,
+                BootTreeNode::Unit { .. } | BootTreeNode::Stage { .. } => None,
             })
             .collect();
         running.sort_by_key(|run| run.since);
@@ -160,8 +163,7 @@ impl Widget for BootView<'_> {
     )]
     fn render(self, area: Rect, buf: &mut Buffer) {
         let forest = &self.boot_projection.forest;
-        let all_rows = flatten_forest(forest.clone());
-        let pending_count = all_rows.len();
+        let pending_count = BootTreeNode::depth_first(forest).count();
         let header = Header {
             origin: self.boot_origin,
             total: if self.boot_jobs.finished_stages.is_empty() {
@@ -178,7 +180,7 @@ impl Widget for BootView<'_> {
             colors: &self.screen_look.resolved_colors.stages,
             glyphs: &self.screen_look.glyph_table,
         };
-        let timeline = self.timeline(&all_rows);
+        let timeline = self.timeline();
         let failure_panel = failures_with_own_cause(self.boot_jobs, &self.screen_look);
         let footer = Footer {
             tally: self.boot_jobs.tally(),
@@ -193,7 +195,7 @@ impl Widget for BootView<'_> {
         ]));
         let heights = Heights::share(
             body_area.height,
-            UnitTree::height_of(pending_count, 0),
+            UnitTree::table_height(pending_count, 0),
             failure_panel.height(),
             match timeline_room(body_area) {
                 TimelineRoom::Fits => timeline.height(),
@@ -205,11 +207,11 @@ impl Widget for BootView<'_> {
             reason = "a tree area shorter than its header row has no room for rows"
         )]
         let budget = usize::from(heights.tree.saturating_sub(TEXT_ROW_HEIGHT));
-        let rows = rows_within_height(forest, budget);
+        let fitted_nodes = nodes_within_height(forest, budget);
         let tree = UnitTree {
             phase: stages.current_phase(),
-            rows: &rows,
-            hidden: pending_count - shown_units(&rows),
+            tree_nodes: &fitted_nodes,
+            hidden: pending_count - shown_units(&fitted_nodes),
             now: self.drawn_at,
             hide_runs_shorter_than: self.screen_timing.hide_runs_shorter_than,
             colors: &self.screen_look.resolved_colors.tree,
@@ -285,7 +287,7 @@ impl Heights {
 
 #[derive(Clone, Debug, Default)]
 pub struct BootProjection {
-    pub forest: Vec<TreeNode>,
+    pub forest: Vec<BootTreeNode>,
     pub milestones: Vec<MilestoneRow>,
 }
 
@@ -311,8 +313,13 @@ fn rule(color: Color, corner: &'static str, title: Line<'static>) -> Block<'stat
         .title(Line::from(titled))
 }
 
-fn shown_units(rows: &[TreeRow]) -> usize {
-    rows.iter().map(|row| 1 + row.chain.len()).sum()
+fn shown_units(fitted_nodes: &[BootTreeNode]) -> usize {
+    BootTreeNode::depth_first(fitted_nodes)
+        .map(|node| match node {
+            BootTreeNode::Stage { .. } => 1,
+            BootTreeNode::Unit { folded_chain, .. } => 1 + folded_chain.len(),
+        })
+        .sum()
 }
 
 fn fit_width(text: &str, room: usize, ellipsis: &str) -> String {
