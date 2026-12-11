@@ -1,4 +1,10 @@
-use std::{error::Error, future::Future, io};
+use std::{
+    error::Error,
+    fmt::Display,
+    future::Future,
+    io,
+    path::{Path, PathBuf},
+};
 
 use futures_core::Stream;
 
@@ -7,6 +13,7 @@ use crate::{
         BootChange, BootProgress, ConsolePrompt, ManagerVocabulary, Phase, RootRequest, RunRequest,
         Scope,
     },
+    init_system_install::{HealthAssessment, InitramfsGenerator, InitramfsSupport, PackagedFile},
     screen_components::{
         handover::{DisplayManager, ShellStart, StatusRelease},
         password_request::{PasswordAnswer, PasswordRequest, PromptAsker, PromptDeadline},
@@ -15,6 +22,27 @@ use crate::{
 
 pub trait ServiceManager: Clone + 'static {
     type ManagerError: Error + 'static;
+    type InstallError: Error + 'static;
+    type HealthFinding: HealthAssessment + Display;
+
+    fn packaged_files(&self, prefix: &Path, binary_path: &str) -> Vec<PackagedFile>;
+
+    fn packaged_directories(&self, prefix: &Path) -> Vec<PathBuf>;
+
+    fn initramfs_support(&self) -> InitramfsSupport;
+
+    fn initramfs_hook_files(&self, generator: InitramfsGenerator) -> Vec<PackagedFile>;
+
+    fn activate(&self) -> Result<(), Self::InstallError>;
+
+    fn deactivate(&self, prefix: &Path) -> Result<(), Self::InstallError>;
+
+    fn reload_units(&self) -> Result<(), Self::InstallError>;
+
+    fn health_findings(
+        &self,
+        running_version: &'static str,
+    ) -> Result<Vec<Self::HealthFinding>, Self::InstallError>;
 
     fn vocabulary(&self) -> ManagerVocabulary;
 

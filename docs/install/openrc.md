@@ -28,7 +28,7 @@ since OpenRC keeps no journal.
 
    ```sh
    sudo install -Dm755 target/release/bootvine /usr/bin/bootvine
-   sudo install -Dm755 bootvine/system-files/openrc/bootvine /etc/init.d/bootvine
+   sudo install -Dm755 bootvine-openrc-link/system-files/openrc/bootvine /etc/init.d/bootvine
    sudo rc-update add bootvine sysinit
    ```
 

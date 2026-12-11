@@ -10,14 +10,14 @@ in
 
   postInstall = ''
     mkdir -p $out/lib/systemd/system $out/share/bootvine
-    cp -r bootvine/system-files/systemd/{bootvine.service,bootvine-shutdown.service,systemd-hibernate-resume.service.d} \
+    cp -r bootvine-systemd-link/system-files/systemd/{bootvine.service,bootvine-shutdown.service,systemd-hibernate-resume.service.d} \
       $out/lib/systemd/system/
-    cp -r bootvine/system-files/systemd/kmscon $out/share/bootvine/kmscon
+    cp -r bootvine-systemd-link/system-files/systemd/kmscon $out/share/bootvine/kmscon
     substituteInPlace $(find $out/lib/systemd $out/share/bootvine -type f) \
       --replace-fail /usr/bin/bootvine $out/bin/bootvine
-    install -Dm755 bootvine/system-files/dracut/90bootvine/module-setup.sh \
+    install -Dm755 bootvine-systemd-link/system-files/dracut/90bootvine/module-setup.sh \
       $out/lib/dracut/modules.d/90bootvine/module-setup.sh
-    install -Dm644 bootvine/system-files/mkinitcpio/install/sd-bootvine \
+    install -Dm644 bootvine-systemd-link/system-files/mkinitcpio/install/sd-bootvine \
       $out/lib/initcpio/install/sd-bootvine
   '';
 

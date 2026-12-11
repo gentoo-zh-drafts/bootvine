@@ -3,134 +3,71 @@ use std::{
     path::PathBuf,
 };
 
-use super::{
-    CONFIG_PATH, INSTALL_GUIDE, ISSUE_TRACKER, InitramfsTool, REBUILD_INITRAMFS, RUNNING_VERSION,
-    mkinitcpio_hooks::{BOOTVINE_HOOK, HookPlacement, MKINITCPIO_CONFIG, SYSTEMD_HOOK},
-};
-use crate::{
-    config_reading::ConfigError,
-    system_install::install_files::{OPENRC_RUNLEVEL, OPENRC_SCRIPT, OPENRC_SERVICE},
+use bootvine_screen::init_system_install::{
+    HealthAssessment, HealthVerdict, INSTALL_GUIDE, ISSUE_TRACKER, InitramfsGenerator,
+    REBUILD_INITRAMFS,
 };
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum HealthVerdict {
-    Healthy,
-    Advice,
-    Unhealthy,
-}
+pub use super::mkinitcpio_hooks::HookPlacement;
+use super::mkinitcpio_hooks::{BOOTVINE_HOOK, MKINITCPIO_CONFIG, SYSTEMD_HOOK};
 
-trait Assessed {
-    fn verdict(&self) -> HealthVerdict;
-    fn write_statement(&self, formatter: &mut Formatter<'_>) -> fmt::Result;
-    fn write_remedy(&self, formatter: &mut Formatter<'_>) -> fmt::Result;
-}
-
-pub(super) enum ConfigFileHealth {
-    Valid,
-    Missing,
-    Invalid { config_error: ConfigError },
-}
-
-pub(super) enum InitramfsHook {
-    HookFilesMissing(InitramfsTool),
+pub enum InitramfsHook {
+    HookFilesMissing(InitramfsGenerator),
     DracutModuleInstalled,
     MkinitcpioHooks(HookPlacement),
 }
 
-pub(super) enum UnitFileState {
+pub enum UnitFileState {
     NotInstalled,
     MatchingRunningVersion,
     Differing { fragment_path: PathBuf },
 }
 
-pub(super) struct UnitFileFinding {
+pub struct UnitFileFinding {
     pub(super) unit_name: &'static str,
+    pub(super) running_version: &'static str,
     pub(super) unit_file: UnitFileState,
 }
 
-pub(super) enum UnitEnablement {
+pub enum UnitEnablement {
     Enabled { reported_state: String },
     NotEnabled { reported_state: String },
 }
 
-pub(super) struct UnitEnabledFinding {
+pub struct UnitEnabledFinding {
     pub(super) unit_name: &'static str,
     pub(super) enablement: UnitEnablement,
 }
 
-pub(super) enum InitrdRun {
-    #[cfg(feature = "systemd")]
+pub enum InitrdRun {
     RanRunningVersion,
-    #[cfg(feature = "systemd")]
     RanOtherVersion { logged_version: String },
-    #[cfg(feature = "systemd")]
     RanUnloggedVersion,
-    #[cfg(feature = "systemd")]
     PreparedButNotRun,
-    #[cfg(feature = "systemd")]
     RanAfterInitrdOnly,
-    #[cfg(feature = "systemd")]
     NotRun,
-    #[cfg(not(feature = "systemd"))]
-    JournalUnsupported,
 }
 
-pub(super) enum InitramfsConsole {
+pub struct InitrdRunFinding {
+    pub(super) running_version: &'static str,
+    pub(super) initrd_run: InitrdRun,
+}
+
+pub enum InitramfsConsole {
     WithoutBootvine,
     ConsoleUnitsOrdered,
     ConsoleUnitsBlocked { blocked_units: Vec<String> },
 }
 
-pub(super) enum FilePresence {
-    Present,
-    Absent,
-}
-
-pub(super) enum OpenrcInstallation {
-    Script(FilePresence),
-    Runlevel(FilePresence),
-}
-
-pub(super) enum HealthFinding {
-    ConfigFile(ConfigFileHealth),
+pub enum SystemdHealthFinding {
     InitramfsHook(InitramfsHook),
     UnitFile(UnitFileFinding),
     UnitEnabled(UnitEnabledFinding),
-    InitrdRun(InitrdRun),
+    InitrdRun(InitrdRunFinding),
     InitramfsConsole(InitramfsConsole),
-    OpenrcInstallation(OpenrcInstallation),
 }
 
-pub enum OverallHealth {
-    Healthy,
-    Unhealthy,
-}
-
-impl Assessed for ConfigFileHealth {
-    fn verdict(&self) -> HealthVerdict {
-        match self {
-            Self::Valid | Self::Missing => HealthVerdict::Healthy,
-            Self::Invalid { .. } => HealthVerdict::Unhealthy,
-        }
-    }
-
-    fn write_statement(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Valid => write!(formatter, "{CONFIG_PATH} is valid"),
-            Self::Missing => write!(formatter, "no {CONFIG_PATH}, using the defaults"),
-            Self::Invalid { config_error } => write!(formatter, "{CONFIG_PATH}: {config_error}"),
-        }
-    }
-
-    fn write_remedy(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "fix the file; `bootvine defaults` prints every key with its default"
-        )
-    }
-}
-
-impl Assessed for InitramfsHook {
+impl HealthAssessment for InitramfsHook {
     fn verdict(&self) -> HealthVerdict {
         match self {
             Self::DracutModuleInstalled | Self::MkinitcpioHooks(HookPlacement::AfterSystemd) => {
@@ -147,10 +84,10 @@ impl Assessed for InitramfsHook {
 
     fn write_statement(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::HookFilesMissing(initramfs_tool) => write!(
+            Self::HookFilesMissing(generator) => write!(
                 formatter,
                 "{} is installed without bootvine's hook, so the initrd is not shown",
-                initramfs_tool.command()
+                generator.command()
             ),
             Self::DracutModuleInstalled => write!(formatter, "dracut has bootvine's module"),
             Self::MkinitcpioHooks(HookPlacement::AfterSystemd) => {
@@ -196,7 +133,7 @@ impl Assessed for InitramfsHook {
     }
 }
 
-impl Assessed for UnitFileFinding {
+impl HealthAssessment for UnitFileFinding {
     fn verdict(&self) -> HealthVerdict {
         match self.unit_file {
             UnitFileState::MatchingRunningVersion => HealthVerdict::Healthy,
@@ -208,14 +145,15 @@ impl Assessed for UnitFileFinding {
 
     fn write_statement(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         let unit_name = self.unit_name;
+        let running_version = self.running_version;
         match &self.unit_file {
             UnitFileState::NotInstalled => write!(formatter, "{unit_name} is not installed"),
             UnitFileState::MatchingRunningVersion => {
-                write!(formatter, "{unit_name} matches bootvine {RUNNING_VERSION}")
+                write!(formatter, "{unit_name} matches bootvine {running_version}")
             }
             UnitFileState::Differing { fragment_path } => write!(
                 formatter,
-                "{} differs from the {unit_name} of bootvine {RUNNING_VERSION}",
+                "{} differs from the {unit_name} of bootvine {running_version}",
                 fragment_path.display()
             ),
         }
@@ -239,7 +177,7 @@ impl Assessed for UnitFileFinding {
     }
 }
 
-impl Assessed for UnitEnabledFinding {
+impl HealthAssessment for UnitEnabledFinding {
     fn verdict(&self) -> HealthVerdict {
         match self.enablement {
             UnitEnablement::Enabled { .. } => HealthVerdict::Healthy,
@@ -263,81 +201,62 @@ impl Assessed for UnitEnabledFinding {
     }
 }
 
-impl Assessed for InitrdRun {
+impl HealthAssessment for InitrdRunFinding {
     fn verdict(&self) -> HealthVerdict {
-        match self {
-            #[cfg(feature = "systemd")]
-            Self::RanRunningVersion => HealthVerdict::Healthy,
-            #[cfg(feature = "systemd")]
-            Self::RanAfterInitrdOnly => HealthVerdict::Advice,
-            #[cfg(not(feature = "systemd"))]
-            Self::JournalUnsupported => HealthVerdict::Advice,
-            #[cfg(feature = "systemd")]
-            Self::RanOtherVersion { .. }
-            | Self::RanUnloggedVersion
-            | Self::PreparedButNotRun
-            | Self::NotRun => HealthVerdict::Unhealthy,
+        match &self.initrd_run {
+            InitrdRun::RanRunningVersion => HealthVerdict::Healthy,
+            InitrdRun::RanAfterInitrdOnly => HealthVerdict::Advice,
+            InitrdRun::RanOtherVersion { .. }
+            | InitrdRun::RanUnloggedVersion
+            | InitrdRun::PreparedButNotRun
+            | InitrdRun::NotRun => HealthVerdict::Unhealthy,
         }
     }
 
     fn write_statement(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        match self {
-            #[cfg(feature = "systemd")]
-            Self::RanRunningVersion => write!(
+        let running_version = self.running_version;
+        match &self.initrd_run {
+            InitrdRun::RanRunningVersion => write!(
                 formatter,
-                "this boot's initrd ran bootvine {RUNNING_VERSION}"
+                "this boot's initrd ran bootvine {running_version}"
             ),
-            #[cfg(feature = "systemd")]
-            Self::RanOtherVersion { logged_version } => write!(
+            InitrdRun::RanOtherVersion { logged_version } => write!(
                 formatter,
-                "this boot's initrd ran bootvine {logged_version}, not {RUNNING_VERSION}"
+                "this boot's initrd ran bootvine {logged_version}, not {running_version}"
             ),
-            #[cfg(feature = "systemd")]
-            Self::RanUnloggedVersion => write!(
+            InitrdRun::RanUnloggedVersion => write!(
                 formatter,
-                "this boot's initrd ran a bootvine older than {RUNNING_VERSION}"
+                "this boot's initrd ran a bootvine older than {running_version}"
             ),
-            #[cfg(feature = "systemd")]
-            Self::PreparedButNotRun => write!(
+            InitrdRun::PreparedButNotRun => write!(
                 formatter,
                 "bootvine is set up for the initramfs but did not run in this boot's initrd"
             ),
-            #[cfg(feature = "systemd")]
-            Self::RanAfterInitrdOnly => {
+            InitrdRun::RanAfterInitrdOnly => {
                 write!(formatter, "bootvine ran only after the initrd in this boot")
             }
-            #[cfg(feature = "systemd")]
-            Self::NotRun => write!(formatter, "bootvine did not run during this boot"),
-            #[cfg(not(feature = "systemd"))]
-            Self::JournalUnsupported => write!(
-                formatter,
-                "this bootvine was built without systemd support, so it cannot read the journal"
-            ),
+            InitrdRun::NotRun => write!(formatter, "bootvine did not run during this boot"),
         }
     }
 
     fn write_remedy(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        match self {
-            #[cfg(feature = "systemd")]
-            Self::RanOtherVersion { .. } | Self::RanUnloggedVersion | Self::PreparedButNotRun => {
+        match &self.initrd_run {
+            InitrdRun::RanOtherVersion { .. }
+            | InitrdRun::RanUnloggedVersion
+            | InitrdRun::PreparedButNotRun => {
                 write!(formatter, "{REBUILD_INITRAMFS}")
             }
-            #[cfg(feature = "systemd")]
-            Self::RanAfterInitrdOnly => write!(
+            InitrdRun::RanAfterInitrdOnly => write!(
                 formatter,
                 "to show the boot from the initrd, see {INSTALL_GUIDE}"
             ),
-            #[cfg(feature = "systemd")]
-            Self::NotRun => write!(formatter, "reboot, or read journalctl -b -u bootvine"),
-            #[cfg(feature = "systemd")]
-            Self::RanRunningVersion => Ok(()),
-            #[cfg(not(feature = "systemd"))]
-            Self::JournalUnsupported => write!(formatter, "build it with the systemd feature"),
+            InitrdRun::NotRun => write!(formatter, "reboot, or read journalctl -b -u bootvine"),
+            InitrdRun::RanRunningVersion => Ok(()),
         }
     }
 }
 
-impl Assessed for InitramfsConsole {
+impl HealthAssessment for InitramfsConsole {
     fn verdict(&self) -> HealthVerdict {
         match self {
             Self::ConsoleUnitsOrdered => HealthVerdict::Healthy,
@@ -373,99 +292,34 @@ impl Assessed for InitramfsConsole {
     }
 }
 
-impl Assessed for OpenrcInstallation {
-    fn verdict(&self) -> HealthVerdict {
+impl SystemdHealthFinding {
+    fn assessed(&self) -> &dyn HealthAssessment {
         match self {
-            Self::Script(FilePresence::Present) | Self::Runlevel(FilePresence::Present) => {
-                HealthVerdict::Healthy
-            }
-            Self::Script(FilePresence::Absent) | Self::Runlevel(FilePresence::Absent) => {
-                HealthVerdict::Unhealthy
-            }
-        }
-    }
-
-    fn write_statement(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Script(FilePresence::Present) => {
-                write!(formatter, "{} is installed", OPENRC_SCRIPT.name)
-            }
-            Self::Script(FilePresence::Absent) => {
-                write!(formatter, "{} is not installed", OPENRC_SCRIPT.name)
-            }
-            Self::Runlevel(FilePresence::Present) => write!(
-                formatter,
-                "{OPENRC_SERVICE} is in the {OPENRC_RUNLEVEL} runlevel"
-            ),
-            Self::Runlevel(FilePresence::Absent) => write!(
-                formatter,
-                "{OPENRC_SERVICE} is not in the {OPENRC_RUNLEVEL} runlevel"
-            ),
-        }
-    }
-
-    fn write_remedy(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Script(_) => {
-                write!(
-                    formatter,
-                    "install bootvine as described in {INSTALL_GUIDE}"
-                )
-            }
-            Self::Runlevel(_) => {
-                write!(
-                    formatter,
-                    "rc-update add {OPENRC_SERVICE} {OPENRC_RUNLEVEL}"
-                )
-            }
-        }
-    }
-}
-
-impl HealthFinding {
-    fn assessed(&self) -> &dyn Assessed {
-        match self {
-            Self::ConfigFile(config_file) => config_file,
             Self::InitramfsHook(initramfs_hook) => initramfs_hook,
             Self::UnitFile(unit_file) => unit_file,
             Self::UnitEnabled(unit_enabled) => unit_enabled,
             Self::InitrdRun(initrd_run) => initrd_run,
             Self::InitramfsConsole(initramfs_console) => initramfs_console,
-            Self::OpenrcInstallation(openrc_installation) => openrc_installation,
         }
     }
 }
 
-impl fmt::Display for HealthFinding {
+impl HealthAssessment for SystemdHealthFinding {
+    fn verdict(&self) -> HealthVerdict {
+        self.assessed().verdict()
+    }
+
+    fn write_statement(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        self.assessed().write_statement(formatter)
+    }
+
+    fn write_remedy(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        self.assessed().write_remedy(formatter)
+    }
+}
+
+impl fmt::Display for SystemdHealthFinding {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        let assessed = self.assessed();
-        let verdict = assessed.verdict();
-        let mark = match verdict {
-            HealthVerdict::Healthy => "✓",
-            HealthVerdict::Advice => "•",
-            HealthVerdict::Unhealthy => "✗",
-        };
-        write!(formatter, "{mark} ")?;
-        assessed.write_statement(formatter)?;
-        match verdict {
-            HealthVerdict::Healthy => Ok(()),
-            HealthVerdict::Advice | HealthVerdict::Unhealthy => {
-                write!(formatter, "\n    → ")?;
-                assessed.write_remedy(formatter)
-            }
-        }
-    }
-}
-
-impl From<&[HealthFinding]> for OverallHealth {
-    fn from(findings: &[HealthFinding]) -> Self {
-        if findings
-            .iter()
-            .any(|finding| finding.assessed().verdict() == HealthVerdict::Unhealthy)
-        {
-            Self::Unhealthy
-        } else {
-            Self::Healthy
-        }
+        self.write_report(formatter)
     }
 }

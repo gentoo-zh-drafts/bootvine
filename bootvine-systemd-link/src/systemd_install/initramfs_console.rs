@@ -6,10 +6,12 @@ use std::{
     process,
 };
 
-use super::health_findings::{HealthFinding, InitramfsConsole};
-use crate::system_install::{
-    install_error::{InstallError, InstallProgram},
-    install_files::run_program,
+use tracing::warn;
+
+use super::{
+    SystemdInstallError, SystemdProgram,
+    health_findings::{InitramfsConsole, SystemdHealthFinding},
+    run_program,
 };
 
 const UNIT_DIRECTORIES_IN_INITRAMFS: [&str; 2] = ["usr/lib/systemd/system", "etc/systemd/system"];
@@ -84,10 +86,10 @@ fn console_units_in(unit_directory: &Path) -> io::Result<BTreeSet<String>> {
         .collect()
 }
 
-fn console_finding_for(unpacked_initramfs: &Path) -> io::Result<HealthFinding> {
+fn console_finding_for(unpacked_initramfs: &Path) -> io::Result<SystemdHealthFinding> {
     let packed_unit = match fs::read_to_string(unpacked_initramfs.join(BOOT_UNIT_IN_INITRAMFS)) {
         Err(error) if error.kind() == ErrorKind::NotFound => {
-            return Ok(HealthFinding::InitramfsConsole(
+            return Ok(SystemdHealthFinding::InitramfsConsole(
                 InitramfsConsole::WithoutBootvine,
             ));
         }
@@ -104,53 +106,56 @@ fn console_finding_for(unpacked_initramfs: &Path) -> io::Result<HealthFinding> {
         .filter(|console_unit| !ordered_units.contains(console_unit))
         .collect();
     if blocked_units.is_empty() {
-        return Ok(HealthFinding::InitramfsConsole(
+        return Ok(SystemdHealthFinding::InitramfsConsole(
             InitramfsConsole::ConsoleUnitsOrdered,
         ));
     }
-    Ok(HealthFinding::InitramfsConsole(
+    Ok(SystemdHealthFinding::InitramfsConsole(
         InitramfsConsole::ConsoleUnitsBlocked {
             blocked_units: blocked_units.into_iter().collect(),
         },
     ))
 }
 
-fn unpacked_console_finding(unpacked_initramfs: &Path) -> Result<HealthFinding, InstallError> {
-    run_program(InstallProgram::Lsinitrd, |command| {
+fn unpacked_console_finding(
+    unpacked_initramfs: &Path,
+) -> Result<SystemdHealthFinding, SystemdInstallError> {
+    run_program(SystemdProgram::Lsinitrd, |command| {
         command.arg("--unpack").current_dir(unpacked_initramfs)
     })?;
-    console_finding_for(unpacked_initramfs).map_err(|source| InstallError::File {
+    console_finding_for(unpacked_initramfs).map_err(|source| SystemdInstallError::File {
         path: unpacked_initramfs.to_owned(),
         source,
     })
 }
 
-pub(super) fn initramfs_console_finding() -> Result<HealthFinding, InstallError> {
+pub(super) fn initramfs_console_finding() -> Result<SystemdHealthFinding, SystemdInstallError> {
     let unpacked_initramfs: PathBuf =
         env::temp_dir().join(format!("bootvine-health-{}", process::id()));
-    let directory_error = |source| InstallError::File {
+    let directory_error = |source| SystemdInstallError::File {
         path: unpacked_initramfs.clone(),
         source,
     };
     fs::create_dir_all(&unpacked_initramfs).map_err(directory_error)?;
     let console_finding = unpacked_console_finding(&unpacked_initramfs);
     let removed = fs::remove_dir_all(&unpacked_initramfs).map_err(directory_error);
-    match (console_finding, removed) {
-        (Err(finding_error), Err(removal_error)) => {
-            eprintln!("{removal_error}");
+    match console_finding {
+        Err(finding_error) => {
+            let _removed = removed
+                .inspect_err(|error| {
+                    warn!(error = %error, "could not remove the unpacked initramfs after the check failed");
+                })
+                .ok();
             Err(finding_error)
         }
-        (console_finding, removed) => {
-            let console_finding = console_finding?;
-            removed.map(|()| console_finding)
-        }
+        Ok(console_finding) => removed.map(|()| console_finding),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::system_install::install_files::PACKAGED_UNITS;
+    use crate::systemd_install::PACKAGED_UNITS;
 
     #[test]
     fn the_shipped_unit_starts_after_the_known_console_units() {

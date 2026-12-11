@@ -32,10 +32,10 @@ PID 1. Building needs Rust and a C toolchain, and no library headers.
    ```sh
    sudo install -Dm755 target/release/bootvine /usr/bin/bootvine
    sudo install -Dm644 -t /usr/lib/systemd/system \
-     bootvine/system-files/systemd/bootvine.service \
-     bootvine/system-files/systemd/bootvine-shutdown.service
+     bootvine-systemd-link/system-files/systemd/bootvine.service \
+     bootvine-systemd-link/system-files/systemd/bootvine-shutdown.service
    sudo install -Dm644 -t /usr/lib/systemd/system/systemd-hibernate-resume.service.d \
-     bootvine/system-files/systemd/systemd-hibernate-resume.service.d/bootvine.conf
+     bootvine-systemd-link/system-files/systemd/systemd-hibernate-resume.service.d/bootvine.conf
    sudo systemctl daemon-reload
    sudo systemctl enable bootvine.service bootvine-shutdown.service
    ```
@@ -50,7 +50,7 @@ PID 1. Building needs Rust and a C toolchain, and no library headers.
    With dracut, copy the module, enable it and rebuild:
 
    ```sh
-   sudo install -Dm755 bootvine/system-files/dracut/90bootvine/module-setup.sh \
+   sudo install -Dm755 bootvine-systemd-link/system-files/dracut/90bootvine/module-setup.sh \
      /usr/lib/dracut/modules.d/90bootvine/module-setup.sh
    echo 'add_dracutmodules+=" bootvine "' | sudo tee /etc/dracut.conf.d/bootvine.conf
    sudo dracut --regenerate-all --force

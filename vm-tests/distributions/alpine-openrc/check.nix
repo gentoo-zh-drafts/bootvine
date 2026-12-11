@@ -28,7 +28,7 @@ pkgs.runCommand "alpine-openrc-check"
     mkdir -p overlay/etc/init.d overlay/etc/local.d overlay/etc/apk overlay/usr/local/bin
     mkdir -p overlay/etc/runlevels/sysinit overlay/etc/runlevels/default overlay-disk
     install -m755 ${staticBootvine}/bin/bootvine overlay/usr/local/bin/bootvine
-    sed 's|/usr/bin/bootvine|/usr/local/bin/bootvine|g' ${../../../bootvine/system-files/openrc/bootvine} \
+    sed 's|/usr/bin/bootvine|/usr/local/bin/bootvine|g' ${../../../bootvine-openrc-link/system-files/openrc/bootvine} \
       > overlay/etc/init.d/bootvine
     chmod 755 overlay/etc/init.d/bootvine
     install -m755 ${./broken-example} overlay/etc/init.d/broken-example

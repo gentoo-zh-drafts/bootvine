@@ -121,7 +121,7 @@ base16 theme; `services.bootvine.theme` picks another one, as
 
 ## On other distributions
 
-The drop-ins in `bootvine/system-files/systemd/kmscon/` run bootvine inside
+The drop-ins in `bootvine-systemd-link/system-files/systemd/kmscon/` run bootvine inside
 kmscon in stage 2 once copied to `/etc/systemd/system/`. They use fontconfig's
 `monospace`; to name a font, override `BOOTVINE_TERMINAL_FONT` in another
 drop-in:

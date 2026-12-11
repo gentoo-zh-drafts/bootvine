@@ -2,7 +2,7 @@
 categories = ["os::linux-apis"]
 description = "The systemd side of bootvine: the job feed over systemd's private socket, journal lines, the password agent and the switch to the real root"
 edition = "2024"
-include = ["/src", "/LICENSE"]
+include = ["/src", "/system-files", "/LICENSE"]
 keywords = ["systemd", "boot", "initrd", "tui", "console"]
 license = "GPL-3.0-or-later"
 name = "bootvine-systemd-link"

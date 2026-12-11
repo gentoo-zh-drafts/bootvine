@@ -4,14 +4,11 @@ use std::{
 };
 
 use super::{
+    PACKAGED_BINARY_PATH, PackagedUnit, SystemdInstallError, SystemdProgram,
     health_findings::{
-        HealthFinding, UnitEnabledFinding, UnitEnablement, UnitFileFinding, UnitFileState,
+        SystemdHealthFinding, UnitEnabledFinding, UnitEnablement, UnitFileFinding, UnitFileState,
     },
     printed_text, read_file, systemctl_output,
-};
-use crate::system_install::{
-    install_error::{InstallError, InstallProgram},
-    install_files::{PACKAGED_BINARY_PATH, PackagedUnit},
 };
 
 enum UnitFragment {
@@ -30,22 +27,23 @@ impl From<String> for UnitEnablement {
     }
 }
 
-fn unit_fragment(unit_name: &str) -> Result<UnitFragment, InstallError> {
+fn unit_fragment(unit_name: &str) -> Result<UnitFragment, SystemdInstallError> {
     let shown = systemctl_output(&["show", "--property=FragmentPath", "--value", unit_name])?;
     if !shown.status.success() {
-        return Err(InstallError::Failed {
-            program: InstallProgram::Systemctl,
+        return Err(SystemdInstallError::Failed {
+            program: SystemdProgram::Systemctl,
             status: shown.status,
         });
     }
-    let fragment = printed_text(shown);
+    let fragment = printed_text(shown)?;
     if fragment.is_empty() {
         return Ok(UnitFragment::NotInstalled);
     }
-    let fragment_path = fs::canonicalize(&fragment).map_err(|source| InstallError::File {
-        path: PathBuf::from(&fragment),
-        source,
-    })?;
+    let fragment_path =
+        fs::canonicalize(&fragment).map_err(|source| SystemdInstallError::File {
+            path: PathBuf::from(&fragment),
+            source,
+        })?;
     Ok(UnitFragment::Installed(fragment_path))
 }
 
@@ -63,7 +61,10 @@ fn expected_unit_contents(unit: &PackagedUnit, fragment_path: &Path) -> String {
     )
 }
 
-pub(super) fn installed_unit_finding(unit: &PackagedUnit) -> Result<HealthFinding, InstallError> {
+pub(super) fn installed_unit_finding(
+    unit: &PackagedUnit,
+    running_version: &'static str,
+) -> Result<SystemdHealthFinding, SystemdInstallError> {
     let unit_file = match unit_fragment(unit.name)? {
         UnitFragment::NotInstalled => UnitFileState::NotInstalled,
         UnitFragment::Installed(fragment_path)
@@ -73,15 +74,18 @@ pub(super) fn installed_unit_finding(unit: &PackagedUnit) -> Result<HealthFindin
         }
         UnitFragment::Installed(fragment_path) => UnitFileState::Differing { fragment_path },
     };
-    Ok(HealthFinding::UnitFile(UnitFileFinding {
+    Ok(SystemdHealthFinding::UnitFile(UnitFileFinding {
         unit_name: unit.name,
+        running_version,
         unit_file,
     }))
 }
 
-pub(super) fn enabled_unit_finding(unit: &PackagedUnit) -> Result<HealthFinding, InstallError> {
-    let reported_state = printed_text(systemctl_output(&["is-enabled", unit.name])?);
-    Ok(HealthFinding::UnitEnabled(UnitEnabledFinding {
+pub(super) fn enabled_unit_finding(
+    unit: &PackagedUnit,
+) -> Result<SystemdHealthFinding, SystemdInstallError> {
+    let reported_state = printed_text(systemctl_output(&["is-enabled", unit.name])?)?;
+    Ok(SystemdHealthFinding::UnitEnabled(UnitEnabledFinding {
         unit_name: unit.name,
         enablement: UnitEnablement::from(reported_state),
     }))
@@ -90,7 +94,7 @@ pub(super) fn enabled_unit_finding(unit: &PackagedUnit) -> Result<HealthFinding,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::system_install::install_files::PACKAGED_UNITS;
+    use crate::systemd_install::PACKAGED_UNITS;
 
     #[test]
     fn the_expected_unit_runs_the_binary_of_its_prefix() {

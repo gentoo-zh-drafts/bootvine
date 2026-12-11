@@ -7,18 +7,17 @@ use std::{
 };
 
 use super::{
-    InitrdHookCheck, InitrdSetup,
-    health_findings::{HealthFinding, InitramfsHook},
+    InitrdHookCheck, InitrdSetup, SystemdInstallError,
+    health_findings::{InitramfsHook, SystemdHealthFinding},
     read_file,
 };
-use crate::system_install::install_error::InstallError;
 
 pub(super) const MKINITCPIO_CONFIG: &str = "/etc/mkinitcpio.conf";
 const MKINITCPIO_CONFIG_DIRECTORY: &str = "/etc/mkinitcpio.conf.d";
 pub(super) const SYSTEMD_HOOK: &str = "systemd";
 pub(super) const BOOTVINE_HOOK: &str = "sd-bootvine";
 
-pub(super) enum HookPlacement {
+pub enum HookPlacement {
     AfterSystemd,
     BeforeSystemd,
     WithoutSystemd,
@@ -74,8 +73,8 @@ fn configured_placement(config_texts: &[String]) -> HookPlacement {
     }
 }
 
-fn drop_in_paths() -> Result<BTreeSet<PathBuf>, InstallError> {
-    let directory_error = |source| InstallError::File {
+fn drop_in_paths() -> Result<BTreeSet<PathBuf>, SystemdInstallError> {
+    let directory_error = |source| SystemdInstallError::File {
         path: PathBuf::from(MKINITCPIO_CONFIG_DIRECTORY),
         source,
     };
@@ -96,14 +95,14 @@ fn drop_in_paths() -> Result<BTreeSet<PathBuf>, InstallError> {
         .collect()
 }
 
-fn config_texts() -> Result<Vec<String>, InstallError> {
+fn config_texts() -> Result<Vec<String>, SystemdInstallError> {
     once(PathBuf::from(MKINITCPIO_CONFIG))
         .chain(drop_in_paths()?)
         .map(|path| read_file(&path))
         .collect()
 }
 
-pub(super) fn mkinitcpio_hook_check() -> Result<InitrdHookCheck, InstallError> {
+pub(super) fn mkinitcpio_hook_check() -> Result<InitrdHookCheck, SystemdInstallError> {
     Ok(InitrdHookCheck::from(
         configured_placement(&config_texts()?),
     ))
@@ -116,7 +115,7 @@ impl From<HookPlacement> for InitrdHookCheck {
             HookPlacement::Absent | HookPlacement::WithoutSystemd => InitrdSetup::Unprepared,
         };
         Self {
-            finding: HealthFinding::InitramfsHook(InitramfsHook::MkinitcpioHooks(placement)),
+            finding: SystemdHealthFinding::InitramfsHook(InitramfsHook::MkinitcpioHooks(placement)),
             initrd_setup,
         }
     }

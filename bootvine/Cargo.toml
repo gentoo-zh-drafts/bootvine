@@ -2,7 +2,7 @@
 categories = ["command-line-utilities", "os::linux-apis"]
 description = "Boot and shutdown progress for systemd or OpenRC on the console, with each job nested under the units waiting on it"
 edition = "2024"
-include = ["/src", "/system-files", "/LICENSE"]
+include = ["/src", "/LICENSE"]
 keywords = ["systemd", "boot", "initrd", "tui", "console"]
 license = "GPL-3.0-or-later"
 name = "bootvine"

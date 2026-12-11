@@ -42,7 +42,7 @@ EndeavourOS and Manjaro.
 
    ```sh
    git clone --branch "v$(pacman -Q bootvine | cut -d' ' -f2 | cut -d- -f1)" https://codeberg.org/wvhulle/bootvine
-   sudo install -Dm755 bootvine/bootvine/system-files/dracut/90bootvine/module-setup.sh \
+   sudo install -Dm755 bootvine/bootvine-systemd-link/system-files/dracut/90bootvine/module-setup.sh \
      /usr/lib/dracut/modules.d/90bootvine/module-setup.sh
    echo 'add_dracutmodules+=" bootvine "' | sudo tee /etc/dracut.conf.d/bootvine.conf
    sudo dracut --regenerate-all --force

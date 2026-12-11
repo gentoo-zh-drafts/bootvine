@@ -1,6 +1,7 @@
 use std::{
     future::{Future, pending, ready},
     io,
+    path::{Path, PathBuf},
 };
 
 use bootvine_screen::{
@@ -8,6 +9,7 @@ use bootvine_screen::{
         BootChange, BootProgress, ConsolePrompt, ManagerVocabulary, Phase, RootRequest, RunRequest,
         Scope,
     },
+    init_system_install::{InitramfsGenerator, InitramfsSupport, PackagedFile},
     screen_components::{
         handover::{DisplayManager, ShellStart, StatusRelease},
         password_request::{PasswordAnswer, PasswordRequest, PromptAsker, PromptDeadline},
@@ -19,6 +21,7 @@ use futures::{Stream, StreamExt, TryStreamExt, stream};
 use crate::{
     boot_feed::boot_change_stream,
     openrc_error::OpenrcError,
+    openrc_install::{self, OpenrcHealthFinding, OpenrcInstallError},
     openrc_vocabulary::{BOOT_RUNLEVELS, HANDOFF_SERVICE, PROMPTING_SERVICES, openrc_vocabulary},
     state_directory::{
         OpenrcPaths, Runlevel, RunlevelChange, ServiceState, StateSnapshot, read_snapshot,
@@ -58,6 +61,43 @@ impl From<&StateSnapshot> for BootProgress {
 
 impl ServiceManager for OpenrcLink {
     type ManagerError = OpenrcError;
+    type InstallError = OpenrcInstallError;
+    type HealthFinding = OpenrcHealthFinding;
+
+    fn packaged_files(&self, _prefix: &Path, binary_path: &str) -> Vec<PackagedFile> {
+        openrc_install::packaged_files(binary_path)
+    }
+
+    fn packaged_directories(&self, _prefix: &Path) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
+    fn initramfs_support(&self) -> InitramfsSupport {
+        InitramfsSupport::Unsupported
+    }
+
+    fn initramfs_hook_files(&self, _generator: InitramfsGenerator) -> Vec<PackagedFile> {
+        Vec::new()
+    }
+
+    fn activate(&self) -> Result<(), OpenrcInstallError> {
+        openrc_install::activate()
+    }
+
+    fn deactivate(&self, _prefix: &Path) -> Result<(), OpenrcInstallError> {
+        openrc_install::deactivate()
+    }
+
+    fn reload_units(&self) -> Result<(), OpenrcInstallError> {
+        Ok(())
+    }
+
+    fn health_findings(
+        &self,
+        _running_version: &'static str,
+    ) -> Result<Vec<OpenrcHealthFinding>, OpenrcInstallError> {
+        Ok(openrc_install::health_findings())
+    }
 
     fn vocabulary(&self) -> ManagerVocabulary {
         openrc_vocabulary()

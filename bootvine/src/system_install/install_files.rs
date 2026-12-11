@@ -9,53 +9,20 @@ use std::{
     process::Command,
 };
 
+#[cfg(feature = "openrc")]
+use bootvine_openrc_link::OpenrcLink;
+use bootvine_screen::{
+    init_system_install::{InitramfsGenerator, InitramfsSupport, PackagedFile},
+    service_manager::ServiceManager,
+};
+#[cfg(feature = "systemd")]
+use bootvine_systemd_link::SystemdLink;
 use clap::{Args, ValueEnum};
 use rustix::process::geteuid;
 
-use crate::{
-    console_session::service_manager::OPENRC_RUNLEVEL_FILE,
-    system_install::install_error::{InstallError, InstallProgram},
-};
-
-pub(super) const DRACUT_MODULE_DIR: &str = "/usr/lib/dracut/modules.d/90bootvine";
-const DRACUT_CONF: &str = "/etc/dracut.conf.d/bootvine.conf";
-pub(super) const MKINITCPIO_HOOK: &str = "/usr/lib/initcpio/install/sd-bootvine";
-pub(super) const PACKAGED_BINARY_PATH: &str = "/usr/bin/bootvine";
-
-pub(super) struct PackagedUnit {
-    pub(super) name: &'static str,
-    pub(super) contents: &'static str,
-}
-
-pub(super) const PACKAGED_UNITS: [PackagedUnit; 2] = [
-    PackagedUnit {
-        name: "bootvine.service",
-        contents: include_str!("../../system-files/systemd/bootvine.service"),
-    },
-    PackagedUnit {
-        name: "bootvine-shutdown.service",
-        contents: include_str!("../../system-files/systemd/bootvine-shutdown.service"),
-    },
-];
-const RESUME_DROP_IN_DIR: &str = "systemd-hibernate-resume.service.d";
-const RESUME_DROP_IN: PackagedUnit = PackagedUnit {
-    name: "systemd-hibernate-resume.service.d/bootvine.conf",
-    contents: include_str!(
-        "../../system-files/systemd/systemd-hibernate-resume.service.d/bootvine.conf"
-    ),
-};
-const DRACUT_MODULE_SETUP: &str =
-    include_str!("../../system-files/dracut/90bootvine/module-setup.sh");
-const MKINITCPIO_INSTALL_HOOK: &str =
-    include_str!("../../system-files/mkinitcpio/install/sd-bootvine");
-const INITRD_GENERATORS: [InitrdGenerator; 2] =
-    [InitrdGenerator::Dracut, InitrdGenerator::Mkinitcpio];
-pub(super) const OPENRC_SCRIPT: PackagedUnit = PackagedUnit {
-    name: "/etc/init.d/bootvine",
-    contents: include_str!("../../system-files/openrc/bootvine"),
-};
-pub(super) const OPENRC_SERVICE: &str = "bootvine";
-pub(super) const OPENRC_RUNLEVEL: &str = "sysinit";
+#[cfg(all(feature = "systemd", feature = "openrc"))]
+use crate::console_session::service_manager::OPENRC_RUNLEVEL_FILE;
+use crate::system_install::install_error::InstallError;
 
 #[derive(Args)]
 pub struct InstallTarget {
@@ -82,14 +49,17 @@ pub struct InstallTarget {
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ManagerChoice {
     Detect,
+    #[cfg(feature = "systemd")]
     Systemd,
+    #[cfg(feature = "openrc")]
     Openrc,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum InstalledManager {
-    Systemd,
-    Openrc,
+    #[cfg(feature = "systemd")]
+    Systemd(SystemdLink),
+    #[cfg(feature = "openrc")]
+    Openrc(OpenrcLink),
 }
 
 #[derive(Args)]
@@ -145,17 +115,34 @@ enum InstallPrivilege {
 }
 
 pub(super) fn running_manager() -> InstalledManager {
+    #[cfg(all(feature = "systemd", feature = "openrc"))]
     if Path::new(OPENRC_RUNLEVEL_FILE).is_file() {
-        InstalledManager::Openrc
-    } else {
-        InstalledManager::Systemd
+        return InstalledManager::Openrc(OpenrcLink::default());
+    }
+    #[cfg(feature = "systemd")]
+    {
+        InstalledManager::Systemd(SystemdLink)
+    }
+    #[cfg(not(feature = "systemd"))]
+    {
+        InstalledManager::Openrc(OpenrcLink::default())
     }
 }
 
-pub(super) struct InstalledFile {
-    pub(super) destination: PathBuf,
+struct InstalledFile {
+    destination: PathBuf,
     contents: Vec<u8>,
     mode: u32,
+}
+
+impl From<PackagedFile> for InstalledFile {
+    fn from(packaged_file: PackagedFile) -> Self {
+        Self {
+            destination: packaged_file.destination,
+            contents: packaged_file.contents.into_bytes(),
+            mode: packaged_file.mode,
+        }
+    }
 }
 
 impl InstallTarget {
@@ -188,8 +175,10 @@ impl InstallTarget {
 
     fn installed_manager(&self) -> InstalledManager {
         match self.service_manager {
-            ManagerChoice::Openrc => InstalledManager::Openrc,
-            ManagerChoice::Systemd => InstalledManager::Systemd,
+            #[cfg(feature = "openrc")]
+            ManagerChoice::Openrc => InstalledManager::Openrc(OpenrcLink::default()),
+            #[cfg(feature = "systemd")]
+            ManagerChoice::Systemd => InstalledManager::Systemd(SystemdLink),
             ManagerChoice::Detect => running_manager(),
         }
     }
@@ -198,46 +187,48 @@ impl InstallTarget {
         format!("{}/bin/bootvine", self.prefix.trim_end_matches('/'))
     }
 
-    fn unit_path(&self, unit: &str) -> PathBuf {
-        Path::new(&self.prefix)
-            .join("lib/systemd/system")
-            .join(unit)
-    }
-
-    fn every_installed_path(&self) -> Vec<PathBuf> {
+    fn every_installed_path(&self, service_manager: &impl ServiceManager) -> Vec<PathBuf> {
         once(PathBuf::from(self.binary_path()))
-            .chain(unit_files(self).map(|file| file.destination))
-            .chain(once(openrc_script(self).destination))
             .chain(
-                INITRD_GENERATORS
+                service_manager
+                    .packaged_files(Path::new(&self.prefix), &self.binary_path())
                     .into_iter()
-                    .flat_map(initrd_hook_files)
+                    .chain(
+                        InitramfsGenerator::ALL
+                            .into_iter()
+                            .flat_map(|generator| service_manager.initramfs_hook_files(generator)),
+                    )
                     .map(|file| file.destination),
             )
             .collect()
     }
 }
 
-impl InitrdGenerator {
-    fn install_hint(self) -> Option<&'static str> {
-        match self {
-            Self::None => None,
-            Self::Dracut => Some("rebuild the initramfs: sudo dracut --force"),
-            Self::Mkinitcpio => Some(
-                "add sd-bootvine after systemd in HOOKS in /etc/mkinitcpio.conf, then run: sudo \
-                 mkinitcpio -P",
-            ),
+impl From<InitrdGenerator> for Vec<InitramfsGenerator> {
+    fn from(initrd: InitrdGenerator) -> Self {
+        match initrd {
+            InitrdGenerator::None => Vec::new(),
+            InitrdGenerator::Dracut => vec![InitramfsGenerator::Dracut],
+            InitrdGenerator::Mkinitcpio => vec![InitramfsGenerator::Mkinitcpio],
         }
     }
+}
 
-    fn removal_hint(self) -> Option<&'static str> {
-        match self {
-            Self::None => None,
-            Self::Dracut => Some("rebuild the initramfs without bootvine: sudo dracut --force"),
-            Self::Mkinitcpio => Some(
-                "remove sd-bootvine from HOOKS in /etc/mkinitcpio.conf, then run: sudo mkinitcpio \
-                 -P",
-            ),
+fn install_hint(generator: InitramfsGenerator) -> &'static str {
+    match generator {
+        InitramfsGenerator::Dracut => "rebuild the initramfs: sudo dracut --force",
+        InitramfsGenerator::Mkinitcpio => {
+            "add sd-bootvine after systemd in HOOKS in /etc/mkinitcpio.conf, then run: sudo \
+             mkinitcpio -P"
+        }
+    }
+}
+
+fn removal_hint(generator: InitramfsGenerator) -> &'static str {
+    match generator {
+        InitramfsGenerator::Dracut => "rebuild the initramfs without bootvine: sudo dracut --force",
+        InitramfsGenerator::Mkinitcpio => {
+            "remove sd-bootvine from HOOKS in /etc/mkinitcpio.conf, then run: sudo mkinitcpio -P"
         }
     }
 }
@@ -275,62 +266,6 @@ fn binary_file(target: &InstallTarget) -> Result<Option<InstalledFile>, InstallE
     }))
 }
 
-fn unit_files(target: &InstallTarget) -> impl Iterator<Item = InstalledFile> {
-    let binary_path = target.binary_path();
-    PACKAGED_UNITS
-        .iter()
-        .chain(once(&RESUME_DROP_IN))
-        .map(move |unit| InstalledFile {
-            destination: target.unit_path(unit.name),
-            contents: unit
-                .contents
-                .replace(PACKAGED_BINARY_PATH, &binary_path)
-                .into_bytes(),
-            mode: 0o644,
-        })
-}
-
-fn openrc_script(target: &InstallTarget) -> InstalledFile {
-    InstalledFile {
-        destination: PathBuf::from(OPENRC_SCRIPT.name),
-        contents: OPENRC_SCRIPT
-            .contents
-            .replace(PACKAGED_BINARY_PATH, &target.binary_path())
-            .into_bytes(),
-        mode: 0o755,
-    }
-}
-
-fn service_files(target: &InstallTarget) -> Vec<InstalledFile> {
-    match target.installed_manager() {
-        InstalledManager::Systemd => unit_files(target).collect(),
-        InstalledManager::Openrc => vec![openrc_script(target)],
-    }
-}
-
-pub(super) fn initrd_hook_files(initrd: InitrdGenerator) -> Vec<InstalledFile> {
-    match initrd {
-        InitrdGenerator::None => Vec::new(),
-        InitrdGenerator::Dracut => vec![
-            InstalledFile {
-                destination: Path::new(DRACUT_MODULE_DIR).join("module-setup.sh"),
-                contents: DRACUT_MODULE_SETUP.as_bytes().to_vec(),
-                mode: 0o755,
-            },
-            InstalledFile {
-                destination: PathBuf::from(DRACUT_CONF),
-                contents: b"add_dracutmodules+=\" bootvine \"\n".to_vec(),
-                mode: 0o644,
-            },
-        ],
-        InitrdGenerator::Mkinitcpio => vec![InstalledFile {
-            destination: PathBuf::from(MKINITCPIO_HOOK),
-            contents: MKINITCPIO_INSTALL_HOOK.as_bytes().to_vec(),
-            mode: 0o644,
-        }],
-    }
-}
-
 fn sibling_for_replacement(path: &Path) -> PathBuf {
     let mut file_name = OsString::from(".");
     file_name.push(path.file_name().unwrap_or_default());
@@ -361,145 +296,133 @@ fn remove_if_present(path: PathBuf) -> Result<(), InstallError> {
     }
 }
 
-pub(super) fn run_program(
-    program: InstallProgram,
-    configure: impl FnOnce(&mut Command) -> &mut Command,
-) -> Result<(), InstallError> {
-    let status = configure(&mut Command::new(program.executable()))
-        .status()
-        .map_err(|source| InstallError::Spawn { program, source })?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(InstallError::Failed { program, status })
-    }
-}
-
-fn systemctl<'a>(arguments: impl IntoIterator<Item = &'a str>) -> Result<(), InstallError> {
-    run_program(InstallProgram::Systemctl, |command| command.args(arguments))
-}
-
-fn rc_update<'a>(arguments: impl IntoIterator<Item = &'a str>) -> Result<(), InstallError> {
-    run_program(InstallProgram::RcUpdate, |command| command.args(arguments))
-}
-
-fn unit_names() -> impl Iterator<Item = &'static str> {
-    PACKAGED_UNITS.iter().map(|unit| unit.name)
-}
-
-fn rerun_with_sudo() -> Result<(), InstallError> {
-    let binary = running_binary()?;
-    run_program(InstallProgram::Sudo, |command| {
-        command.arg(binary).args(env::args_os().skip(1))
-    })
-}
-
-pub fn install_files(options: &InstallOptions) -> Result<(), InstallError> {
-    let target = &options.target;
-    let installed_manager = target.installed_manager();
-    if installed_manager == InstalledManager::Openrc && options.initrd != InitrdGenerator::None {
-        return Err(InstallError::InitrdNeedsSystemd);
-    }
-    if target.privilege() == InstallPrivilege::NeedsSudo {
-        return rerun_with_sudo();
-    }
-    binary_file(target)?
-        .into_iter()
-        .chain(service_files(target))
-        .chain(initrd_hook_files(options.initrd))
-        .try_for_each(|file| write_installed_file(target, &file))?;
-    if target.root() != InstallRoot::LiveSystem {
-        return Ok(());
-    }
-    match installed_manager {
-        InstalledManager::Systemd => {
-            systemctl(["daemon-reload"])?;
-            match options.activation {
-                UnitActivation::Enable => systemctl(once("enable").chain(unit_names()))?,
-                UnitActivation::LeaveDisabled => {}
-            }
-        }
-        InstalledManager::Openrc if options.activation == UnitActivation::Enable => {
-            rc_update(["add", OPENRC_SERVICE, OPENRC_RUNLEVEL])?;
-        }
-        InstalledManager::Openrc => {}
-    }
-    if let Some(hint) = options.initrd.install_hint() {
-        println!("{hint}");
-    }
-    Ok(())
-}
-
-fn installed_initrd_hooks(target: &InstallTarget) -> Vec<InitrdGenerator> {
-    INITRD_GENERATORS
-        .into_iter()
-        .filter(|generator| {
-            initrd_hook_files(*generator)
-                .iter()
-                .any(|file| target.staged(&file.destination).exists())
-        })
-        .collect()
-}
-
-pub fn uninstall_files(options: &UninstallOptions) -> Result<(), InstallError> {
-    let target = &options.target;
-    if target.privilege() == InstallPrivilege::NeedsSudo {
-        return rerun_with_sudo();
-    }
-    let removed_initrd_hooks = installed_initrd_hooks(target);
-    if target.root() == InstallRoot::LiveSystem {
-        let installed_units: Vec<&str> = unit_names()
-            .filter(|unit| target.unit_path(unit).exists())
-            .collect();
-        if !installed_units.is_empty() {
-            systemctl(once("disable").chain(installed_units))?;
-        }
-        if Path::new("/etc/runlevels")
-            .join(OPENRC_RUNLEVEL)
-            .join(OPENRC_SERVICE)
-            .exists()
-        {
-            rc_update(["del", OPENRC_SERVICE, OPENRC_RUNLEVEL])?;
-        }
-    }
-    target
-        .every_installed_path()
-        .into_iter()
-        .try_for_each(|path| remove_if_present(target.staged(&path)))?;
-    let resume_drop_in_dir = target.staged(&target.unit_path(RESUME_DROP_IN_DIR));
-    match fs::remove_dir(&resume_drop_in_dir) {
-        Ok(()) => {}
+fn remove_directory_if_empty(path: PathBuf) -> Result<(), InstallError> {
+    match fs::remove_dir(&path) {
+        Ok(()) => Ok(()),
         Err(error)
             if matches!(
                 error.kind(),
                 ErrorKind::NotFound | ErrorKind::DirectoryNotEmpty
-            ) => {}
-        Err(error) => {
-            return Err(InstallError::File {
-                path: resume_drop_in_dir,
-                source: error,
-            });
+            ) =>
+        {
+            Ok(())
         }
+        Err(source) => Err(InstallError::File { path, source }),
     }
-    let dracut_module_dir = target.staged(Path::new(DRACUT_MODULE_DIR));
-    match fs::remove_dir(&dracut_module_dir) {
-        Ok(()) => {}
-        Err(error) if error.kind() == ErrorKind::NotFound => {}
-        Err(error) => {
-            return Err(InstallError::File {
-                path: dracut_module_dir,
-                source: error,
-            });
-        }
+}
+
+fn rerun_with_sudo() -> Result<(), InstallError> {
+    let binary = running_binary()?;
+    let status = Command::new("sudo")
+        .arg(binary)
+        .args(env::args_os().skip(1))
+        .status()
+        .map_err(InstallError::SudoSpawn)?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(InstallError::SudoFailed(status))
     }
+}
+
+pub fn install_files(options: &InstallOptions) -> Result<(), InstallError> {
+    match options.target.installed_manager() {
+        #[cfg(feature = "systemd")]
+        InstalledManager::Systemd(service_manager) => install_with(&service_manager, options),
+        #[cfg(feature = "openrc")]
+        InstalledManager::Openrc(service_manager) => install_with(&service_manager, options),
+    }
+}
+
+fn install_with<Manager: ServiceManager>(
+    service_manager: &Manager,
+    options: &InstallOptions,
+) -> Result<(), InstallError>
+where
+    InstallError: From<Manager::InstallError>,
+{
+    let target = &options.target;
+    let hook_generators = Vec::<InitramfsGenerator>::from(options.initrd);
+    if !hook_generators.is_empty()
+        && service_manager.initramfs_support() == InitramfsSupport::Unsupported
+    {
+        return Err(InstallError::InitramfsUnsupported);
+    }
+    if target.privilege() == InstallPrivilege::NeedsSudo {
+        return rerun_with_sudo();
+    }
+    let packaged_files = service_manager
+        .packaged_files(Path::new(&target.prefix), &target.binary_path())
+        .into_iter()
+        .chain(
+            hook_generators
+                .iter()
+                .flat_map(|generator| service_manager.initramfs_hook_files(*generator)),
+        )
+        .map(InstalledFile::from);
+    binary_file(target)?
+        .into_iter()
+        .chain(packaged_files)
+        .try_for_each(|file| write_installed_file(target, &file))?;
+    if target.root() != InstallRoot::LiveSystem {
+        return Ok(());
+    }
+    service_manager.reload_units()?;
+    match options.activation {
+        UnitActivation::Enable => service_manager.activate()?,
+        UnitActivation::LeaveDisabled => {}
+    }
+    hook_generators
+        .into_iter()
+        .for_each(|generator| println!("{}", install_hint(generator)));
+    Ok(())
+}
+
+pub fn uninstall_files(options: &UninstallOptions) -> Result<(), InstallError> {
+    match options.target.installed_manager() {
+        #[cfg(feature = "systemd")]
+        InstalledManager::Systemd(service_manager) => uninstall_with(&service_manager, options),
+        #[cfg(feature = "openrc")]
+        InstalledManager::Openrc(service_manager) => uninstall_with(&service_manager, options),
+    }
+}
+
+fn uninstall_with<Manager: ServiceManager>(
+    service_manager: &Manager,
+    options: &UninstallOptions,
+) -> Result<(), InstallError>
+where
+    InstallError: From<Manager::InstallError>,
+{
+    let target = &options.target;
+    if target.privilege() == InstallPrivilege::NeedsSudo {
+        return rerun_with_sudo();
+    }
+    let removed_hooks: Vec<InitramfsGenerator> = InitramfsGenerator::ALL
+        .into_iter()
+        .filter(|generator| {
+            service_manager
+                .initramfs_hook_files(*generator)
+                .iter()
+                .any(|file| target.staged(&file.destination).exists())
+        })
+        .collect();
     if target.root() == InstallRoot::LiveSystem {
-        if target.installed_manager() == InstalledManager::Systemd {
-            systemctl(["daemon-reload"])?;
-        }
-        removed_initrd_hooks
+        service_manager.deactivate(Path::new(&target.prefix))?;
+    }
+    target
+        .every_installed_path(service_manager)
+        .into_iter()
+        .try_for_each(|path| remove_if_present(target.staged(&path)))?;
+    service_manager
+        .packaged_directories(Path::new(&target.prefix))
+        .into_iter()
+        .try_for_each(|directory| remove_directory_if_empty(target.staged(&directory)))?;
+    if target.root() == InstallRoot::LiveSystem {
+        service_manager.reload_units()?;
+        removed_hooks
             .into_iter()
-            .filter_map(InitrdGenerator::removal_hint)
-            .for_each(|hint| println!("{hint}"));
+            .for_each(|generator| println!("{}", removal_hint(generator)));
     }
     Ok(())
 }

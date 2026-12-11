@@ -9,6 +9,7 @@ use crate::console_session::run_error::RunError;
 
 #[cfg(feature = "systemd")]
 const SYSTEMD_RUNTIME_DIRECTORY: &str = "/run/systemd/system";
+#[cfg(feature = "openrc")]
 pub(crate) const OPENRC_RUNLEVEL_FILE: &str = "/run/openrc/softlevel";
 
 pub enum DetectedManager {

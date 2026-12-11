@@ -2,7 +2,7 @@
 categories = ["os::linux-apis"]
 description = "The OpenRC side of bootvine: service state changes under /run/openrc turned into the boot tree"
 edition = "2024"
-include = ["/src", "/LICENSE"]
+include = ["/src", "/system-files", "/LICENSE"]
 keywords = ["openrc", "boot", "init", "tui", "console"]
 license = "GPL-3.0-or-later"
 name = "bootvine-openrc-link"

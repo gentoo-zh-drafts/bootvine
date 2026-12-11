@@ -1,7 +1,7 @@
 use std::{
     future::{Future, ready},
     io,
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use bootvine_screen::{
@@ -9,6 +9,7 @@ use bootvine_screen::{
         ActiveState, BootChange, BootProgress, ConsolePrompt, JobKind, ManagerVocabulary, Phase,
         RootRequest, RunRequest, Scope,
     },
+    init_system_install::{InitramfsGenerator, InitramfsSupport, PackagedFile},
     screen_components::{
         handover::{DisplayManager, ShellStart, StatusRelease},
         password_request::{PasswordAnswer, PasswordRequest, PromptAsker, PromptDeadline},
@@ -24,6 +25,7 @@ use crate::{
     status_output::{change_status_output, restore_status_after_watch},
     switch_root::INITRD_RELEASE,
     systemd_bus::{BusConnection, StatusOutput, UnitLookup},
+    systemd_install::{self, SystemdHealthFinding, SystemdInstallError},
     systemd_vocabulary::{HANDOFF_UNIT, SHELL_UNITS, systemd_vocabulary},
 };
 
@@ -73,6 +75,43 @@ async fn queried_display_manager() -> Result<DisplayManager, LinkFailure> {
 
 impl ServiceManager for SystemdLink {
     type ManagerError = LinkError;
+    type InstallError = SystemdInstallError;
+    type HealthFinding = SystemdHealthFinding;
+
+    fn packaged_files(&self, prefix: &Path, binary_path: &str) -> Vec<PackagedFile> {
+        systemd_install::packaged_files(prefix, binary_path)
+    }
+
+    fn packaged_directories(&self, prefix: &Path) -> Vec<PathBuf> {
+        systemd_install::packaged_directories(prefix)
+    }
+
+    fn initramfs_support(&self) -> InitramfsSupport {
+        InitramfsSupport::Supported
+    }
+
+    fn initramfs_hook_files(&self, generator: InitramfsGenerator) -> Vec<PackagedFile> {
+        systemd_install::initramfs_hook_files(generator)
+    }
+
+    fn activate(&self) -> Result<(), SystemdInstallError> {
+        systemd_install::activate()
+    }
+
+    fn deactivate(&self, prefix: &Path) -> Result<(), SystemdInstallError> {
+        systemd_install::deactivate(prefix)
+    }
+
+    fn reload_units(&self) -> Result<(), SystemdInstallError> {
+        systemd_install::reload_units()
+    }
+
+    fn health_findings(
+        &self,
+        running_version: &'static str,
+    ) -> Result<Vec<SystemdHealthFinding>, SystemdInstallError> {
+        systemd_install::health_findings(running_version)
+    }
 
     fn vocabulary(&self) -> ManagerVocabulary {
         systemd_vocabulary()
