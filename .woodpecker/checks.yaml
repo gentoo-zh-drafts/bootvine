@@ -41,6 +41,7 @@ steps:
   - name: upload-builds-to-cachix
     image: nixos/nix:latest
     depends_on: [build-and-test-bootvine]
+    failure: ignore
     when:
       - event: [push, manual]
         branch: main
