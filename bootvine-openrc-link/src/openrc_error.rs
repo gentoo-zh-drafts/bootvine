@@ -4,4 +4,6 @@ use std::io;
 pub enum OpenrcError {
     #[error("watching the OpenRC state directory: {0}")]
     Watch(#[from] io::Error),
+    #[error("reading the OpenRC state: {0}")]
+    StateDirectory(io::Error),
 }

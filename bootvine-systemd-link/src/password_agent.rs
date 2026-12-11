@@ -2,6 +2,7 @@ use std::{
     fs,
     future::{Future, pending},
     io,
+    num::ParseIntError,
     os::{fd::OwnedFd, unix::net::UnixDatagram},
     path::{Path, PathBuf},
     pin::pin,
@@ -15,7 +16,7 @@ use bootvine_screen::{
     },
 };
 use futures::{
-    Stream, StreamExt,
+    Stream, StreamExt, TryStreamExt,
     future::{ready, select},
     stream,
 };
@@ -28,7 +29,6 @@ use tokio::{
     io::{Interest, unix::AsyncFd},
     time::sleep,
 };
-use tracing::warn;
 use zeroize::Zeroizing;
 
 use crate::{
@@ -47,51 +47,72 @@ pub(crate) enum RequestFile {
     Pending(PasswordRequest),
     Withdrawn,
     Forbidden,
-    Malformed,
 }
 
-#[must_use]
-pub(crate) fn parse_request(file: &Path, text: &str) -> RequestFile {
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum RequestMalformation {
+    #[error("is not an ini file: {0}")]
+    NotIni(#[from] ini::ParseError),
+    #[error("names no socket")]
+    NoSocket,
+    #[error("has an unreadable NotAfter: {0}")]
+    UnreadableNotAfter(ParseIntError),
+    #[error("names the impossible PID {asker_pid}")]
+    ImpossiblePid { asker_pid: i32 },
+    #[error("has an unreadable PID: {0}")]
+    UnreadablePid(ParseIntError),
+}
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum PasswordAgentError {
+    #[error("watching {watched_directory} for password requests: {source}")]
+    Watch {
+        watched_directory: &'static str,
+        source: io::Error,
+    },
+    #[error("listing the password requests: {0}")]
+    Listing(io::Error),
+    #[error("reading the password request {}: {source}", request_path.display())]
+    Reading {
+        request_path: PathBuf,
+        source: io::Error,
+    },
+    #[error("the password request {} {malformation}", request_path.display())]
+    Malformed {
+        request_path: PathBuf,
+        malformation: RequestMalformation,
+    },
+    #[error("probing the process that asked for a password: {0}")]
+    AskerProbe(Errno),
+    #[error("watching the process that asked for a password: {0}")]
+    AskerWatch(io::Error),
+}
+
+pub(crate) fn parse_request(file: &Path, text: &str) -> Result<RequestFile, RequestMalformation> {
     let verbatim_values = ParseOption {
         enabled_quote: false,
         enabled_escape: false,
         ..ParseOption::default()
     };
-    let request_ini = match Ini::load_from_str_opt(text, verbatim_values) {
-        Ok(request_ini) => request_ini,
-        Err(error) => {
-            warn!(path = %file.display(), error = %error, "password request is not an ini file");
-            return RequestFile::Malformed;
-        }
-    };
+    let request_ini = Ini::load_from_str_opt(text, verbatim_values)?;
     let ask_section = request_ini.section(Some(ASK_SECTION));
     let field = |key: &str| ask_section.and_then(|section| section.get(key));
     let flag = |key: &str| field(key).map_or(RequestFlag::Absent, RequestFlag::from);
     let Some(socket) = field("Socket") else {
-        warn!(path = %file.display(), "password request names no socket");
-        return RequestFile::Malformed;
+        return Err(RequestMalformation::NoSocket);
     };
     let not_after = match field("NotAfter").map(str::parse) {
         None | Some(Ok(0)) => PromptDeadline::Never,
         Some(Ok(micros)) => PromptDeadline::At(Duration::from_micros(micros)),
-        Some(Err(error)) => {
-            warn!(path = %file.display(), error = %error, "password request has an unreadable NotAfter");
-            return RequestFile::Malformed;
-        }
+        Some(Err(parse_error)) => return Err(RequestMalformation::UnreadableNotAfter(parse_error)),
     };
     let asker = match field("PID").map(str::parse::<i32>) {
         None => PromptAsker::Unnamed,
-        Some(Ok(raw)) if raw > 0 => PromptAsker::Process(raw),
-        Some(Ok(raw)) => {
-            warn!(path = %file.display(), pid = raw, "password request names an impossible PID");
-            return RequestFile::Malformed;
-        }
-        Some(Err(error)) => {
-            warn!(path = %file.display(), error = %error, "password request has an unreadable PID");
-            return RequestFile::Malformed;
-        }
+        Some(Ok(asker_pid)) if asker_pid > 0 => PromptAsker::Process(asker_pid),
+        Some(Ok(asker_pid)) => return Err(RequestMalformation::ImpossiblePid { asker_pid }),
+        Some(Err(parse_error)) => return Err(RequestMalformation::UnreadablePid(parse_error)),
     };
-    RequestFile::Pending(PasswordRequest {
+    Ok(RequestFile::Pending(PasswordRequest {
         file: file.to_owned(),
         message: field("Message").unwrap_or_default().to_owned(),
         socket: PathBuf::from(socket),
@@ -103,7 +124,7 @@ pub(crate) fn parse_request(file: &Path, text: &str) -> RequestFile {
         not_after,
         asker,
         hint: RequestHint::Hidden,
-    })
+    }))
 }
 
 enum RequestFlag {
@@ -132,16 +153,23 @@ enum AskerWatch {
     NoAsker,
 }
 
-async fn request_directory() -> DirectoryWatch {
+fn watch_error(watched_directory: &'static str) -> impl Fn(io::Error) -> PasswordAgentError {
+    move |source| PasswordAgentError::Watch {
+        watched_directory,
+        source,
+    }
+}
+
+async fn request_directory() -> Result<DirectoryWatch, PasswordAgentError> {
     let runtime_changes = DirectoryWatch::open(RUNTIME_DIRECTORY)
         .and_then(directory_changes)
-        .expect("the runtime directory of systemd can be watched");
+        .map_err(watch_error(RUNTIME_DIRECTORY))?;
     let opened = stream::once(ready(()))
         .chain(runtime_changes)
         .filter_map(|()| {
             ready(match DirectoryWatch::open(REQUESTS) {
                 Err(error) if error.kind() == io::ErrorKind::PermissionDenied => None,
-                watched => Some(watched.expect("the password request directory can be watched")),
+                watched => Some(watched.map_err(watch_error(REQUESTS))),
             })
         });
     pin!(opened)
@@ -150,49 +178,61 @@ async fn request_directory() -> DirectoryWatch {
         .expect("a directory watch never ends")
 }
 
-pub(crate) fn password_request_stream() -> impl Stream<Item = Vec<PasswordRequest>> + 'static {
-    stream::once(request_directory()).flat_map(|watch| {
-        let changes = directory_changes(watch).expect("the runtime accepts an inotify descriptor");
-        stream::once(ready(()))
+pub(crate) fn password_request_stream()
+-> impl Stream<Item = Result<Vec<PasswordRequest>, PasswordAgentError>> + 'static {
+    stream::once(async {
+        let watch = request_directory().await?;
+        let changes = directory_changes(watch).map_err(watch_error(REQUESTS))?;
+        Ok(stream::once(ready(()))
             .chain(changes)
-            .map(|()| awaited_requests())
+            .map(|()| awaited_requests()))
     })
+    .try_flatten()
 }
 
-#[must_use]
-pub(crate) fn console_prompt() -> ConsolePrompt {
-    if request_files().is_empty() {
+pub(crate) fn console_prompt() -> Result<ConsolePrompt, PasswordAgentError> {
+    Ok(if request_files()?.is_empty() {
         ConsolePrompt::Absent
     } else {
         ConsolePrompt::Showing
-    }
+    })
 }
 
-fn request_files() -> Vec<PathBuf> {
+fn request_files() -> Result<Vec<PathBuf>, PasswordAgentError> {
     let entries = match fs::read_dir(REQUESTS) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Vec::new(),
-        listing => listing.expect("the password request directory of systemd is readable"),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        listing => listing.map_err(PasswordAgentError::Listing)?,
     };
     let mut files: Vec<PathBuf> = entries
-        .map(|entry| entry.expect("the entries of the password request directory are readable"))
-        .filter(|entry| {
-            entry
+        .map(|entry| -> Result<Option<PathBuf>, PasswordAgentError> {
+            let entry = entry.map_err(PasswordAgentError::Listing)?;
+            Ok(entry
                 .file_name()
                 .to_str()
                 .is_some_and(|name| name.starts_with(REQUEST_PREFIX))
+                .then(|| entry.path()))
         })
-        .map(|entry| entry.path())
-        .collect();
+        .filter_map(Result::transpose)
+        .collect::<Result<_, _>>()?;
     files.sort();
-    files
+    Ok(files)
 }
 
-fn read_request(file: &Path) -> io::Result<RequestFile> {
-    match fs::read_to_string(file) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(RequestFile::Withdrawn),
-        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => Ok(RequestFile::Forbidden),
-        contents => Ok(parse_request(file, &contents?)),
-    }
+fn read_request(file: &Path) -> Result<RequestFile, PasswordAgentError> {
+    let contents = match fs::read_to_string(file) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(RequestFile::Withdrawn),
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            return Ok(RequestFile::Forbidden);
+        }
+        read => read.map_err(|source| PasswordAgentError::Reading {
+            request_path: file.to_owned(),
+            source,
+        })?,
+    };
+    parse_request(file, &contents).map_err(|malformation| PasswordAgentError::Malformed {
+        request_path: file.to_owned(),
+        malformation,
+    })
 }
 
 fn asker_process(asker: PromptAsker) -> Option<Pid> {
@@ -202,40 +242,44 @@ fn asker_process(asker: PromptAsker) -> Option<Pid> {
     }
 }
 
-fn status(request: &PasswordRequest) -> PromptStatus {
+fn status(request: &PasswordRequest) -> Result<PromptStatus, PasswordAgentError> {
     if let PromptDeadline::At(deadline) = request.not_after
         && monotonic_now() > deadline
     {
-        return PromptStatus::Abandoned;
+        return Ok(PromptStatus::Abandoned);
     }
     let Some(asker) = asker_process(request.asker) else {
-        return PromptStatus::Awaited;
+        return Ok(PromptStatus::Awaited);
     };
     match test_kill_process(asker) {
-        Err(Errno::SRCH) => PromptStatus::Abandoned,
-        Ok(()) | Err(Errno::PERM) => PromptStatus::Awaited,
-        Err(error) => panic!("probing the process that asked for a password failed: {error}"),
+        Err(Errno::SRCH) => Ok(PromptStatus::Abandoned),
+        Ok(()) | Err(Errno::PERM) => Ok(PromptStatus::Awaited),
+        Err(probe_error) => Err(PasswordAgentError::AskerProbe(probe_error)),
     }
 }
 
-#[must_use]
-pub(crate) fn awaited_requests() -> Vec<PasswordRequest> {
-    request_files()
+pub(crate) fn awaited_requests() -> Result<Vec<PasswordRequest>, PasswordAgentError> {
+    request_files()?
         .iter()
-        .filter_map(
-            |file| match read_request(file).expect("password request files are readable") {
-                RequestFile::Pending(request) => Some(request),
-                RequestFile::Withdrawn | RequestFile::Forbidden | RequestFile::Malformed => None,
+        .map(
+            |file| -> Result<Option<PasswordRequest>, PasswordAgentError> {
+                let RequestFile::Pending(request) = read_request(file)? else {
+                    return Ok(None);
+                };
+                Ok(match status(&request)? {
+                    PromptStatus::Awaited => Some(request),
+                    PromptStatus::Abandoned => None,
+                })
             },
         )
-        .filter(|request| status(request) == PromptStatus::Awaited)
+        .filter_map(Result::transpose)
         .collect()
 }
 
 pub(crate) fn until_abandoned(
     deadline: PromptDeadline,
     asker: PromptAsker,
-) -> impl Future<Output = ()> + 'static {
+) -> impl Future<Output = Result<(), PasswordAgentError>> + 'static {
     #[expect(
         clippy::disallowed_methods,
         reason = "a password request past its deadline has no time left"
@@ -247,40 +291,35 @@ pub(crate) fn until_abandoned(
         PromptDeadline::Never => PromptDeadline::Never,
     };
     let asker_watch = match asker_process(asker) {
-        None => AskerWatch::NoAsker,
+        None => Ok(AskerWatch::NoAsker),
         Some(asker) => match pidfd_open(asker, PidfdFlags::NONBLOCK) {
-            Err(Errno::SRCH) => AskerWatch::AlreadyGone,
-            opened => AskerWatch::Watching(
-                register_descriptor(
-                    opened.expect("a pidfd opens for any live process"),
-                    Interest::READABLE,
-                )
-                .expect("the runtime accepts a pidfd"),
-            ),
+            Err(Errno::SRCH) => Ok(AskerWatch::AlreadyGone),
+            opened => opened
+                .map_err(io::Error::from)
+                .and_then(|pidfd| register_descriptor(pidfd, Interest::READABLE))
+                .map(AskerWatch::Watching),
         },
     };
     async move {
+        let asker_watch = asker_watch.map_err(PasswordAgentError::AskerWatch)?;
         let deadline_passed = async move {
             match remaining {
                 PromptDeadline::At(remaining) => sleep(remaining).await,
                 PromptDeadline::Never => pending::<()>().await,
             }
+            Ok(())
         };
         let asker_exited = async move {
             match asker_watch {
-                AskerWatch::Watching(pidfd) => {
-                    drop(
-                        pidfd
-                            .readable()
-                            .await
-                            .expect("the runtime keeps polling a registered pidfd"),
-                    );
-                }
-                AskerWatch::AlreadyGone => {}
-                AskerWatch::NoAsker => pending::<()>().await,
+                AskerWatch::Watching(pidfd) => pidfd.readable().await.map(drop),
+                AskerWatch::AlreadyGone => Ok(()),
+                AskerWatch::NoAsker => pending::<io::Result<()>>().await,
             }
         };
-        select(pin!(deadline_passed), pin!(asker_exited)).await;
+        let (prompt_ending, _) = select(pin!(deadline_passed), pin!(asker_exited))
+            .await
+            .factor_first();
+        prompt_ending.map_err(PasswordAgentError::AskerWatch)
     }
 }
 

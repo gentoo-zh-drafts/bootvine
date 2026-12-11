@@ -4,6 +4,8 @@ use rustix::io::Errno;
 use tokio::time::error::Elapsed;
 use zbus::DBusError;
 
+use crate::password_agent::PasswordAgentError;
+
 const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
 const UNKNOWN_OBJECT: &str = "org.freedesktop.DBus.Error.UnknownObject";
 
@@ -25,6 +27,8 @@ pub(crate) enum LinkFailure {
     RootSwitch(#[from] Errno),
     #[error("the service manager did not come back: {0}")]
     ManagerUnreachable(Box<LinkFailure>),
+    #[error(transparent)]
+    PasswordAgent(#[from] PasswordAgentError),
 }
 
 #[derive(Debug, thiserror::Error)]

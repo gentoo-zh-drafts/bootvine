@@ -23,7 +23,7 @@ use crossterm::{
     style::ResetColor,
     terminal::{Clear, ClearType, size},
 };
-use futures::{FutureExt, Stream, StreamExt, stream::FuturesUnordered};
+use futures::{Stream, StreamExt, stream::FuturesUnordered};
 use ratatui::{
     Terminal,
     backend::{Backend, CrosstermBackend},
@@ -52,7 +52,7 @@ pub trait ScreenRuntime {
     fn perform(
         &mut self,
         command: Command,
-    ) -> Performed<impl Future<Output = Vec<Message>> + use<Self>>;
+    ) -> Performed<impl Future<Output = Result<Vec<Message>, RunError>> + use<Self>>;
     fn inputs(
         &self,
     ) -> Result<
@@ -66,7 +66,7 @@ pub trait ScreenRuntime {
         &self,
         deadline: PromptDeadline,
         asker: PromptAsker,
-    ) -> impl Future<Output = ()> + use<Self>;
+    ) -> impl Future<Output = Result<(), RunError>> + use<Self>;
     fn now(&self) -> Duration;
     fn drawn(&mut self) {}
 }
@@ -201,38 +201,42 @@ where
     let mut messages = pin!(messages.fuse());
     let mut pending_commands = FuturesUnordered::new();
     let mut watched_request = WatchedRequest::Nothing;
-    let mut abandonment = pin!(pending().left_future());
+    let mut abandonments = FuturesUnordered::new();
     loop {
         let wanted = model.subscriptions();
         let wanted_request = WatchedRequest::from(wanted.as_slice());
         if wanted_request != watched_request {
             watched_request = wanted_request;
-            abandonment.set(match &watched_request {
-                WatchedRequest::Asked {
-                    deadline, asker, ..
-                } => runtime.abandonment(*deadline, *asker).right_future(),
-                WatchedRequest::Nothing => pending().left_future(),
-            });
+            abandonments.clear();
+            if let WatchedRequest::Asked {
+                deadline, asker, ..
+            } = &watched_request
+            {
+                abandonments.push(runtime.abandonment(*deadline, *asker));
+            }
         }
         let mut wakeup = pin!(next_wakeup(&wanted, runtime.now()));
         let arrived = poll_fn(|context| -> Poll<Result<Vec<Message>, RunError>> {
-            let mut arrived: Vec<_> = ready_items(&mut pending_commands, context)
-                .flatten()
-                .collect();
-            let delivered: Result<(), RunError> =
-                ready_items(&mut batches, context).try_for_each(|batch| {
-                    arrived.extend(batch?);
-                    Ok(())
-                });
-            if let Err(error) = delivered {
-                return Poll::Ready(Err(error));
-            }
+            let mut arrived = Vec::new();
+            let mut deliver = |batch: Result<Vec<Message>, RunError>| -> Result<(), RunError> {
+                arrived.extend(batch?);
+                Ok(())
+            };
+            let commands_delivered =
+                ready_items(&mut pending_commands, context).try_for_each(&mut deliver);
+            let delivered = commands_delivered
+                .and_then(|()| ready_items(&mut batches, context).try_for_each(&mut deliver));
+            let abandoned: Result<Vec<()>, RunError> =
+                ready_items(&mut abandonments, context).collect();
+            let abandoned = match delivered.and(abandoned) {
+                Err(error) => return Poll::Ready(Err(error)),
+                Ok(abandoned) => abandoned,
+            };
             arrived.extend(ready_items(&mut messages, context).take(INPUT_BATCH));
             if let WatchedRequest::Asked { file, .. } = &watched_request
-                && abandonment.as_mut().poll(context).is_ready()
+                && !abandoned.is_empty()
             {
                 arrived.push(Message::Prompt(PromptMessage::Abandoned(file.clone())));
-                abandonment.set(pending().left_future());
             }
             if let Poll::Ready(message) = wakeup.as_mut().poll(context) {
                 arrived.push(message);

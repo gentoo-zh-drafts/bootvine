@@ -555,7 +555,7 @@ impl ScreenRuntime for DemoRuntime {
     fn perform(
         &mut self,
         command: Command,
-    ) -> Performed<impl Future<Output = Vec<Message>> + use<>> {
+    ) -> Performed<impl Future<Output = Result<Vec<Message>, RunError>> + use<>> {
         Performed::<Ready<_>>::Now(match command {
             Command::SendAnswer { file, answer } => {
                 let mut boot = self.boot.borrow_mut();
@@ -601,7 +601,7 @@ impl ScreenRuntime for DemoRuntime {
         &self,
         _deadline: PromptDeadline,
         _asker: PromptAsker,
-    ) -> impl Future<Output = ()> + use<> {
+    ) -> impl Future<Output = Result<(), RunError>> + use<> {
         pending()
     }
 

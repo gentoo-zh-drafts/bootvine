@@ -15,8 +15,7 @@ use bootvine_screen::{
     },
     service_manager::ServiceManager,
 };
-use futures::{Stream, stream};
-use tracing::warn;
+use futures::{FutureExt, Stream, StreamExt, stream};
 
 use crate::{
     boot_feed::boot_change_stream,
@@ -90,14 +89,8 @@ impl ServiceManager for SystemdLink {
         }
     }
 
-    async fn boot_progress(&self) -> BootProgress {
-        match queried_boot_progress().await {
-            Ok(boot_progress) => boot_progress,
-            Err(error) => {
-                warn!(error = %error, "could not ask systemd whether the boot finished");
-                BootProgress::Finished
-            }
-        }
+    async fn boot_progress(&self) -> Result<BootProgress, LinkError> {
+        Ok(queried_boot_progress().await?)
     }
 
     fn boot_changes(
@@ -109,23 +102,25 @@ impl ServiceManager for SystemdLink {
         boot_change_stream(phase, scope, root)
     }
 
-    fn password_requests(&self) -> impl Stream<Item = Vec<PasswordRequest>> + use<> {
-        password_request_stream()
+    fn password_requests(
+        &self,
+    ) -> impl Stream<Item = Result<Vec<PasswordRequest>, LinkError>> + use<> {
+        password_request_stream().map(|listed| Ok(listed.map_err(LinkFailure::from)?))
     }
 
     fn password_abandoned(
         &self,
         deadline: PromptDeadline,
         asker: PromptAsker,
-    ) -> impl Future<Output = ()> + use<> {
-        until_abandoned(deadline, asker)
+    ) -> impl Future<Output = Result<(), LinkError>> + use<> {
+        until_abandoned(deadline, asker).map(|abandoned| Ok(abandoned.map_err(LinkFailure::from)?))
     }
 
-    fn console_prompt(&self) -> ConsolePrompt {
-        console_prompt()
+    fn console_prompt(&self) -> Result<ConsolePrompt, LinkError> {
+        Ok(console_prompt().map_err(LinkFailure::from)?)
     }
 
-    fn console_prompts(&self) -> impl Stream<Item = ConsolePrompt> + use<> {
+    fn console_prompts(&self) -> impl Stream<Item = Result<ConsolePrompt, LinkError>> + use<> {
         stream::pending()
     }
 
@@ -133,16 +128,12 @@ impl ServiceManager for SystemdLink {
         ready(send_answer(&answer))
     }
 
-    async fn shell_start(&self) -> ShellStart {
-        queried_shell_start()
-            .await
-            .expect("the private socket of systemd answers while a shell is about to start")
+    async fn shell_start(&self) -> Result<ShellStart, LinkError> {
+        Ok(queried_shell_start().await?)
     }
 
-    async fn display_manager(&self) -> DisplayManager {
-        queried_display_manager()
-            .await
-            .expect("the private socket of systemd answers while the boot runs")
+    async fn display_manager(&self) -> Result<DisplayManager, LinkError> {
+        Ok(queried_display_manager().await?)
     }
 
     async fn restore_status_output(&self) -> Result<(), LinkError> {

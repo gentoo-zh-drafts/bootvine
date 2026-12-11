@@ -1,6 +1,7 @@
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     future::ready,
+    io,
     time::Duration,
 };
 
@@ -8,7 +9,7 @@ use bootvine_screen::boot_model::{
     ActiveState, Activity, BootChange, JobKind, JobResult, Phase, TransitionTime, UnitDescription,
     UnitFacts, UnitKind, UnitTimeouts,
 };
-use futures::{Stream, StreamExt, stream};
+use futures::{Stream, StreamExt, TryStreamExt, stream};
 
 use crate::{
     dependency_tree::{DependencyTree, ServiceOrdering},
@@ -309,38 +310,77 @@ impl BootFeed {
     }
 }
 
+struct RunlevelMembers {
+    runlevel: &'static str,
+    member_services: Vec<String>,
+}
+
+struct OpenedFeed {
+    openrc_feed: BootFeed,
+    opening_changes: Vec<BootChange>,
+}
+
+fn open_feed(paths: &OpenrcPaths, phase: Phase) -> io::Result<OpenedFeed> {
+    let dependency_tree = DependencyTree::from(read_dependency_cache(paths)?.as_str());
+    let mut openrc_feed = BootFeed::new(dependency_tree, phase);
+    let runlevel_members = openrc_feed
+        .milestone_runlevels
+        .iter()
+        .map(|runlevel| -> io::Result<RunlevelMembers> {
+            Ok(RunlevelMembers {
+                runlevel,
+                member_services: entry_names(&paths.runlevel_root.join(runlevel))?,
+            })
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    let at = monotonic_now();
+    let opening_changes = openrc_feed
+        .opening_changes(
+            |runlevel| {
+                runlevel_members
+                    .iter()
+                    .find(|members| members.runlevel == runlevel)
+                    .map(|members| members.member_services.clone())
+                    .unwrap_or_default()
+            },
+            at,
+        )
+        .into_iter()
+        .chain(openrc_feed.changes_towards(read_snapshot(paths)?, at))
+        .collect();
+    Ok(OpenedFeed {
+        openrc_feed,
+        opening_changes,
+    })
+}
+
+fn followed_feed(
+    paths: OpenrcPaths,
+    phase: Phase,
+) -> Result<impl Stream<Item = FeedBatch>, OpenrcError> {
+    let OpenedFeed {
+        mut openrc_feed,
+        opening_changes,
+    } = open_feed(&paths, phase).map_err(OpenrcError::StateDirectory)?;
+    let state_change_events = state_changes(&paths)?;
+    Ok(
+        stream::iter([Ok(opening_changes)]).chain(state_change_events.map(
+            move |state_change| -> FeedBatch {
+                state_change?;
+                let snapshot = read_snapshot(&paths).map_err(OpenrcError::StateDirectory)?;
+                Ok(openrc_feed.changes_towards(snapshot, monotonic_now()))
+            },
+        )),
+    )
+}
+
 pub(crate) fn boot_change_stream(
     paths: OpenrcPaths,
     phase: Phase,
 ) -> impl Stream<Item = FeedBatch> + 'static {
-    let dependency_tree = DependencyTree::from(read_dependency_cache(&paths).as_str());
-    let mut openrc_feed = BootFeed::new(dependency_tree, phase);
-    let at = monotonic_now();
-    let opening_changes = openrc_feed
-        .opening_changes(
-            |runlevel| entry_names(&paths.runlevel_root.join(runlevel)),
-            at,
-        )
-        .into_iter()
-        .chain(openrc_feed.changes_towards(read_snapshot(&paths), at))
-        .collect();
-    let opening_batch = stream::iter([Ok(opening_changes)]);
-    match state_changes(&paths) {
-        Err(error) => opening_batch
-            .chain(stream::iter([Err(OpenrcError::from(error))]))
-            .left_stream(),
-        Ok(state_change_events) => opening_batch
-            .chain(
-                state_change_events.map(move |state_change| match state_change {
-                    Ok(()) => {
-                        Ok(openrc_feed.changes_towards(read_snapshot(&paths), monotonic_now()))
-                    }
-                    Err(error) => Err(OpenrcError::from(error)),
-                }),
-            )
-            .filter(|batch| ready(!matches!(batch, Ok(changes) if changes.is_empty())))
-            .right_stream(),
-    }
+    stream::once(ready(followed_feed(paths, phase)))
+        .try_flatten()
+        .filter(|batch| ready(!matches!(batch, Ok(changes) if changes.is_empty())))
 }
 
 #[cfg(test)]

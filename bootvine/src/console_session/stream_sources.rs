@@ -107,33 +107,30 @@ pub fn console_overwrite_inputs(watch: Rc<ConsoleContentWatch>) -> impl Stream<I
     })
 }
 
-pub fn terminal_switch_inputs() -> impl Stream<Item = Message> {
+pub fn terminal_switch_inputs() -> io::Result<Option<impl Stream<Item = io::Result<Message>>>> {
     let watched = match watched_foreground_terminal() {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             info!("the kernel has no virtual consoles, not following console switches");
-            return stream::pending().right_stream();
+            return Ok(None);
         }
-        opened => opened.expect("the foreground console attribute is readable"),
+        opened => opened?,
     };
-    stream::unfold(watched, |mut watched| async move {
-        let attribute = {
-            let mut readiness = watched
-                .ready_mut(Interest::PRIORITY)
-                .await
-                .expect("the runtime keeps polling the foreground console attribute");
+    Ok(Some(stream::unfold(watched, |mut watched| async move {
+        let attribute = async {
+            let mut readiness = watched.ready_mut(Interest::PRIORITY).await?;
             readiness.clear_ready();
             rearm_attribute(readiness.get_inner_mut())
-                .expect("the foreground console attribute stays readable")
-        };
+        }
+        .await;
         Some((
-            Message::TerminalActivated(active_console_number(&attribute)),
+            attribute
+                .map(|attribute| Message::TerminalActivated(active_console_number(&attribute))),
             watched,
         ))
-    })
-    .left_stream()
+    })))
 }
 
-fn directory_changes(directory: &str) -> io::Result<impl Stream<Item = ()>> {
+fn directory_changes(directory: &str) -> io::Result<impl Stream<Item = io::Result<()>>> {
     fs::create_dir_all(directory)?;
     let inotify = Inotify::init()?;
     inotify.watches().add(
@@ -146,25 +143,23 @@ fn directory_changes(directory: &str) -> io::Result<impl Stream<Item = ()>> {
     )?;
     Ok(inotify
         .into_event_stream([0_u8; INOTIFY_BUFFER])?
-        .map(|event| {
-            event.expect("reading inotify events succeeds");
-        }))
+        .map(|event| event.map(drop)))
 }
 
-pub fn resume_marker_inputs() -> impl Stream<Item = Message> {
+pub fn resume_marker_inputs() -> io::Result<Option<impl Stream<Item = io::Result<Message>>>> {
     let changes = match directory_changes(RESUME_CONSOLE_DIRECTORY) {
         Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
             info!(
                 path = RESUME_CONSOLE_DIRECTORY,
                 "not allowed to watch for the resume console"
             );
-            return stream::pending().right_stream();
+            return Ok(None);
         }
-        opened => opened.expect("the resume console directory can be watched"),
+        opened => opened?,
     };
-    changes
-        .map(|()| Message::Console(ConsoleMessage::ResumeMarker(resume_marker_presence())))
-        .left_stream()
+    Ok(Some(changes.map(|change| {
+        change.map(|()| Message::Console(ConsoleMessage::ResumeMarker(resume_marker_presence())))
+    })))
 }
 
 fn items_when_readable<Source: StableDescriptor, Item>(

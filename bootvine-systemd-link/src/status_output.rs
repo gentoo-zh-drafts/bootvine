@@ -8,10 +8,7 @@ use bootvine_screen::{
     boot_model::{BootProgress, Scope},
     screen_components::handover::StatusRelease,
 };
-use futures::{
-    StreamExt,
-    future::{Either, select},
-};
+use futures::{FutureExt, TryStreamExt, future::select};
 use tokio::signal::unix::{Signal as OsSignal, SignalKind, signal};
 use tracing::{error, warn};
 
@@ -25,9 +22,15 @@ async fn boot_finish_or_lost_connection() -> Result<(), LinkFailure> {
     connection.subscribe().await?;
     if connection.boot_progress().await? == BootProgress::InProgress {
         connection
-            .into_signals()
-            .any(|signal| ready(matches!(signal, Signal::BootFinished)))
-            .await;
+            .into_signal_batches()
+            .try_any(|signals| {
+                ready(
+                    signals
+                        .iter()
+                        .any(|signal| matches!(signal, Signal::BootFinished)),
+                )
+            })
+            .await?;
     }
     Ok(())
 }
@@ -44,11 +47,23 @@ async fn termination_request(listener: io::Result<OsSignal>) {
     }
 }
 
+enum StatusWatchEnding {
+    Terminated,
+    BootFollowed(Result<(), LinkFailure>),
+}
+
 async fn termination_or_boot_finish(terminated: impl Future<Output = ()>) {
-    if let Either::Right((Err(error), _)) =
-        select(pin!(terminated), pin!(boot_finish_or_lost_connection())).await
-    {
-        warn!(error = %error, "could not follow the boot to its end");
+    let (ending, _) = select(
+        pin!(terminated.map(|()| StatusWatchEnding::Terminated)),
+        pin!(boot_finish_or_lost_connection().map(StatusWatchEnding::BootFollowed)),
+    )
+    .await
+    .factor_first();
+    match ending {
+        StatusWatchEnding::BootFollowed(Err(error)) => {
+            warn!(error = %error, "could not follow the boot to its end");
+        }
+        StatusWatchEnding::Terminated | StatusWatchEnding::BootFollowed(Ok(())) => {}
     }
 }
 

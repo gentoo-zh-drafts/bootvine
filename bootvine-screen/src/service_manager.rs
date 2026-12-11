@@ -20,7 +20,7 @@ pub trait ServiceManager: Clone + 'static {
 
     fn starting_phase(&self, scope: Scope, request: RunRequest) -> Phase;
 
-    fn boot_progress(&self) -> impl Future<Output = BootProgress>;
+    fn boot_progress(&self) -> impl Future<Output = Result<BootProgress, Self::ManagerError>>;
 
     fn boot_changes(
         &self,
@@ -29,23 +29,27 @@ pub trait ServiceManager: Clone + 'static {
         root: RootRequest,
     ) -> impl Stream<Item = Result<Vec<BootChange>, Self::ManagerError>> + use<Self>;
 
-    fn password_requests(&self) -> impl Stream<Item = Vec<PasswordRequest>> + use<Self>;
+    fn password_requests(
+        &self,
+    ) -> impl Stream<Item = Result<Vec<PasswordRequest>, Self::ManagerError>> + use<Self>;
 
     fn password_abandoned(
         &self,
         deadline: PromptDeadline,
         asker: PromptAsker,
-    ) -> impl Future<Output = ()> + use<Self>;
+    ) -> impl Future<Output = Result<(), Self::ManagerError>> + use<Self>;
 
-    fn console_prompt(&self) -> ConsolePrompt;
+    fn console_prompt(&self) -> Result<ConsolePrompt, Self::ManagerError>;
 
-    fn console_prompts(&self) -> impl Stream<Item = ConsolePrompt> + use<Self>;
+    fn console_prompts(
+        &self,
+    ) -> impl Stream<Item = Result<ConsolePrompt, Self::ManagerError>> + use<Self>;
 
     fn answer_password(&self, answer: PasswordAnswer) -> impl Future<Output = io::Result<()>>;
 
-    fn shell_start(&self) -> impl Future<Output = ShellStart>;
+    fn shell_start(&self) -> impl Future<Output = Result<ShellStart, Self::ManagerError>>;
 
-    fn display_manager(&self) -> impl Future<Output = DisplayManager>;
+    fn display_manager(&self) -> impl Future<Output = Result<DisplayManager, Self::ManagerError>>;
 
     fn restore_status_output(&self) -> impl Future<Output = Result<(), Self::ManagerError>>;
 

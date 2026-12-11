@@ -6,7 +6,7 @@ use std::{
 
 use futures::{Stream, StreamExt};
 use inotify::{Inotify, WatchMask};
-use tracing::{info, warn};
+use tracing::info;
 
 const SYSTEM_RUN_ROOT: &str = "/run/openrc";
 const SYSTEM_RUNLEVEL_ROOT: &str = "/etc/runlevels";
@@ -99,35 +99,37 @@ pub(crate) struct ListedService {
     pub(crate) state: ServiceState,
 }
 
-pub(crate) fn entry_names(directory: &Path) -> Vec<String> {
+pub(crate) fn entry_names(directory: &Path) -> io::Result<Vec<String>> {
     let entries = match fs::read_dir(directory) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Vec::new(),
-        listing => listing.expect("OpenRC's state and runlevel directories are readable"),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        listing => listing?,
     };
     entries
-        .map(|entry| entry.expect("the entries of OpenRC's directories are readable"))
-        .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))
+        .map(|entry| -> io::Result<Option<String>> {
+            Ok(entry?.file_name().to_str().map(str::to_owned))
+        })
+        .filter_map(Result::transpose)
         .collect()
 }
 
-fn listed_services(run_root: &Path) -> impl Iterator<Item = ListedService> {
-    ServiceState::ALL.into_iter().flat_map(move |state| {
-        entry_names(&run_root.join(state.directory_name()))
-            .into_iter()
-            .map(move |name| ListedService { name, state })
-    })
+fn listed_services(run_root: &Path) -> io::Result<Vec<ListedService>> {
+    ServiceState::ALL
+        .into_iter()
+        .try_fold(Vec::new(), |mut listed, state| {
+            listed.extend(
+                entry_names(&run_root.join(state.directory_name()))?
+                    .into_iter()
+                    .map(|name| ListedService { name, state }),
+            );
+            Ok(listed)
+        })
 }
 
-fn read_runlevel(run_root: &Path) -> Runlevel {
-    match fs::read_to_string(run_root.join(SOFTLEVEL_FILE)) {
+fn read_runlevel(run_root: &Path) -> io::Result<Runlevel> {
+    Ok(match fs::read_to_string(run_root.join(SOFTLEVEL_FILE)) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Runlevel::Unset,
-        softlevel => Runlevel::Named(
-            softlevel
-                .expect("OpenRC's softlevel file is readable")
-                .trim()
-                .to_owned(),
-        ),
-    }
+        softlevel => Runlevel::Named(softlevel?.trim().to_owned()),
+    })
 }
 
 fn read_change(run_root: &Path) -> RunlevelChange {
@@ -154,26 +156,22 @@ pub(crate) fn services_by_name(
         })
 }
 
-pub(crate) fn read_snapshot(paths: &OpenrcPaths) -> StateSnapshot {
-    StateSnapshot {
-        services: services_by_name(listed_services(&paths.run_root)),
-        runlevel: read_runlevel(&paths.run_root),
+pub(crate) fn read_snapshot(paths: &OpenrcPaths) -> io::Result<StateSnapshot> {
+    Ok(StateSnapshot {
+        services: services_by_name(listed_services(&paths.run_root)?),
+        runlevel: read_runlevel(&paths.run_root)?,
         change: read_change(&paths.run_root),
-    }
+    })
 }
 
-pub(crate) fn read_dependency_cache(paths: &OpenrcPaths) -> String {
+pub(crate) fn read_dependency_cache(paths: &OpenrcPaths) -> io::Result<String> {
     let cache_path = paths.run_root.join(DEPENDENCY_CACHE);
     match fs::read_to_string(&cache_path) {
-        Ok(cache) => cache,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             info!(path = %cache_path.display(), "OpenRC has no dependency cache yet, drawing services without orderings");
-            String::new()
+            Ok(String::new())
         }
-        Err(error) => {
-            warn!(path = %cache_path.display(), error = %error, "cannot read the OpenRC dependency cache, drawing services without orderings");
-            String::new()
-        }
+        read => read,
     }
 }
 

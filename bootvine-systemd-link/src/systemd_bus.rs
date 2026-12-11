@@ -8,14 +8,10 @@ use std::{
 };
 
 use bootvine_screen::boot_model::{Activity, BootProgress, JobKind, JobResult, Scope, UnitFacts};
-use futures::{
-    FutureExt, Stream, StreamExt,
-    future::{Either, select},
-    stream,
-};
+use futures::{FutureExt, Stream, StreamExt, future::select};
 use serde::{Deserialize, Serialize};
 use tokio::{net::UnixStream, time::timeout};
-use tracing::{info, warn};
+use tracing::info;
 use zbus::{
     Connection, DynamicType, MatchRule, Message, MessageStream, OwnedObjectPath, OwnedVariant,
     Type, connection::Builder as ConnectionBuilder, message::Type as MessageType,
@@ -138,6 +134,7 @@ impl Display for BusTransport {
     }
 }
 
+#[derive(Clone, Copy)]
 enum SignalStreamState {
     Open,
     Ended,
@@ -222,39 +219,39 @@ impl BusConnection {
         self.transport
     }
 
-    fn keep_arrived_signal(&mut self, signal_arrival: SignalArrival) {
+    fn keep_arrived_signal(&mut self, signal_arrival: SignalArrival) -> Result<(), LinkFailure> {
         match signal_arrival {
-            SignalArrival::Message(Ok(message)) => {
-                if let BusMessage::Signal(signal) = parse_signal(&message) {
+            SignalArrival::Message(received) => {
+                if let BusMessage::Signal(signal) = parse_signal(&received?) {
                     self.early_signals.push(signal);
                 }
             }
-            SignalArrival::Message(Err(error)) => {
-                warn!(error = %error, "skipped an unreadable message from systemd");
-            }
             SignalArrival::StreamEnded => self.signal_stream_state = SignalStreamState::Ended,
         }
+        Ok(())
     }
 
     async fn keeping_signals_until<Answer>(
         &mut self,
         answer: impl Future<Output = Answer>,
-    ) -> Answer {
+    ) -> Result<Answer, LinkFailure> {
         let mut answer = pin!(answer);
         loop {
             if let SignalStreamState::Ended = self.signal_stream_state {
-                return answer.await;
+                return Ok(answer.await);
             }
-            let call_progress = match select(answer.as_mut(), self.signal_stream.next()).await {
-                Either::Left((call_answer, _)) => CallProgress::Answered(call_answer),
-                Either::Right((next_message, _)) => {
+            let (call_progress, _) = select(
+                answer.as_mut().map(CallProgress::Answered),
+                self.signal_stream.next().map(|next_message| {
                     CallProgress::SignalArrived(SignalArrival::from(next_message))
-                }
-            };
+                }),
+            )
+            .await
+            .factor_first();
             match call_progress {
-                CallProgress::Answered(call_answer) => return call_answer,
+                CallProgress::Answered(call_answer) => return Ok(call_answer),
                 CallProgress::SignalArrived(signal_arrival) => {
-                    self.keep_arrived_signal(signal_arrival);
+                    self.keep_arrived_signal(signal_arrival)?;
                 }
             }
         }
@@ -270,7 +267,7 @@ impl BusConnection {
         let connection = self.connection.clone();
         let pending_reply =
             connection.call_method(Some(DESTINATION), path, Some(interface), member, arguments);
-        Ok(timeout(CALL_TIMEOUT, self.keeping_signals_until(pending_reply)).await??)
+        Ok(timeout(CALL_TIMEOUT, self.keeping_signals_until(pending_reply)).await???)
     }
 
     async fn manager_call<Arguments: Serialize + DynamicType>(
@@ -417,48 +414,60 @@ impl BusConnection {
             .deserialize()?)
     }
 
-    pub(crate) async fn wait_for_signals(&mut self) {
+    pub(crate) async fn wait_for_signals(&mut self) -> Result<(), LinkFailure> {
         if self.early_signals.is_empty()
             && let SignalStreamState::Open = self.signal_stream_state
         {
             let signal_arrival = SignalArrival::from(self.signal_stream.next().await);
-            self.keep_arrived_signal(signal_arrival);
+            self.keep_arrived_signal(signal_arrival)?;
         }
+        Ok(())
     }
 
-    pub(crate) fn take_signals(&mut self) -> SignalBatch {
-        iter::from_fn(|| match self.signal_stream_state {
+    pub(crate) fn take_signals(&mut self) -> Result<SignalBatch, LinkFailure> {
+        let mut stream_state = self.signal_stream_state;
+        let arrivals: Vec<SignalArrival> = iter::from_fn(|| match stream_state {
             SignalStreamState::Open => {
-                let next_message = self.signal_stream.next().now_or_never()?;
-                self.keep_arrived_signal(SignalArrival::from(next_message));
-                Some(())
+                let arrival = SignalArrival::from(self.signal_stream.next().now_or_never()?);
+                if let SignalArrival::StreamEnded = arrival {
+                    stream_state = SignalStreamState::Ended;
+                }
+                Some(arrival)
             }
             SignalStreamState::Ended => None,
         })
-        .for_each(drop);
+        .collect();
+        arrivals
+            .into_iter()
+            .try_for_each(|arrival| self.keep_arrived_signal(arrival))?;
         let signals = mem::take(&mut self.early_signals);
-        match self.signal_stream_state {
+        Ok(match self.signal_stream_state {
             SignalStreamState::Open => SignalBatch::Open(signals),
             SignalStreamState::Ended => SignalBatch::Closed(signals),
-        }
+        })
     }
 
-    async fn next_signals(&mut self) -> SignalBatch {
-        self.wait_for_signals().await;
+    async fn next_signals(&mut self) -> Result<SignalBatch, LinkFailure> {
+        self.wait_for_signals().await?;
         self.take_signals()
     }
 
-    pub(crate) fn into_signals(self) -> impl Stream<Item = Signal> {
+    pub(crate) fn into_signal_batches(
+        self,
+    ) -> impl Stream<Item = Result<Vec<Signal>, LinkFailure>> {
         unfold_carrying(self, |mut connection| async move {
             match connection.next_signals().await {
-                SignalBatch::Open(signals) => Some(CarriedItem {
-                    item: signals,
+                Ok(SignalBatch::Open(signals)) => Some(CarriedItem {
+                    item: Ok(signals),
                     state: connection,
                 }),
-                SignalBatch::Closed(_) => None,
+                Ok(SignalBatch::Closed(_)) => None,
+                Err(failure) => Some(CarriedItem {
+                    item: Err(failure),
+                    state: connection,
+                }),
             }
         })
-        .flat_map(stream::iter)
     }
 }
 

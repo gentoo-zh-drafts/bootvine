@@ -51,7 +51,11 @@ where
     let request = settings.request;
     if settings.scope == Scope::System
         && request == RunRequest::Boot
-        && service_manager.boot_progress().await == BootProgress::Finished
+        && service_manager
+            .boot_progress()
+            .await
+            .map_err(Into::<RunError>::into)?
+            == BootProgress::Finished
     {
         info!("boot already finished, leaving the console alone");
         return Ok(());

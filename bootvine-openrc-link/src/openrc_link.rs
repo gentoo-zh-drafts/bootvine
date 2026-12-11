@@ -14,8 +14,7 @@ use bootvine_screen::{
     },
     service_manager::ServiceManager,
 };
-use futures::{Stream, StreamExt, stream};
-use tracing::warn;
+use futures::{Stream, StreamExt, TryStreamExt, stream};
 
 use crate::{
     boot_feed::boot_change_stream,
@@ -72,8 +71,12 @@ impl ServiceManager for OpenrcLink {
         }
     }
 
-    fn boot_progress(&self) -> impl Future<Output = BootProgress> {
-        ready(BootProgress::from(&read_snapshot(&self.paths)))
+    fn boot_progress(&self) -> impl Future<Output = Result<BootProgress, OpenrcError>> {
+        ready(
+            read_snapshot(&self.paths)
+                .map(|snapshot| BootProgress::from(&snapshot))
+                .map_err(OpenrcError::StateDirectory),
+        )
     }
 
     fn boot_changes(
@@ -85,7 +88,9 @@ impl ServiceManager for OpenrcLink {
         boot_change_stream(self.paths.clone(), phase)
     }
 
-    fn password_requests(&self) -> impl Stream<Item = Vec<PasswordRequest>> + use<> {
+    fn password_requests(
+        &self,
+    ) -> impl Stream<Item = Result<Vec<PasswordRequest>, OpenrcError>> + use<> {
         stream::pending()
     }
 
@@ -93,47 +98,46 @@ impl ServiceManager for OpenrcLink {
         &self,
         _deadline: PromptDeadline,
         _asker: PromptAsker,
-    ) -> impl Future<Output = ()> + use<> {
+    ) -> impl Future<Output = Result<(), OpenrcError>> + use<> {
         pending()
     }
 
-    fn console_prompt(&self) -> ConsolePrompt {
-        ConsolePrompt::from(&read_snapshot(&self.paths))
+    fn console_prompt(&self) -> Result<ConsolePrompt, OpenrcError> {
+        let snapshot = read_snapshot(&self.paths).map_err(OpenrcError::StateDirectory)?;
+        Ok(ConsolePrompt::from(&snapshot))
     }
 
-    fn console_prompts(&self) -> impl Stream<Item = ConsolePrompt> + use<> {
+    fn console_prompts(&self) -> impl Stream<Item = Result<ConsolePrompt, OpenrcError>> + use<> {
         let paths = self.paths.clone();
-        match state_changes(&paths) {
-            Err(error) => {
-                warn!(error = %error, "cannot watch OpenRC for console prompts");
-                stream::pending().left_stream()
-            }
-            Ok(state_change_events) => state_change_events
-                .map(move |state_change| {
-                    state_change.expect("reading inotify events succeeds");
-                    ConsolePrompt::from(&read_snapshot(&paths))
-                })
-                .right_stream(),
-        }
+        let followed_prompts = state_changes(&paths).map(|state_change_events| {
+            state_change_events.map(move |state_change| {
+                state_change?;
+                let snapshot = read_snapshot(&paths).map_err(OpenrcError::StateDirectory)?;
+                Ok(ConsolePrompt::from(&snapshot))
+            })
+        });
+        stream::once(ready(followed_prompts.map_err(OpenrcError::Watch))).try_flatten()
     }
 
     fn answer_password(&self, _answer: PasswordAnswer) -> impl Future<Output = io::Result<()>> {
         ready(Err(io::ErrorKind::Unsupported.into()))
     }
 
-    fn shell_start(&self) -> impl Future<Output = ShellStart> {
-        ready(ShellStart::NotStarting)
+    fn shell_start(&self) -> impl Future<Output = Result<ShellStart, OpenrcError>> {
+        ready(Ok(ShellStart::NotStarting))
     }
 
-    fn display_manager(&self) -> impl Future<Output = DisplayManager> {
+    fn display_manager(&self) -> impl Future<Output = Result<DisplayManager, OpenrcError>> {
         ready(
-            match read_snapshot(&self.paths).service_state(HANDOFF_SERVICE) {
-                ServiceState::Starting | ServiceState::Started => DisplayManager::Running,
-                ServiceState::Stopped
-                | ServiceState::Inactive
-                | ServiceState::Stopping
-                | ServiceState::Failed => DisplayManager::NotRunning,
-            },
+            read_snapshot(&self.paths)
+                .map(|snapshot| match snapshot.service_state(HANDOFF_SERVICE) {
+                    ServiceState::Starting | ServiceState::Started => DisplayManager::Running,
+                    ServiceState::Stopped
+                    | ServiceState::Inactive
+                    | ServiceState::Stopping
+                    | ServiceState::Failed => DisplayManager::NotRunning,
+                })
+                .map_err(OpenrcError::StateDirectory),
         )
     }
 

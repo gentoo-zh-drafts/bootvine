@@ -15,7 +15,7 @@ use bootvine_screen::{
     service_manager::ServiceManager,
 };
 use futures::{
-    Stream, StreamExt,
+    FutureExt, Stream, StreamExt,
     stream::{self, select},
 };
 use rustix::stdio::stdin;
@@ -100,8 +100,11 @@ enum ManagerRequest {
 async fn ask_manager<Manager: ServiceManager>(
     service_manager: Manager,
     request: ManagerRequest,
-) -> Vec<Message> {
-    vec![match request {
+) -> Result<Vec<Message>, RunError>
+where
+    Manager::ManagerError: Into<RunError>,
+{
+    Ok(vec![match request {
         ManagerRequest::AnswerPassword { file, answer } => {
             match service_manager.answer_password(answer).await {
                 Ok(()) => {
@@ -115,15 +118,21 @@ async fn ask_manager<Manager: ServiceManager>(
             }
         }
         ManagerRequest::ShellStart => {
-            Message::ShellQueryAnswered(service_manager.shell_start().await)
+            Message::ShellQueryAnswered(service_manager.shell_start().await.map_err(Into::into)?)
         }
-        ManagerRequest::DisplayManager => {
-            Message::DisplayManagerAnswered(service_manager.display_manager().await)
-        }
-    }]
+        ManagerRequest::DisplayManager => Message::DisplayManagerAnswered(
+            service_manager
+                .display_manager()
+                .await
+                .map_err(Into::into)?,
+        ),
+    }])
 }
 
-impl<Manager: ServiceManager> LiveRuntime<Manager> {
+impl<Manager: ServiceManager> LiveRuntime<Manager>
+where
+    Manager::ManagerError: Into<RunError>,
+{
     pub fn start(
         service_manager: Manager,
         settings: LiveSettings,
@@ -133,7 +142,10 @@ impl<Manager: ServiceManager> LiveRuntime<Manager> {
         let (kernel, held_terminal) = match settings.scope {
             Scope::System
                 if matches!(stdin_terminal, StdinTerminal::VirtualConsole(_))
-                    && service_manager.console_prompt() == ConsolePrompt::Showing =>
+                    && service_manager
+                        .console_prompt()
+                        .map_err(Into::<RunError>::into)?
+                        == ConsolePrompt::Showing =>
             {
                 info!("a password prompt is already showing, staying behind it");
                 (KernelConsole::quiet(), HeldTerminal::StayingBehind)
@@ -200,7 +212,14 @@ impl<Manager: ServiceManager> LiveRuntime<Manager> {
 
 impl<Manager: ServiceManager> Drop for LiveRuntime<Manager> {
     fn drop(&mut self) {
-        if self.service_manager.console_prompt() == ConsolePrompt::Showing {
+        let console_prompt = self
+            .service_manager
+            .console_prompt()
+            .inspect_err(
+                |error| warn!(error = %error, "cannot tell whether a password prompt is showing"),
+            )
+            .ok();
+        if console_prompt == Some(ConsolePrompt::Showing) {
             info!("leaving a password prompt to the console agent on this terminal");
             self.held_terminal.stay_switched();
         }
@@ -214,7 +233,7 @@ where
     fn perform(
         &mut self,
         command: Command,
-    ) -> Performed<impl Future<Output = Vec<Message>> + use<Manager>> {
+    ) -> Performed<impl Future<Output = Result<Vec<Message>, RunError>> + use<Manager>> {
         let ask = |request| ask_manager(self.service_manager.clone(), request);
         match command {
             Command::TakeForeground => {
@@ -283,34 +302,43 @@ where
                     .map_err(Into::into)
             });
         let key_batches = key_inputs()?.map(|batch| batch.map_err(RunError::from));
-        let system_messages = match self.scope {
-            Scope::System => select(
-                select(
-                    self.service_manager
-                        .password_requests()
-                        .map(Message::PasswordRequestsListed),
-                    self.service_manager
-                        .console_prompts()
-                        .map(|prompt| Message::Console(ConsoleMessage::PromptChanged(prompt))),
-                ),
-                resume_marker_inputs(),
-            )
-            .left_stream(),
-            Scope::User => stream::pending().right_stream(),
+        let system_batches = match self.scope {
+            Scope::System => Some(select(
+                self.service_manager.password_requests().map(|listed| {
+                    Ok(vec![Message::PasswordRequestsListed(
+                        listed.map_err(Into::into)?,
+                    )])
+                }),
+                self.service_manager.console_prompts().map(|prompt| {
+                    Ok(vec![Message::Console(ConsoleMessage::PromptChanged(
+                        prompt.map_err(Into::into)?,
+                    ))])
+                }),
+            )),
+            Scope::User => None,
+        };
+        let resume_markers = match self.scope {
+            Scope::System => resume_marker_inputs()?,
+            Scope::User => None,
         };
         let console_writes = match &self.console_contents {
-            ConsoleContents::Watched(watch) => {
-                console_overwrite_inputs(Rc::clone(watch)).left_stream()
-            }
-            ConsoleContents::Unwatched => stream::pending().right_stream(),
+            ConsoleContents::Watched(watch) => Some(console_overwrite_inputs(Rc::clone(watch))),
+            ConsoleContents::Unwatched => None,
         };
-        let console_messages = select(
-            select(termination_inputs()?, terminal_switch_inputs()),
-            console_writes,
-        );
+        let console_batches = select(
+            stream::iter(terminal_switch_inputs()?).flatten(),
+            stream::iter(resume_markers).flatten(),
+        )
+        .map(|console_input| Ok(vec![console_input?]));
         Ok(ScreenInputs {
-            batches: select(boot_batches, key_batches),
-            messages: select(console_messages, system_messages),
+            batches: select(
+                select(boot_batches, key_batches),
+                select(stream::iter(system_batches).flatten(), console_batches),
+            ),
+            messages: select(
+                termination_inputs()?,
+                stream::iter(console_writes).flatten(),
+            ),
         })
     }
 
@@ -318,8 +346,10 @@ where
         &self,
         deadline: PromptDeadline,
         asker: PromptAsker,
-    ) -> impl Future<Output = ()> + use<Manager> {
-        self.service_manager.password_abandoned(deadline, asker)
+    ) -> impl Future<Output = Result<(), RunError>> + use<Manager> {
+        self.service_manager
+            .password_abandoned(deadline, asker)
+            .map(|abandoned| abandoned.map_err(Into::into))
     }
 
     fn now(&self) -> Duration {

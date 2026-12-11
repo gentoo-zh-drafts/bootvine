@@ -11,12 +11,7 @@ use bootvine_screen::boot_model::{
     ActiveState, Activity, BootChange, BootProgress, FailureCause, JobKind, JobResult, Phase,
     RootRequest, Scope, UnitDescription, UnitFacts, UnitTimeouts,
 };
-use futures::{
-    FutureExt, Stream, StreamExt,
-    future::{Either, select},
-    stream,
-    stream::FuturesUnordered,
-};
+use futures::{FutureExt, Stream, StreamExt, future::select, stream, stream::FuturesUnordered};
 use rustix::io::Errno;
 use tokio::{
     task::{JoinHandle, spawn_blocking},
@@ -276,20 +271,36 @@ impl BusFeed {
     }
 }
 
+enum FeedWakeReason<JournalRead> {
+    BusSignals(Result<(), LinkFailure>),
+    JournalRead(Option<JournalRead>),
+}
+
 impl BootTracker {
-    async fn wait_for_bus_or_journal(&mut self, connection: &mut BusConnection) -> Vec<BootChange> {
+    async fn wait_for_bus_or_journal(
+        &mut self,
+        connection: &mut BusConnection,
+    ) -> Result<Vec<BootChange>, LinkFailure> {
         if self.pending_journal_reads.is_empty() {
-            connection.wait_for_signals().await;
-            return Vec::new();
+            connection.wait_for_signals().await?;
+            return Ok(Vec::new());
         }
-        match select(
-            pin!(connection.wait_for_signals()),
-            self.pending_journal_reads.next(),
+        let (wake_reason, _) = select(
+            pin!(
+                connection
+                    .wait_for_signals()
+                    .map(FeedWakeReason::BusSignals)
+            ),
+            self.pending_journal_reads
+                .next()
+                .map(FeedWakeReason::JournalRead),
         )
         .await
-        {
-            Either::Right((Some(read), _)) => vec![read.expect(JOURNAL_READ_PANICKED)],
-            Either::Left(_) | Either::Right((None, _)) => Vec::new(),
+        .factor_first();
+        match wake_reason {
+            FeedWakeReason::BusSignals(waited) => waited.map(|()| Vec::new()),
+            FeedWakeReason::JournalRead(Some(read)) => Ok(vec![read.expect(JOURNAL_READ_PANICKED)]),
+            FeedWakeReason::JournalRead(None) => Ok(Vec::new()),
         }
     }
 
@@ -297,8 +308,8 @@ impl BootTracker {
         &mut self,
         connection: &mut BusConnection,
     ) -> Result<Vec<BootChange>, LinkFailure> {
-        let finished_reads = self.wait_for_bus_or_journal(connection).await;
-        match connection.take_signals() {
+        let finished_reads = self.wait_for_bus_or_journal(connection).await?;
+        match connection.take_signals()? {
             SignalBatch::Open(signals) => {
                 self.arm_root_switch(queued_units(&signals))?;
                 let mut changes = self
