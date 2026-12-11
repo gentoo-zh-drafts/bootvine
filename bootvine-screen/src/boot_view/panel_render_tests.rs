@@ -1,21 +1,34 @@
-use std::time::Duration;
+use std::{path::PathBuf, time::Duration};
 
-use ratatui_core::layout::Size;
-
-use super::{
-    PasswordPrompt, ShownPrompt,
-    screen_render_fixtures::{
-        boot_in_progress, draw_in_font, render, render_prompted, screen_lines,
-    },
+use ratatui_core::{
+    layout::{Position, Size},
+    style::Color,
 };
+
+use super::screen_render_fixtures::{SCREEN, boot_in_progress};
 use crate::{
-    boot_model::{ActiveState, Activity, BootState, FailureCause, JobResult, Phase, RunEnding},
-    boot_test_fixtures::{
-        HANDOFF_UNIT, MS, queue_unit, queued_boot, running, test_vocabulary, waiting,
+    boot_model::{
+        ActiveState, Activity, BootChange, BootState, FailureCause, JobKind, JobResult, Phase,
+        RunEnding, TimeLimit, TransitionTime, UnitTimeouts,
     },
-    boot_view::console_palette::ConsolePalette,
-    screen_components::{password_request::RequestHint, prompt::AnswerState},
-    screen_settings::{color_scheme::ColorSettings, font_glyphs::Glyphs},
+    boot_test_fixtures::{
+        HANDOFF_UNIT, activating, facts, nested_boot_sample, queue_unit, queued_boot, running,
+        test_vocabulary, waiting,
+    },
+    boot_view::console_palette::{ConsoleLook, ConsolePalette},
+    screen_components::{
+        passphrase_input::KeyPress,
+        password_request::{
+            PasswordRequest, PromptAsker, PromptDeadline, RequestHint, TypingDisplay,
+        },
+        screen_application::{Message, Model},
+    },
+    screen_settings::{
+        base16_scheme::{Base16Scheme, Base16Slot},
+        color_scheme::ColorSettings,
+        font_glyphs::Glyphs,
+        semantic_palette::SemanticPalette,
+    },
 };
 
 const CRYPTSETUP_MESSAGE: &str =
@@ -23,15 +36,15 @@ const CRYPTSETUP_MESSAGE: &str =
 
 #[test]
 fn the_stage_says_when_the_manager_has_not_answered_yet() {
-    let mut state = BootState::new(Phase::Host, &test_vocabulary());
-    let lines = render(&state, 500 * MS, 110, 24);
+    let mut model = Model::from(BootState::new(Phase::Host, &test_vocabulary()));
+    let lines = model.screen_text(Duration::from_millis(500), SCREEN);
     assert!(
         lines[1].contains("Stage 2") && lines[1].contains("waiting for the system manager"),
         "{}",
         lines.join("\n")
     );
-    state.set_root("graphical.target".to_owned());
-    let lines = render(&state, 500 * MS, 110, 24);
+    model.boot.set_root("graphical.target".to_owned());
+    let lines = model.screen_text(Duration::from_millis(500), SCREEN);
     assert!(
         lines.iter().all(|line| !line.contains("system manager")),
         "{}",
@@ -41,14 +54,13 @@ fn the_stage_says_when_the_manager_has_not_answered_yet() {
 
 #[test]
 fn a_nerd_font_on_a_truecolor_terminal_gets_the_rich_look() {
-    let buffer = draw_in_font(
-        &boot_in_progress(),
-        12_400 * MS,
-        Size::new(110, 24),
-        &Glyphs::fitting(|_| true),
-        ColorSettings::default().resolved(ConsolePalette::TrueColorTerminal),
-    );
-    let lines = screen_lines(&buffer);
+    let mut model = Model::from(boot_in_progress());
+    model.console.look = ConsoleLook {
+        glyphs: Glyphs::fitting(|_| true),
+        palette: ConsolePalette::TrueColorTerminal,
+    };
+    let buffer = model.drawn(Duration::from_millis(12_400), SCREEN);
+    let lines = model.screen_text(Duration::from_millis(12_400), SCREEN);
     let screen = lines.join("\n");
     assert!(
         lines[0].starts_with(" \u{f108} ryzen \u{e0b0} \u{f313} NixOS 26.11 \u{e0b0}"),
@@ -81,7 +93,7 @@ fn a_nerd_font_on_a_truecolor_terminal_gets_the_rich_look() {
 
 #[test]
 fn tree_on_top_timeline_below() {
-    let lines = render(&boot_in_progress(), 12_400 * MS, 110, 24);
+    let lines = Model::from(boot_in_progress()).screen_text(Duration::from_millis(12_400), SCREEN);
     let screen = lines.join("\n");
     assert_eq!(
         lines[0], "ryzen │ NixOS 26.11 │ generation 2771 │ Linux 7.2.9",
@@ -136,21 +148,36 @@ fn tree_on_top_timeline_below() {
     );
 }
 
+const PROMPT_SHOWN_AT: Duration = Duration::from_millis(12_400);
+const REQUEST_FILE: &str = "/run/systemd/ask-password/ask.cryptroot";
+
+fn cryptsetup_request(hint: RequestHint) -> PasswordRequest {
+    PasswordRequest {
+        file: PathBuf::from(REQUEST_FILE),
+        message: CRYPTSETUP_MESSAGE.to_owned(),
+        socket: PathBuf::from("/run/systemd/ask-password/sck.cryptroot"),
+        typing_display: TypingDisplay::Masked,
+        not_after: PromptDeadline::Never,
+        asker: PromptAsker::Process(1),
+        hint,
+    }
+}
+
 #[test]
 fn password_prompt_floats_over_a_dimmed_view() {
-    let buffer = render_prompted(
-        &boot_in_progress(),
-        12_400 * MS,
-        110,
-        24,
-        ShownPrompt::Asking(PasswordPrompt {
-            message: CRYPTSETUP_MESSAGE,
-            hint: &RequestHint::Hidden,
-            input: "***".to_owned(),
-            answer: AnswerState::Typing,
-        }),
+    let mut model = Model::from(boot_in_progress());
+    model.received(
+        [Message::PasswordRequestsListed(vec![cryptsetup_request(
+            RequestHint::Hidden,
+        )])],
+        PROMPT_SHOWN_AT,
     );
-    let lines = screen_lines(&buffer);
+    model.received(
+        ("abc".chars().map(KeyPress::Character)).map(Message::KeyPressed),
+        PROMPT_SHOWN_AT,
+    );
+    let buffer = model.drawn(PROMPT_SHOWN_AT, SCREEN);
+    let lines = model.screen_text(PROMPT_SHOWN_AT, SCREEN);
     let screen = lines.join("\n");
     let title_row = lines
         .iter()
@@ -167,12 +194,10 @@ fn password_prompt_floats_over_a_dimmed_view() {
         lines[23].starts_with("√ 2 done  2 running  3 waiting  × 1 failed"),
         "{screen}"
     );
+    let colors = ColorSettings::default().resolved(ConsolePalette::Terminal);
     assert_eq!(
-        buffer[(0, 0)].fg,
-        ColorSettings::default()
-            .resolved(ConsolePalette::Terminal)
-            .password
-            .backdrop,
+        buffer[Position::ORIGIN].fg,
+        colors.password.backdrop,
         "{screen}"
     );
     let corner = buffer
@@ -180,30 +205,52 @@ fn password_prompt_floats_over_a_dimmed_view() {
         .iter()
         .find(|cell| cell.symbol() == "┌")
         .unwrap_or_else(|| panic!("{screen}"));
-    assert_eq!(
-        corner.fg,
-        ColorSettings::default()
-            .resolved(ConsolePalette::Terminal)
-            .password
-            .frame,
-        "{screen}"
+    assert_eq!(corner.fg, colors.password.frame, "{screen}");
+}
+
+#[test]
+fn a_q_typed_into_the_prompt_is_part_of_the_passphrase() {
+    let mut model = Model::from(boot_in_progress());
+    model.received(
+        [Message::PasswordRequestsListed(vec![cryptsetup_request(
+            RequestHint::Hidden,
+        )])],
+        PROMPT_SHOWN_AT,
+    );
+    model.received(
+        ("quit".chars().map(KeyPress::Character)).map(Message::KeyPressed),
+        PROMPT_SHOWN_AT,
+    );
+    let lines = model.screen_text(PROMPT_SHOWN_AT, SCREEN);
+    assert!(
+        lines.iter().any(|line| line.contains("│  > ****_")),
+        "{}",
+        lines.join("\n")
     );
 }
 
 #[test]
 fn answered_password_prompt_shows_it_is_checking() {
-    let lines = screen_lines(&render_prompted(
-        &boot_in_progress(),
-        12_400 * MS,
-        110,
-        24,
-        ShownPrompt::Asking(PasswordPrompt {
-            message: CRYPTSETUP_MESSAGE,
-            hint: &RequestHint::Hidden,
-            input: String::new(),
-            answer: AnswerState::Sent,
-        }),
-    ));
+    let mut model = Model::from(boot_in_progress());
+    model.received(
+        [Message::PasswordRequestsListed(vec![cryptsetup_request(
+            RequestHint::Hidden,
+        )])],
+        PROMPT_SHOWN_AT,
+    );
+    model.received(
+        ("secret"
+            .chars()
+            .map(KeyPress::Character)
+            .chain([KeyPress::Enter]))
+        .map(Message::KeyPressed),
+        PROMPT_SHOWN_AT,
+    );
+    model.received(
+        [Message::AnswerDelivered(PathBuf::from(REQUEST_FILE))],
+        PROMPT_SHOWN_AT,
+    );
+    let lines = model.screen_text(PROMPT_SHOWN_AT, SCREEN);
     assert!(
         lines.iter().any(|line| line.contains("│  Checking…")),
         "{}",
@@ -212,42 +259,28 @@ fn answered_password_prompt_shows_it_is_checking() {
 }
 
 #[test]
-fn long_password_messages_wrap_inside_narrow_screens() {
-    let lines = screen_lines(&render_prompted(
-        &boot_in_progress(),
-        12_400 * MS,
-        50,
-        24,
-        ShownPrompt::Asking(PasswordPrompt {
-            message: CRYPTSETUP_MESSAGE,
-            hint: &RequestHint::Hidden,
-            input: String::new(),
-            answer: AnswerState::Typing,
-        }),
-    ));
-    let screen = lines.join("\n");
-    assert!(
-        lines.iter().any(|line| line.contains("(cryptroot):")),
-        "{screen}"
+fn a_rejected_passphrase_is_called_out_under_the_hint_and_can_be_typed_again() {
+    let mut model = Model::from(boot_in_progress());
+    model.received(
+        [Message::PasswordRequestsListed(vec![cryptsetup_request(
+            RequestHint::Shown("This demo unlocks with the passphrase \"demo\"".to_owned()),
+        )])],
+        PROMPT_SHOWN_AT,
     );
-    assert!(lines.iter().any(|line| line.contains("> _")), "{screen}");
-}
-
-#[test]
-fn a_rejected_passphrase_is_called_out_under_the_hint() {
-    let buffer = render_prompted(
-        &boot_in_progress(),
-        12_400 * MS,
-        110,
-        24,
-        ShownPrompt::Asking(PasswordPrompt {
-            message: CRYPTSETUP_MESSAGE,
-            hint: &RequestHint::Shown("This demo unlocks with the passphrase \"demo\"".to_owned()),
-            input: String::new(),
-            answer: AnswerState::Rejected,
-        }),
+    model.received(
+        ("wrong"
+            .chars()
+            .map(KeyPress::Character)
+            .chain([KeyPress::Enter]))
+        .map(Message::KeyPressed),
+        PROMPT_SHOWN_AT,
     );
-    let lines = screen_lines(&buffer);
+    model.received(
+        [Message::AnswerRejected(PathBuf::from(REQUEST_FILE))],
+        PROMPT_SHOWN_AT,
+    );
+    let buffer = model.drawn(PROMPT_SHOWN_AT, SCREEN);
+    let lines = model.screen_text(PROMPT_SHOWN_AT, SCREEN);
     let screen = lines.join("\n");
     let message_row = lines
         .iter()
@@ -275,6 +308,16 @@ fn a_rejected_passphrase_is_called_out_under_the_hint() {
             .rejected,
         "{screen}"
     );
+    model.received(
+        ("demo".chars().map(KeyPress::Character)).map(Message::KeyPressed),
+        PROMPT_SHOWN_AT,
+    );
+    let retyped = model.screen_text(PROMPT_SHOWN_AT, SCREEN);
+    assert!(
+        retyped.iter().any(|line| line.contains("│  > ****_")),
+        "{}",
+        retyped.join("\n")
+    );
 }
 
 #[test]
@@ -283,11 +326,11 @@ fn sub_second_runs_stay_off_the_timeline() {
     queue_unit(
         &mut state,
         20,
-        running("blink.service", &[], 4000 * MS),
-        4000 * MS,
+        running("blink.service", &[], Duration::from_secs(4)),
+        Duration::from_secs(4),
     );
-    state.finish_job(20, JobResult::Done, 4400 * MS);
-    let lines = render(&state, 12_400 * MS, 110, 24);
+    state.finish_job(20, JobResult::Done, Duration::from_millis(4400));
+    let lines = Model::from(state).screen_text(Duration::from_millis(12_400), SCREEN);
     assert!(
         lines.iter().all(|line| !line.contains("blink")),
         "{}",
@@ -301,12 +344,12 @@ fn long_timeline_labels_end_in_an_ellipsis() {
     queue_unit(
         &mut state,
         30,
-        running("sys-kernel-config.mount", &[], 2000 * MS)
+        running("sys-kernel-config.mount", &[], Duration::from_secs(2))
             .described("Kernel Configuration File System"),
-        2000 * MS,
+        Duration::from_secs(2),
     );
-    state.finish_job(30, JobResult::Done, 4000 * MS);
-    let lines = render(&state, 12_400 * MS, 110, 24);
+    state.finish_job(30, JobResult::Done, Duration::from_secs(4));
+    let lines = Model::from(state).screen_text(Duration::from_millis(12_400), SCREEN);
     assert!(
         lines
             .iter()
@@ -318,7 +361,8 @@ fn long_timeline_labels_end_in_an_ellipsis() {
 
 #[test]
 fn narrow_screens_drop_the_timeline() {
-    let lines = render(&boot_in_progress(), 12_400 * MS, 37, 24);
+    let lines = Model::from(boot_in_progress())
+        .screen_text(Duration::from_millis(12_400), Size::new(37, 24));
     assert!(
         lines.iter().all(|line| !line.contains('■')),
         "{}",
@@ -334,11 +378,16 @@ fn finished_stages_collapse_into_a_summary_rule() {
         Duration::ZERO,
         [waiting("initrd.target", &[])],
     );
-    state.finish_job(1, JobResult::Done, 6000 * MS);
-    state.switch_root(7200 * MS);
+    state.finish_job(1, JobResult::Done, Duration::from_secs(6));
+    state.switch_root(Duration::from_millis(7200));
     state.set_root("graphical.target".to_owned());
-    queue_unit(&mut state, 2, waiting("graphical.target", &[]), 7300 * MS);
-    let lines = render(&state, 17_300 * MS, 110, 24);
+    queue_unit(
+        &mut state,
+        2,
+        waiting("graphical.target", &[]),
+        Duration::from_millis(7300),
+    );
+    let lines = Model::from(state).screen_text(Duration::from_millis(17_300), SCREEN);
     let screen = lines.join("\n");
     assert!(lines[0].ends_with("17.3s"), "{screen}");
     assert!(
@@ -363,8 +412,8 @@ fn completion_without_a_display_manager_hands_back_the_console() {
         Duration::ZERO,
         [waiting("graphical.target", &[])],
     );
-    state.finish_job(1, JobResult::Done, 9000 * MS);
-    let lines = render(&state, 9500 * MS, 110, 24);
+    state.finish_job(1, JobResult::Done, Duration::from_secs(9));
+    let lines = Model::from(state).screen_text(Duration::from_millis(9500), SCREEN);
     assert!(
         lines[1].starts_with("└─ ■ Boot finished in 9.5s │ handing over to the console"),
         "{}",
@@ -379,7 +428,12 @@ fn completion_names_the_display_manager_that_started() {
         Duration::ZERO,
         [waiting("graphical.target", &[])],
     );
-    queue_unit(&mut state, 2, waiting(HANDOFF_UNIT, &[]), 500 * MS);
+    queue_unit(
+        &mut state,
+        2,
+        waiting(HANDOFF_UNIT, &[]),
+        Duration::from_millis(500),
+    );
     state.update_activity(
         HANDOFF_UNIT,
         Activity {
@@ -387,8 +441,8 @@ fn completion_names_the_display_manager_that_started() {
             ..Activity::default()
         },
     );
-    state.finish_job(1, JobResult::Done, 9000 * MS);
-    let lines = render(&state, 9500 * MS, 110, 24);
+    state.finish_job(1, JobResult::Done, Duration::from_secs(9));
+    let lines = Model::from(state).screen_text(Duration::from_millis(9500), SCREEN);
     assert!(
         lines[1]
             .starts_with("└─ ■ Boot finished in 9.5s │ handing over to display-manager.service"),
@@ -401,11 +455,11 @@ fn completion_names_the_display_manager_that_started() {
 fn shutdown_in_progress_names_its_stage() {
     let mut state = queued_boot(
         Phase::Shutdown,
-        20_000 * MS,
+        Duration::from_secs(20),
         [waiting("poweroff.target", &[])],
     );
-    state.origin = 20_000 * MS;
-    let lines = render(&state, 21_500 * MS, 110, 24);
+    state.origin = Duration::from_secs(20);
+    let lines = Model::from(state).screen_text(Duration::from_millis(21_500), SCREEN);
     assert!(
         lines[1].starts_with("└─ Shutdown 1.5s") && lines[1].ends_with("Running"),
         "{}",
@@ -416,9 +470,11 @@ fn shutdown_in_progress_names_its_stage() {
 #[test]
 fn shutdown_announces_the_handover_once_the_manager_exits() {
     let mut state = BootState::new(Phase::Shutdown, &test_vocabulary());
-    state.origin = 20_000 * MS;
-    state.run_ending = RunEnding::ManagerExited { at: 24_200 * MS };
-    let lines = render(&state, 30_000 * MS, 110, 24);
+    state.origin = Duration::from_secs(20);
+    state.run_ending = RunEnding::ManagerExited {
+        at: Duration::from_millis(24_200),
+    };
+    let lines = Model::from(state).screen_text(Duration::from_secs(30), SCREEN);
     assert!(
         lines[1].starts_with("└─ ■ Shutdown finished in 4.2s │ handing over to systemd-shutdown"),
         "{}",
@@ -451,9 +507,9 @@ fn the_timeline_keeps_only_the_slowest_finished_runs() {
             running(name, &[], Duration::ZERO),
             Duration::ZERO,
         );
-        state.finish_job(id, JobResult::Done, (1000 * id - 9000) * MS);
+        state.finish_job(id, JobResult::Done, Duration::from_secs(u64::from(id - 9)));
     });
-    let lines = render(&state, 20_000 * MS, 110, 40);
+    let lines = Model::from(state).screen_text(Duration::from_secs(20), Size::new(110, 40));
     let screen = lines.join("\n");
     let timeline = lines
         .iter()
@@ -490,7 +546,8 @@ fn explained_nvidia_failure() -> BootState {
 
 #[test]
 fn failures_show_their_reason_and_journal_lines_above_the_timeline() {
-    let lines = render(&explained_nvidia_failure(), 12_400 * MS, 110, 30);
+    let lines = Model::from(explained_nvidia_failure())
+        .screen_text(Duration::from_millis(12_400), Size::new(110, 30));
     let screen = lines.join("\n");
     let failures = lines
         .iter()
@@ -516,7 +573,8 @@ fn failures_show_their_reason_and_journal_lines_above_the_timeline() {
 
 #[test]
 fn failure_lines_are_cut_to_a_narrow_screen() {
-    let lines = render(&explained_nvidia_failure(), 12_400 * MS, 30, 30);
+    let lines = Model::from(explained_nvidia_failure())
+        .screen_text(Duration::from_millis(12_400), Size::new(30, 30));
     let screen = lines.join("\n");
     let failures = lines
         .iter()
@@ -538,16 +596,347 @@ fn failure_lines_are_cut_to_a_narrow_screen() {
 fn dependency_failures_stay_out_of_the_failure_panel() {
     let mut state = queued_boot(
         Phase::Host,
-        1000 * MS,
+        Duration::from_secs(1),
         [
             waiting("multi-user.target", &["web.service"]),
             waiting("web.service", &[]),
         ],
     );
-    state.finish_job(2, JobResult::Dependency, 2000 * MS);
-    let lines = render(&state, 3000 * MS, 110, 24);
+    state.finish_job(2, JobResult::Dependency, Duration::from_secs(2));
+    let lines = Model::from(state).screen_text(Duration::from_secs(3), SCREEN);
     let screen = lines.join("\n");
     assert!(!screen.contains(" Failures "), "{screen}");
     assert!(screen.contains("[×] web"), "{screen}");
     assert!(screen.contains("× 1 failed"), "{screen}");
+}
+
+#[test]
+fn timed_out_and_dependency_failures_count_but_only_the_cause_is_listed() {
+    let mut state = nested_boot_sample();
+    state.finish_job(4, JobResult::Timeout, Duration::from_secs(2));
+    state.finish_job(3, JobResult::Dependency, Duration::from_secs(2));
+    let model = Model::from(state);
+    let lines = model.screen_text(Duration::from_secs(3), SCREEN);
+    let screen = lines.join("\n");
+    assert!(
+        screen.contains("   │  └─ [×] nm-wait\n   │     └─ [×] nm"),
+        "{screen}"
+    );
+    let failures = lines
+        .iter()
+        .position(|line| line.starts_with("─ Failures "))
+        .expect("failure panel");
+    assert_eq!(lines[failures + 1], "× nm", "{screen}");
+    assert_eq!(
+        model.footer_tally(Duration::from_secs(3), SCREEN),
+        "√ 0 done  1 running  4 waiting  × 2 failed",
+        "{screen}"
+    );
+}
+
+#[test]
+fn a_collected_job_on_a_multi_device_mount_source_is_not_a_failure() {
+    let mut state = BootState::new(Phase::Initrd, &test_vocabulary());
+    state.set_root("initrd.target".to_owned());
+    queue_unit(
+        &mut state,
+        1,
+        waiting("dev-nvme0n1p1:-dev-nvme1n1p3.device", &[]),
+        Duration::from_millis(500),
+    );
+    state.finish_job(1, JobResult::Collected, Duration::from_secs(2));
+    let model = Model::from(state);
+    let lines = model.screen_text(Duration::from_secs(3), SCREEN);
+    assert_eq!(
+        model.footer_tally(Duration::from_secs(3), SCREEN),
+        "√ 1 done  0 running  0 waiting  × 0 failed",
+        "{}",
+        lines.join("\n")
+    );
+}
+
+#[test]
+fn a_unit_entering_the_failed_state_is_listed_once_even_when_its_job_times_out_later() {
+    let mut state = nested_boot_sample();
+    state.update_activity(
+        "nm.service",
+        Activity {
+            state: ActiveState::Failed,
+            ..Activity::default()
+        },
+    );
+    state.finish_job(4, JobResult::Timeout, Duration::from_secs(2));
+    let model = Model::from(state);
+    let lines = model.screen_text(Duration::from_secs(3), SCREEN);
+    let screen = lines.join("\n");
+    let failures = lines
+        .iter()
+        .position(|line| line.starts_with("─ Failures "))
+        .expect("failure panel");
+    assert_eq!(lines[failures + 1], "× nm", "{screen}");
+    assert!(lines[failures + 2].starts_with("─ Timeline "), "{screen}");
+    assert!(
+        model
+            .footer_tally(Duration::from_secs(3), SCREEN)
+            .ends_with("× 1 failed"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn reconnecting_keeps_finished_units_and_the_boot_finishes_once_the_requeued_root_is_done() {
+    let mut model = Model::from(nested_boot_sample());
+    model
+        .boot
+        .finish_job(7, JobResult::Done, Duration::from_secs(2));
+    model.boot.forget_jobs();
+    let reconnected = model.screen_text(Duration::from_secs(3), SCREEN);
+    let screen = reconnected.join("\n");
+    assert!(reconnected[1].starts_with("└─ Stage 2  3.0s"), "{screen}");
+    assert!(
+        reconnected
+            .iter()
+            .any(|line| line.starts_with("√ basic.target (1 unit)")),
+        "{screen}"
+    );
+    assert!(
+        model
+            .footer_tally(Duration::from_secs(3), SCREEN)
+            .starts_with("√ 1 done"),
+        "{screen}"
+    );
+    model.boot.queue_job(
+        20,
+        "graphical.target",
+        JobKind::BringsUp,
+        Duration::from_secs(6),
+    );
+    model
+        .boot
+        .finish_job(20, JobResult::Done, Duration::from_secs(7));
+    let finished = model.screen_text(Duration::from_millis(7500), SCREEN);
+    assert!(
+        finished[1].starts_with("└─ ■ Boot finished in 7.5s │ handing over to the console"),
+        "{}",
+        finished.join("\n")
+    );
+}
+
+#[test]
+fn a_display_manager_that_is_still_activating_does_not_finish_the_boot() {
+    let mut state = nested_boot_sample();
+    queue_unit(
+        &mut state,
+        20,
+        waiting(HANDOFF_UNIT, &[]),
+        Duration::from_millis(500),
+    );
+    state.update_activity(HANDOFF_UNIT, activating(Duration::from_secs(6)));
+    let lines = Model::from(state).screen_text(Duration::from_secs(7), SCREEN);
+    let screen = lines.join("\n");
+    assert!(lines[1].starts_with("└─ Stage 2  7.0s"), "{screen}");
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.starts_with("   └─ [-] display-manager")),
+        "{screen}"
+    );
+}
+
+#[test]
+fn the_initrd_keeps_running_when_systemd_reports_the_boot_finished() {
+    let mut state = BootState::new(Phase::Initrd, &test_vocabulary());
+    state.set_root("initrd.target".to_owned());
+    state.apply(BootChange::BootFinished);
+    let lines = Model::from(state).screen_text(Duration::from_secs(3), SCREEN);
+    assert!(
+        lines[1].starts_with("└─ Initrd   3.0s"),
+        "{}",
+        lines.join("\n")
+    );
+}
+
+#[test]
+fn stopping_units_run_on_the_timeline_from_when_they_began_stopping() {
+    let mut model = Model::from(BootState::new(Phase::Shutdown, &test_vocabulary()));
+    model.boot.set_root("poweroff.target".to_owned());
+    model.boot.origin = Duration::from_secs(1);
+    model
+        .boot
+        .track_unit(facts("db.service", &[]), Activity::default());
+    model
+        .boot
+        .queue_job(1, "db.service", JobKind::TakesDown, Duration::from_secs(1));
+    model.boot.update_activity(
+        "db.service",
+        Activity {
+            state: ActiveState::Deactivating,
+            active_exit: TransitionTime::At(Duration::from_millis(1200)),
+            ..Activity::default()
+        },
+    );
+    let stopping = model.screen_text(Duration::from_millis(2500), SCREEN);
+    let screen = stopping.join("\n");
+    assert!(stopping[2].starts_with("   └─ [/] db"), "{screen}");
+    assert!(stopping[2].ends_with("1.30s"), "{screen}");
+    model
+        .boot
+        .finish_job(1, JobResult::Done, Duration::from_millis(2700));
+    let stopped = model.screen_text(Duration::from_secs(3), SCREEN);
+    assert!(
+        stopped.iter().any(|line| line.starts_with("√ db ")),
+        "{}",
+        stopped.join("\n")
+    );
+}
+
+#[test]
+fn the_timeout_column_counts_from_the_start_to_the_earliest_timer() {
+    let state = queued_boot(
+        Phase::Host,
+        Duration::from_secs(1),
+        [
+            running("web.service", &[], Duration::from_secs(3)).timing_out(UnitTimeouts {
+                start: TimeLimit::Within(Duration::from_secs(90)),
+                job: TimeLimit::Within(Duration::from_secs(10)),
+                ..UnitTimeouts::default()
+            }),
+        ],
+    );
+    let lines = Model::from(state).screen_text(Duration::from_secs(9), SCREEN);
+    let screen = lines.join("\n");
+    assert!(lines[1].ends_with("Timeout"), "{screen}");
+    assert!(lines[2].ends_with("6.00s        8s"), "{screen}");
+}
+
+#[test]
+fn stopping_units_show_their_stop_timeout() {
+    let mut state = queued_boot(
+        Phase::Shutdown,
+        Duration::ZERO,
+        [waiting("db.service", &[])
+            .stopping()
+            .timing_out(UnitTimeouts {
+                start: TimeLimit::Within(Duration::from_secs(5)),
+                stop: TimeLimit::Within(Duration::from_secs(90)),
+                ..UnitTimeouts::default()
+            })],
+    );
+    state.update_activity(
+        "db.service",
+        Activity {
+            state: ActiveState::Deactivating,
+            active_exit: TransitionTime::At(Duration::from_secs(2)),
+            ..Activity::default()
+        },
+    );
+    let lines = Model::from(state).screen_text(Duration::from_secs(9), SCREEN);
+    assert!(
+        lines[2].ends_with("7.00s     1m30s"),
+        "{}",
+        lines.join("\n")
+    );
+}
+
+#[test]
+fn the_spinner_of_a_running_unit_turns_every_tenth_of_a_second() {
+    let marker_at = |now: Duration| {
+        let lines = Model::from(boot_in_progress()).screen_text(now, SCREEN);
+        let docker_row = lines
+            .iter()
+            .find(|line| line.contains("] docker"))
+            .expect("docker row")
+            .clone();
+        let marker_start = docker_row.find('[').expect("marker");
+        docker_row[marker_start..marker_start + 3].to_owned()
+    };
+    let turned: Vec<String> = (0..5)
+        .map(|step| {
+            marker_at(
+                Duration::from_millis(12_400)
+                    + Duration::from_millis(100) * step
+                    + Duration::from_millis(16),
+            )
+        })
+        .collect();
+    assert_eq!(turned, ["[|]", "[/]", "[-]", "[\\]", "[|]"]);
+}
+
+#[test]
+fn descriptions_that_repeat_the_name_are_left_out() {
+    let state = queued_boot(
+        Phase::Host,
+        Duration::ZERO,
+        [
+            running(
+                "multi-user.target",
+                &["greetd.service"],
+                Duration::from_secs(1),
+            )
+            .described("Multi-User System"),
+            running("greetd.service", &[], Duration::from_secs(1)).described("Greetd"),
+        ],
+    );
+    let screen = Model::from(state)
+        .screen_text(Duration::from_secs(2), SCREEN)
+        .join("\n");
+    assert!(screen.contains("Multi-User System"), "{screen}");
+    assert!(!screen.contains("Greetd"), "{screen}");
+}
+
+const COLORED_AT: Duration = Duration::from_millis(12_400);
+
+#[test]
+fn the_theme_palette_colors_a_truecolor_terminal_but_not_the_console() {
+    let mut themed = Model::from(boot_in_progress());
+    themed.colors = ColorSettings {
+        palette: SemanticPalette {
+            running: Base16Slot::Base0A,
+            ..SemanticPalette::default()
+        },
+        ..ColorSettings::default()
+    };
+    themed.console.look.palette = ConsolePalette::TrueColorTerminal;
+    assert_eq!(
+        themed.tree_marker_color(COLORED_AT, "docker"),
+        Base16Scheme::default().color_in_slot(Base16Slot::Base0A)
+    );
+    let mut plain = Model::from(boot_in_progress());
+    themed.console.look.palette = ConsolePalette::SixteenColorVt;
+    plain.console.look.palette = ConsolePalette::SixteenColorVt;
+    assert_eq!(
+        themed.tree_marker_color(COLORED_AT, "docker"),
+        plain.tree_marker_color(COLORED_AT, "docker")
+    );
+}
+
+#[test]
+fn the_console_palette_colors_the_console_but_not_a_truecolor_terminal() {
+    let mut themed = Model::from(boot_in_progress());
+    themed.colors = ColorSettings {
+        console_palette: SemanticPalette {
+            waiting: Color::LightBlue,
+            ..SemanticPalette::default()
+        },
+        ..ColorSettings::default()
+    };
+    themed.console.look.palette = ConsolePalette::SixteenColorVt;
+    assert_eq!(
+        themed.tree_marker_color(COLORED_AT, "web"),
+        Color::LightBlue
+    );
+    let mut plain = Model::from(boot_in_progress());
+    themed.console.look.palette = ConsolePalette::TrueColorTerminal;
+    plain.console.look.palette = ConsolePalette::TrueColorTerminal;
+    assert_eq!(
+        themed.tree_marker_color(COLORED_AT, "web"),
+        plain.tree_marker_color(COLORED_AT, "web")
+    );
+}
+
+#[test]
+fn the_header_has_no_segment_backgrounds_without_truecolor() {
+    let mut model = Model::from(boot_in_progress());
+    model.console.look.palette = ConsolePalette::SixteenColorVt;
+    assert_eq!(model.drawn(COLORED_AT, SCREEN)[(1, 0)].bg, Color::Reset);
 }

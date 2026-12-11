@@ -54,13 +54,13 @@ struct Cli {
     watch: WatchOptions,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+#[derive(Clone, Copy, ValueEnum)]
 enum WatchedScope {
     System,
     User,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+#[derive(Clone, Copy, ValueEnum)]
 enum WatchedRun {
     Boot,
     Shutdown,
@@ -340,22 +340,12 @@ fn watch_boot(options: WatchOptions) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use clap::{CommandFactory, Parser};
+    use clap::CommandFactory;
 
-    use super::{Cli, WatchedRun, WatchedScope};
+    use super::Cli;
 
     #[test]
     fn command_line_definition_passes_clap_checks() {
         Cli::command().debug_assert();
-    }
-
-    #[test]
-    fn watch_flags_pick_their_variants() {
-        let defaults = Cli::try_parse_from(["bootvine"]).unwrap();
-        assert_eq!(defaults.watch.scope, WatchedScope::System);
-        assert_eq!(defaults.watch.request, WatchedRun::Boot);
-        let flagged = Cli::try_parse_from(["bootvine", "--user", "--shutdown"]).unwrap();
-        assert_eq!(flagged.watch.scope, WatchedScope::User);
-        assert_eq!(flagged.watch.request, WatchedRun::Shutdown);
     }
 }

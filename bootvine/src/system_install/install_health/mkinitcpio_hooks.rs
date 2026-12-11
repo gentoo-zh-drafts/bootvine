@@ -14,7 +14,6 @@ const MKINITCPIO_CONFIG_DIRECTORY: &str = "/etc/mkinitcpio.conf.d";
 const SYSTEMD_HOOK: &str = "systemd";
 const BOOTVINE_HOOK: &str = "sd-bootvine";
 
-#[derive(Debug, PartialEq, Eq)]
 enum HookPlacement {
     AfterSystemd,
     BeforeSystemd,
@@ -101,7 +100,11 @@ fn config_texts() -> Result<Vec<String>, InstallError> {
 }
 
 pub(super) fn mkinitcpio_hook_check() -> Result<InitrdHookCheck, InstallError> {
-    Ok(match configured_placement(&config_texts()?) {
+    Ok(hook_check_of(&config_texts()?))
+}
+
+fn hook_check_of(config_texts: &[String]) -> InitrdHookCheck {
+    match configured_placement(config_texts) {
         HookPlacement::AfterSystemd => InitrdHookCheck {
             finding: HealthFinding::healthy(format!(
                 "HOOKS has {BOOTVINE_HOOK} after {SYSTEMD_HOOK}"
@@ -137,66 +140,44 @@ pub(super) fn mkinitcpio_hook_check() -> Result<InitrdHookCheck, InstallError> {
             ),
             initrd_setup: InitrdSetup::Unprepared,
         },
-    })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn hooks(names: &[&str]) -> Vec<String> {
-        names.iter().map(ToString::to_string).collect()
+    fn printed_finding(config_texts: &[&str]) -> String {
+        let config_texts: Vec<String> = config_texts.iter().map(ToString::to_string).collect();
+        hook_check_of(&config_texts).finding.to_string()
     }
 
     #[test]
-    fn hooks_assignments_skip_comments_and_join_continued_lines() {
-        let config_text = "\
+    fn the_last_hooks_line_across_the_config_and_its_drop_ins_decides_the_finding() {
+        let main_config = "\
 #HOOKS=(base udev sd-bootvine)
 HOOKS=(base systemd autodetect
        'sd-bootvine' block filesystems)
 MODULES=()
 ";
         assert_eq!(
-            hook_assignments(config_text),
-            vec![hooks(&[
-                "base",
-                "systemd",
-                "autodetect",
-                "sd-bootvine",
-                "block",
-                "filesystems"
-            ])]
-        );
-        assert!(hook_assignments("MODULES=()\n").is_empty());
-    }
-
-    #[test]
-    fn a_drop_in_overrides_the_main_config() {
-        let config_texts = [
-            "HOOKS=(base systemd sd-bootvine)\n".to_owned(),
-            "HOOKS=(base udev)\n".to_owned(),
-        ];
-        assert_eq!(configured_placement(&config_texts), HookPlacement::Absent);
-        assert_eq!(configured_placement(&[]), HookPlacement::Absent);
-    }
-
-    #[test]
-    fn hook_placement_needs_the_systemd_hook_first() {
-        assert_eq!(
-            HookPlacement::from(hooks(&["base", "systemd", "sd-bootvine"]).as_slice()),
-            HookPlacement::AfterSystemd
+            printed_finding(&[main_config]),
+            "✓ HOOKS has sd-bootvine after systemd"
         );
         assert_eq!(
-            HookPlacement::from(hooks(&["base", "sd-bootvine", "systemd"]).as_slice()),
-            HookPlacement::BeforeSystemd
+            printed_finding(&[main_config, "HOOKS=(base udev)\n"]),
+            "• HOOKS has no sd-bootvine, so the initrd is not shown\n    → add sd-bootvine after \
+             systemd in HOOKS in /etc/mkinitcpio.conf, then run mkinitcpio -P"
         );
         assert_eq!(
-            HookPlacement::from(hooks(&["base", "udev", "sd-bootvine"]).as_slice()),
-            HookPlacement::WithoutSystemd
+            printed_finding(&["HOOKS=(base \"sd-bootvine\" systemd)\n"]),
+            "✗ HOOKS has sd-bootvine before systemd\n    → move sd-bootvine after systemd in \
+             HOOKS, then run mkinitcpio -P"
         );
         assert_eq!(
-            HookPlacement::from(hooks(&["base", "systemd"]).as_slice()),
-            HookPlacement::Absent
+            printed_finding(&["HOOKS=(base udev sd-bootvine)\n"]),
+            "✗ HOOKS has sd-bootvine but no systemd hook\n    → bootvine needs a systemd \
+             initramfs: use the systemd hook, or remove sd-bootvine"
         );
     }
 }

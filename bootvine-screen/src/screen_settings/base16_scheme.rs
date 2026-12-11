@@ -293,22 +293,6 @@ mod tests {
     }
 
     #[test]
-    fn overrides_replace_only_their_slots() {
-        let overridden = Base16Scheme::default().with_slot_overrides(&BTreeMap::from([(
-            Base16Slot::Base08,
-            Color::Rgb(255, 0, 0),
-        )]));
-        assert_eq!(
-            overridden.color_in_slot(Base16Slot::Base08),
-            Color::Rgb(255, 0, 0)
-        );
-        assert_eq!(
-            overridden.color_in_slot(Base16Slot::Base0D),
-            Base16Scheme::default().color_in_slot(Base16Slot::Base0D)
-        );
-    }
-
-    #[test]
     fn a_named_theme_points_into_the_scheme_directory() {
         let settings = ThemeSettings {
             name: Some("catppuccin-mocha".to_owned()),

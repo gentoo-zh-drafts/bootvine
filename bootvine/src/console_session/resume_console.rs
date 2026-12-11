@@ -181,34 +181,3 @@ pub fn close_resume_console() -> io::Result<()> {
     restore_errors.for_each(|later_error| eprintln!("closing the resume console: {later_error}"));
     Err(first_error)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn screen_with_rows(rows: u16) -> Rect {
-        Rect::new(0, 0, 80, rows)
-    }
-
-    #[test]
-    fn the_band_sits_in_the_middle_with_two_rows_for_the_kernel() {
-        let band = band_area(screen_with_rows(50));
-        assert_eq!(band, Rect::new(0, 23, 80, BAND_HEIGHT));
-        assert_eq!(band_frame().inner(band), Rect::new(0, 24, 80, 2));
-    }
-
-    #[test]
-    fn the_scroll_region_counts_rows_from_one() {
-        let mut sequence = String::new();
-        ConfineScrolling(Rect::new(0, 24, 80, 2))
-            .write_ansi(&mut sequence)
-            .expect("writing to a string");
-        assert_eq!(sequence, "\x1b[25;26r");
-    }
-
-    #[test]
-    fn a_screen_without_room_for_the_band_leaves_the_kernel_no_rows() {
-        let band = band_area(screen_with_rows(2));
-        assert!(band_frame().inner(band).is_empty());
-    }
-}

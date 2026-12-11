@@ -168,13 +168,13 @@ enum JobTracking {
     UnknownUnit,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub enum ShellJob {
     Queued,
     NotQueued,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub enum JournalLines {
     Awaited,
     Complete,
@@ -205,7 +205,7 @@ pub enum RunEnding {
     ManagerExited { at: Duration },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct FinishedRun {
     pub label: String,
     pub started_at: Duration,
@@ -213,7 +213,7 @@ pub struct FinishedRun {
     pub outcome: RunOutcome,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct FinishedStage {
     pub label: &'static str,
     pub finished_units: usize,

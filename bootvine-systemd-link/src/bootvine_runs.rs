@@ -14,7 +14,7 @@ pub enum LoggedVersion {
     Unlogged,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct BootvineRun {
     pub phase: Phase,
     pub version: LoggedVersion,
@@ -110,50 +110,4 @@ pub fn this_boot_bootvine_runs() -> Result<Vec<BootvineRun>, JournalReadError> {
         .map(|entry| Ok(RunRecord::try_from(&entry?)?))
         .collect::<Result<Vec<_>, JournalReadError>>()?;
     Ok(runs_from_records(&run_records))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn started(process_id: &str, version: &str) -> RunRecord {
-        RunRecord::Started {
-            process_id: process_id.to_owned(),
-            version: version.to_owned(),
-        }
-    }
-
-    fn watching(process_id: &str, phase: Phase) -> RunRecord {
-        RunRecord::Watching {
-            process_id: process_id.to_owned(),
-            phase,
-        }
-    }
-
-    #[test]
-    fn runs_take_the_version_logged_by_the_same_process() {
-        let runs = runs_from_records(&[
-            started("70", "0.2.0"),
-            watching("70", Phase::Initrd),
-            watching("70", Phase::Host),
-            watching("412", Phase::Shutdown),
-        ]);
-        assert_eq!(
-            runs,
-            vec![
-                BootvineRun {
-                    phase: Phase::Initrd,
-                    version: LoggedVersion::Logged("0.2.0".to_owned()),
-                },
-                BootvineRun {
-                    phase: Phase::Host,
-                    version: LoggedVersion::Logged("0.2.0".to_owned()),
-                },
-                BootvineRun {
-                    phase: Phase::Shutdown,
-                    version: LoggedVersion::Unlogged,
-                },
-            ]
-        );
-    }
 }

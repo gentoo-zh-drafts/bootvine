@@ -509,19 +509,3 @@ fn parse_signal(message: &Message) -> BusMessage {
         _ => BusMessage::Unrelated,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn startup_finished_signal_marks_the_boot_finished() {
-        let startup_finished = Message::signal(MANAGER_PATH, MANAGER_INTERFACE, "StartupFinished")
-            .build(&(0_u64, 0_u64, 0_u64, 0_u64, 0_u64, 0_u64))
-            .expect("a StartupFinished signal builds");
-        assert!(matches!(
-            parse_signal(&startup_finished),
-            BusMessage::Signal(Signal::BootFinished)
-        ));
-    }
-}

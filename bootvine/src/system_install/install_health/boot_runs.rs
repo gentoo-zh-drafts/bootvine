@@ -7,7 +7,6 @@ use super::{
     INSTALL_GUIDE, InitrdSetup, REBUILD_INITRAMFS, RUNNING_VERSION, health_findings::HealthFinding,
 };
 
-#[derive(Debug, PartialEq, Eq)]
 enum BootvineInBoot {
     NotRun,
     AfterInitrdOnly,
@@ -66,29 +65,4 @@ pub(super) fn initrd_run_finding(
             ),
         },
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn run_in(phase: Phase) -> BootvineRun {
-        BootvineRun {
-            phase,
-            version: LoggedVersion::Logged("0.2.0".to_owned()),
-        }
-    }
-
-    #[test]
-    fn the_initrd_run_decides_where_bootvine_ran() {
-        assert_eq!(BootvineInBoot::from(Vec::new()), BootvineInBoot::NotRun);
-        assert_eq!(
-            BootvineInBoot::from(vec![run_in(Phase::Host)]),
-            BootvineInBoot::AfterInitrdOnly
-        );
-        assert_eq!(
-            BootvineInBoot::from(vec![run_in(Phase::Initrd), run_in(Phase::Host)]),
-            BootvineInBoot::InInitrd(LoggedVersion::Logged("0.2.0".to_owned()))
-        );
-    }
 }

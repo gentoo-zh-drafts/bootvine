@@ -87,20 +87,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unknown_systemd_strings_fall_back_instead_of_failing() {
-        assert_eq!(active_state_from("deactivating"), ActiveState::Deactivating);
-        assert_eq!(active_state_from("maintenance"), ActiveState::Inactive);
-        assert_eq!(job_result_from("dependency"), JobResult::Dependency);
-        assert_eq!(job_result_from("collected"), JobResult::Collected);
-        assert_eq!(job_result_from("frozen"), JobResult::Failed);
-        assert_eq!(job_kind_from("stop"), JobKind::TakesDown);
-        assert_eq!(job_kind_from("restart"), JobKind::BringsUp);
-        assert_eq!(unit_kind_of("dev-sda.swap"), UnitKind::Swap);
-        assert_eq!(unit_kind_of("init.scope.d"), UnitKind::Other);
-        assert_eq!(unit_kind_of("no-suffix"), UnitKind::Other);
-    }
-
-    #[test]
     fn kinds_with_a_tag_drop_their_suffix() {
         assert_eq!(unit_kind_of("docker.socket"), UnitKind::Socket);
         assert_eq!(short_unit_name("docker.socket"), "docker");

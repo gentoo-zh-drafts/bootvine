@@ -1,40 +1,134 @@
 use std::{ops::RangeInclusive, time::Duration};
 
-use ratatui_core::{backend::TestBackend, buffer::Buffer, layout::Size, terminal::Terminal};
-
-use super::{BootView, ShownPrompt, project_boot};
-use crate::{
-    boot_model::{
-        BootState, JobResult, Phase,
-        boot_origin::{BootOrigin, OriginDetail},
-    },
-    boot_test_fixtures::{MS, queued_boot, running, waiting},
-    boot_view::console_palette::ConsolePalette,
-    screen_settings::{
-        color_scheme::{ColorSettings, ResolvedColors},
-        config_file::Timing,
-        font_glyphs::Glyphs,
-    },
+use ratatui_core::{
+    buffer::Buffer,
+    layout::{Position, Rect, Size},
+    style::Color,
 };
 
-pub(super) fn render(state: &BootState, now: Duration, width: u16, height: u16) -> Vec<String> {
-    screen_lines(&render_prompted(
-        state,
-        now,
-        width,
-        height,
-        ShownPrompt::Hidden,
-    ))
+use super::project_boot;
+use crate::{
+    boot_model::{
+        BootState, JobResult, Phase, Scope,
+        boot_origin::{BootOrigin, OriginDetail},
+    },
+    boot_test_fixtures::{queued_boot, running, waiting},
+    boot_view::console_palette::{ConsoleLook, ConsolePalette},
+    screen_components::{
+        console_claim::{ConsoleClaim, Foreground, MarkerPresence, OwnConsole},
+        handover::Handover,
+        prompt::Prompt,
+        screen_application::{Message, Model, ScreenView, update, view},
+    },
+    screen_settings::{color_scheme::ColorSettings, config_file::Timing, font_glyphs::Glyphs},
+};
+
+pub(super) const SCREEN: Size = Size::new(110, 24);
+const BOOTVINE_TERMINAL: u16 = 12;
+const TREE_DRAWING: [char; 4] = ['│', '├', '└', '─'];
+
+impl From<BootState> for Model {
+    fn from(boot: BootState) -> Self {
+        Self {
+            boot,
+            origin: ryzen_origin(),
+            colors: ColorSettings::default(),
+            timing: Timing::default(),
+            scope: Scope::System,
+            prompt: Prompt::default(),
+            console: ConsoleClaim::new(
+                OwnConsole::Virtual(BOOTVINE_TERMINAL),
+                Foreground::Holding,
+                MarkerPresence::Absent,
+                ConsoleLook {
+                    glyphs: classic_unicode_glyphs(),
+                    palette: ConsolePalette::Terminal,
+                },
+            ),
+            handover: Handover::Watching,
+        }
+    }
 }
 
-pub(super) fn draw_in_font(
-    state: &BootState,
-    now: Duration,
-    size: Size,
-    glyphs: &Glyphs,
-    colors: ResolvedColors,
-) -> Buffer {
-    draw_screen(state, now, size, ShownPrompt::Hidden, glyphs, colors)
+impl Model {
+    pub(super) fn received(&mut self, messages: impl IntoIterator<Item = Message>, now: Duration) {
+        messages.into_iter().for_each(|message| {
+            let _ = update(self, message, now);
+        });
+    }
+
+    pub(super) fn drawn(&self, now: Duration, size: Size) -> Buffer {
+        let projection = project_boot(&self.boot, &self.timing, now);
+        let ScreenView::Boot(boot_view) = view(self, &projection, now) else {
+            panic!("the model shows no boot screen");
+        };
+        let mut buffer = Buffer::empty(Rect::from((Position::ORIGIN, size)));
+        boot_view.paint(self.console.look.palette, &mut buffer);
+        buffer
+    }
+
+    pub(super) fn screen_text(&self, now: Duration, size: Size) -> Vec<String> {
+        let buffer = self.drawn(now, size);
+        (0..buffer.area.height)
+            .map(|row| {
+                let line: String = (0..buffer.area.width)
+                    .map(|column| buffer[(column, row)].symbol())
+                    .collect();
+                line.trim_end().to_owned()
+            })
+            .collect()
+    }
+
+    pub(super) fn tree_rows(&self, now: Duration, size: Size) -> Vec<String> {
+        self.screen_text(now, size)
+            .into_iter()
+            .skip(2)
+            .take_while(|line| {
+                !line.is_empty() && !line.starts_with('─') && !line.starts_with("   … ")
+            })
+            .map(|line| {
+                let label_start = line
+                    .find(|symbol: char| !symbol.is_whitespace() && !TREE_DRAWING.contains(&symbol))
+                    .unwrap_or(line.len());
+                let label_end = line[label_start..]
+                    .find("     ")
+                    .map_or(line.len(), |offset| label_start + offset);
+                line[..label_end].to_owned()
+            })
+            .collect()
+    }
+
+    pub(super) fn on_console_with_font(mut self, covered: impl Fn(char) -> bool) -> Self {
+        self.console.look = ConsoleLook {
+            glyphs: Glyphs::fitting(covered),
+            palette: ConsolePalette::SixteenColorVt,
+        };
+        self
+    }
+
+    pub(super) fn tree_marker_color(&self, now: Duration, label: &str) -> Color {
+        let lines = self.screen_text(now, SCREEN);
+        let (row, line) = lines
+            .iter()
+            .enumerate()
+            .find(|(_, line)| line.contains(&format!("] {label}")))
+            .expect("a tree row with the label");
+        let label_start = line.find(label).expect("the label on its row");
+        let label_column = line[..label_start].chars().count();
+        let marker = Position::new(
+            u16::try_from(label_column - 3).expect("a column fits in u16"),
+            u16::try_from(row).expect("a row fits in u16"),
+        );
+        self.drawn(now, SCREEN)[marker].fg
+    }
+
+    pub(super) fn footer_tally(&self, now: Duration, size: Size) -> String {
+        self.screen_text(now, size)
+            .into_iter()
+            .rev()
+            .find(|line| line.starts_with("√ ") || line.starts_with("+ ") || line.starts_with("∑ "))
+            .expect("a footer tally")
+    }
 }
 
 const RICH_ONLY_GLYPHS: &str = "┣┗┃━╸╭╰⏸∑⏱";
@@ -50,55 +144,6 @@ pub(super) fn classic_unicode_glyphs() -> Glyphs {
     })
 }
 
-pub(super) fn render_prompted(
-    state: &BootState,
-    now: Duration,
-    width: u16,
-    height: u16,
-    password_prompt: ShownPrompt,
-) -> Buffer {
-    draw_screen(
-        state,
-        now,
-        Size::new(width, height),
-        password_prompt,
-        &classic_unicode_glyphs(),
-        ColorSettings::default().resolved(ConsolePalette::Terminal),
-    )
-}
-
-fn draw_screen(
-    state: &BootState,
-    now: Duration,
-    size: Size,
-    password_prompt: ShownPrompt,
-    glyphs: &Glyphs,
-    colors: ResolvedColors,
-) -> Buffer {
-    let mut terminal =
-        Terminal::new(TestBackend::new(size.width, size.height)).expect("test backend");
-    let timing = Timing::default();
-    let projection = project_boot(state, &timing, now);
-    terminal
-        .draw(|frame| {
-            frame.render_widget(
-                BootView {
-                    state,
-                    projection: &projection,
-                    colors,
-                    timing: &timing,
-                    glyphs,
-                    now,
-                    origin: &ryzen_origin(),
-                    password_prompt,
-                },
-                frame.area(),
-            );
-        })
-        .expect("draw");
-    terminal.backend().buffer().clone()
-}
-
 pub(super) fn ryzen_origin() -> BootOrigin {
     BootOrigin {
         host: "ryzen".to_owned(),
@@ -108,39 +153,27 @@ pub(super) fn ryzen_origin() -> BootOrigin {
     }
 }
 
-pub(super) fn screen_lines(buffer: &Buffer) -> Vec<String> {
-    let area = buffer.area;
-    (0..area.height)
-        .map(|row| {
-            let line: String = (0..area.width)
-                .map(|column| buffer[(column, row)].symbol().to_owned())
-                .collect();
-            line.trim_end().to_owned()
-        })
-        .collect()
-}
-
 pub(super) fn boot_in_progress() -> BootState {
     let mut state = queued_boot(
         Phase::Host,
-        1000 * MS,
+        Duration::from_secs(1),
         [
             waiting("graphical.target", &["multi-user.target"]),
             waiting(
                 "multi-user.target",
                 &["docker.service", "systemd-rfkill.service", "web.service"],
             ),
-            running("docker.service", &[], 9000 * MS),
-            running("systemd-rfkill.service", &[], 6000 * MS),
+            running("docker.service", &[], Duration::from_secs(9)),
+            running("systemd-rfkill.service", &[], Duration::from_secs(6)),
             waiting("web.service", &[]),
             waiting("sysinit.target", &[]),
             waiting("nvidia-powerd.service", &[]),
-            running("udev-settle.service", &[], 2000 * MS),
+            running("udev-settle.service", &[], Duration::from_secs(2)),
         ],
     );
-    state.finish_job(6, JobResult::Done, 4000 * MS);
-    state.finish_job(7, JobResult::Failed, 5000 * MS);
-    state.finish_job(8, JobResult::Done, 3500 * MS);
+    state.finish_job(6, JobResult::Done, Duration::from_secs(4));
+    state.finish_job(7, JobResult::Failed, Duration::from_secs(5));
+    state.finish_job(8, JobResult::Done, Duration::from_millis(3500));
     state
 }
 
@@ -154,7 +187,7 @@ pub(super) fn chain_boot() -> BootState {
             waiting("network.target", &["network-manager.service"]),
             waiting("network-manager.service", &["dbus.service"]),
             waiting("dbus.service", &["udev-settle.service"]),
-            running("udev-settle.service", &[], 1000 * MS),
+            running("udev-settle.service", &[], Duration::from_secs(1)),
         ],
     )
 }
@@ -167,12 +200,12 @@ pub(super) fn described_boot() -> BootState {
             running(
                 "multi-user.target",
                 &["docker.service", "systemd-rfkill.service"],
-                1000 * MS,
+                Duration::from_secs(1),
             )
             .described("Multi-User System"),
-            running("docker.service", &[], 1000 * MS)
+            running("docker.service", &[], Duration::from_secs(1))
                 .described("Docker Application Container Engine"),
-            running("systemd-rfkill.service", &[], 1000 * MS)
+            running("systemd-rfkill.service", &[], Duration::from_secs(1))
                 .described("Load/Save RF Kill Switch Status"),
         ],
     )

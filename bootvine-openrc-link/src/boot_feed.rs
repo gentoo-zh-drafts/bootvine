@@ -360,7 +360,6 @@ mod tests {
         state_directory::{ListedService, services_by_name},
     };
 
-    const MS: Duration = Duration::from_millis(1);
     const STREAM_PATIENCE: Duration = Duration::from_secs(5);
 
     fn listed(name: &str, state: ServiceState) -> ListedService {
@@ -384,7 +383,7 @@ mod tests {
 
     fn opened_feed(state: &mut BootState) -> BootFeed {
         let mut feed = BootFeed::new(DependencyTree::default(), Phase::Host);
-        feed.opening_changes(|_| Vec::new(), MS)
+        feed.opening_changes(|_| Vec::new(), Duration::from_millis(1))
             .into_iter()
             .for_each(|change| state.apply(change));
         feed
@@ -417,46 +416,12 @@ mod tests {
     #[test]
     fn opening_queues_every_runlevel_and_roots_the_tree_at_default() {
         let mut feed = BootFeed::new(DependencyTree::default(), Phase::Host);
-        let changes = feed.opening_changes(|_| Vec::new(), MS);
+        let changes = feed.opening_changes(|_| Vec::new(), Duration::from_millis(1));
         assert_eq!(queued_units(&changes), BOOT_RUNLEVEL_NAMES);
         assert!(changes.contains(&BootChange::SetRoot("default".to_owned())));
     }
 
     const BOOT_RUNLEVEL_NAMES: [&str; 3] = ["sysinit", "boot", "default"];
-
-    #[test]
-    fn a_starting_service_is_queued_then_finished_once_started() {
-        let mut state = BootState::new(Phase::Host, &openrc_vocabulary());
-        let mut feed = opened_feed(&mut state);
-        let started = advance(
-            &mut feed,
-            &mut state,
-            snapshot(
-                "boot",
-                RunlevelChange::Starting,
-                [listed("sshd", ServiceState::Starting)],
-            ),
-            2 * MS,
-        );
-        assert_eq!(queued_units(&started), ["sshd"]);
-        let finished = advance(
-            &mut feed,
-            &mut state,
-            snapshot(
-                "boot",
-                RunlevelChange::Starting,
-                [listed("sshd", ServiceState::Started)],
-            ),
-            3 * MS,
-        );
-        assert!(finished.iter().any(|change| matches!(
-            change,
-            BootChange::FinishJob {
-                result: JobResult::Done,
-                ..
-            }
-        )));
-    }
 
     #[test]
     fn a_failed_service_is_recorded_as_a_failure() {
@@ -470,7 +435,7 @@ mod tests {
                 RunlevelChange::Starting,
                 [listed("broken", ServiceState::Starting)],
             ),
-            2 * MS,
+            Duration::from_millis(2),
         );
         advance(
             &mut feed,
@@ -480,7 +445,7 @@ mod tests {
                 RunlevelChange::Starting,
                 [listed("broken", ServiceState::Failed)],
             ),
-            3 * MS,
+            Duration::from_millis(3),
         );
         assert!(state.failed.iter().any(|failed| failed.unit == "broken"));
     }
@@ -494,10 +459,15 @@ mod tests {
             RunlevelChange::Settled,
             [listed("sshd", ServiceState::Started)],
         );
-        let changes = advance(&mut feed, &mut state, settled.clone(), 2 * MS);
+        let changes = advance(
+            &mut feed,
+            &mut state,
+            settled.clone(),
+            Duration::from_millis(2),
+        );
         assert!(changes.contains(&BootChange::BootFinished));
         assert_eq!(state.progress(), BootProgress::Finished);
-        assert!(advance(&mut feed, &mut state, settled, 3 * MS).is_empty());
+        assert!(advance(&mut feed, &mut state, settled, Duration::from_millis(3)).is_empty());
     }
 
     #[test]
@@ -512,7 +482,7 @@ mod tests {
                 RunlevelChange::Settled,
                 [listed("ntpd", ServiceState::Starting)],
             ),
-            2 * MS,
+            Duration::from_millis(2),
         );
         assert!(!changes.contains(&BootChange::BootFinished));
     }

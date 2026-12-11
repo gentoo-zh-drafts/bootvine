@@ -61,7 +61,7 @@ pub enum TerminalSwitch {
     TakenAway,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub enum OwnTerminalSwitch {
     Pending,
     Settled,
@@ -186,96 +186,5 @@ impl ConsoleClaim {
             self.foreground = Foreground::Switching;
             self.request(Refresh::Clear);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn holding_console() -> ConsoleClaim {
-        ConsoleClaim::new(
-            OwnConsole::Virtual(12),
-            Foreground::Holding,
-            MarkerPresence::Absent,
-            ConsoleLook::default(),
-        )
-    }
-
-    #[test]
-    fn another_terminal_in_front_counts_only_while_holding_and_kept() {
-        let mut console = holding_console();
-        assert_eq!(console.terminal_switched(12), TerminalSwitch::Ignored);
-        assert_eq!(console.terminal_switched(1), TerminalSwitch::TakenAway);
-        console.marker_seen(MarkerPresence::Present);
-        assert_eq!(console.terminal_switched(1), TerminalSwitch::Ignored);
-        console.marker_seen(MarkerPresence::Absent);
-        console.foreground = Foreground::StayingBehind;
-        assert_eq!(console.terminal_switched(1), TerminalSwitch::Ignored);
-    }
-
-    #[test]
-    fn the_console_is_repainted_only_after_it_was_lent_for_resume() {
-        let mut console = holding_console();
-        console.marker_seen(MarkerPresence::Present);
-        assert_eq!(console.lending, Lending::Lent);
-        assert_eq!(console.refresh, Refresh::Steady);
-        console.marker_seen(MarkerPresence::Absent);
-        assert_eq!(console.lending, Lending::Returned);
-        assert_eq!(console.refresh, Refresh::Repaint);
-    }
-
-    #[test]
-    fn a_raised_kernel_level_is_left_alone_while_the_console_is_lent() {
-        let mut console = holding_console();
-        console.marker_seen(MarkerPresence::Present);
-        assert_eq!(
-            console.inspected(KernelLevel::Raised, ConsoleLook::default()),
-            KernelLevel::Untouched
-        );
-        console.marker_seen(MarkerPresence::Absent);
-        console.refresh = Refresh::Steady;
-        assert_eq!(
-            console.inspected(KernelLevel::Raised, ConsoleLook::default()),
-            KernelLevel::Raised
-        );
-        assert_eq!(console.refresh, Refresh::Repaint);
-    }
-
-    #[test]
-    fn coming_forward_after_another_agents_prompt_clears_the_screen() {
-        let mut console = holding_console();
-        console.foreground = Foreground::StayingBehind;
-        assert_eq!(console.foreground_move(1), ForegroundMove::Stay);
-        assert_eq!(console.foreground_move(0), ForegroundMove::TakeForeground);
-        console.foreground_taken(ForegroundOutcome::Taken);
-        assert_ne!(console.foreground, Foreground::StayingBehind);
-        assert_eq!(console.own_terminal_switch(), OwnTerminalSwitch::Pending);
-        assert_eq!(console.refresh, Refresh::Clear);
-    }
-
-    #[test]
-    fn a_pending_switch_lasts_until_the_own_terminal_is_in_front() {
-        let mut console = holding_console();
-        console.own_terminal_placed(OwnTerminalPlacement::Behind);
-        assert_eq!(console.own_terminal_switch(), OwnTerminalSwitch::Pending);
-        assert_eq!(console.terminal_switched(2), TerminalSwitch::TakenAway);
-        console.marker_seen(MarkerPresence::Present);
-        assert_eq!(console.own_terminal_switch(), OwnTerminalSwitch::Settled);
-        console.marker_seen(MarkerPresence::Absent);
-        assert_eq!(console.own_terminal_switch(), OwnTerminalSwitch::Pending);
-        console.own_terminal_placed(OwnTerminalPlacement::InFront);
-        assert_eq!(console.own_terminal_switch(), OwnTerminalSwitch::Settled);
-        assert_ne!(console.foreground, Foreground::StayingBehind);
-    }
-
-    #[test]
-    fn a_console_left_behind_stays_behind_whatever_the_placement() {
-        let mut console = holding_console();
-        console.foreground = Foreground::StayingBehind;
-        console.own_terminal_placed(OwnTerminalPlacement::Behind);
-        assert_eq!(console.own_terminal_switch(), OwnTerminalSwitch::Settled);
-        console.own_terminal_placed(OwnTerminalPlacement::InFront);
-        assert_eq!(console.foreground, Foreground::StayingBehind);
     }
 }

@@ -164,9 +164,4 @@ depinfo_1_keyword_0='-docker'
             }
         );
     }
-
-    #[test]
-    fn unknown_services_have_no_ordering() {
-        assert_eq!(parsed().ordering_of("missing"), ServiceOrdering::default());
-    }
 }

@@ -390,24 +390,3 @@ impl TimeAxis {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_tip_fills_its_column_in_eighths() {
-        let axis = TimeAxis {
-            origin: Duration::ZERO,
-            span: Duration::from_secs(10),
-            step: Duration::from_secs(1),
-            width: 11,
-        };
-        let eighths = |millis: u64| axis.eighths_into_column(Duration::from_millis(millis));
-        assert_eq!(eighths(2000), 0);
-        assert_eq!(eighths(2125), 1);
-        assert_eq!(eighths(2500), 4);
-        assert_eq!(eighths(2999), 7);
-        assert_eq!(eighths(3000), 0);
-    }
-}

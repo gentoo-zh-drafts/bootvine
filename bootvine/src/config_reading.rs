@@ -113,9 +113,12 @@ mod tests {
         };
         let error = read_theme_scheme(&theme).unwrap_err();
         fs::remove_dir_all(&directory).unwrap();
-        assert!(
-            matches!(&error, ThemeError::Unreadable { path, .. } if *path == directory.join("absent.yaml")),
-            "{error}"
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "cannot read the theme {}: No such file or directory (os error 2)",
+                directory.join("absent.yaml").display()
+            )
         );
     }
 }

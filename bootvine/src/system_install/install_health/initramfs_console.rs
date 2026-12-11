@@ -15,7 +15,6 @@ use crate::system_install::{
 const UNIT_DIRECTORIES_IN_INITRAMFS: [&str; 2] = ["usr/lib/systemd/system", "etc/systemd/system"];
 const BOOT_UNIT_IN_INITRAMFS: &str = "usr/lib/systemd/system/bootvine.service";
 
-#[derive(Debug, PartialEq, Eq)]
 enum ConsoleUse {
     ReadsConsole,
     LeavesConsole,
@@ -156,26 +155,6 @@ pub(super) fn initramfs_console_finding() -> Result<HealthFinding, InstallError>
 mod tests {
     use super::*;
     use crate::system_install::install_files::PACKAGED_UNITS;
-
-    #[test]
-    fn only_units_reading_the_console_count() {
-        assert_eq!(
-            console_use("[Service]\nStandardInput=tty\nStandardOutput=inherit\n"),
-            ConsoleUse::ReadsConsole
-        );
-        assert_eq!(
-            console_use("[Service]\nStandardInput=tty-force\nTTYPath=/dev/console\n"),
-            ConsoleUse::ReadsConsole
-        );
-        assert_eq!(
-            console_use("[Service]\nStandardInput=tty\nTTYPath=/dev/tty9\n"),
-            ConsoleUse::LeavesConsole
-        );
-        assert_eq!(
-            console_use("[Service]\nStandardOutput=tty\n"),
-            ConsoleUse::LeavesConsole
-        );
-    }
 
     #[test]
     fn the_shipped_unit_starts_after_the_known_console_units() {

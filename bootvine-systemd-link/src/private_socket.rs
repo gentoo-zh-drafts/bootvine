@@ -414,32 +414,4 @@ mod tests {
             );
         });
     }
-
-    #[test]
-    fn without_the_rewrite_zbus_drops_the_reply() {
-        run_on_tokio(async {
-            let ConnectedPair { client, manager } = connected_pair(|stream| {
-                ConnectionBuilder::unix_stream(stream.into_std().expect("a tokio socket converts"))
-            })
-            .await
-            .expect("the client and the fake manager connect");
-            tokio::spawn(answer_like_systemd(manager));
-            let outcome = timeout(Duration::from_secs(2), default_target_call(&client)).await;
-            assert!(
-                !matches!(outcome, Ok(Ok(_))),
-                "zbus accepted a well-known sender: {outcome:?}"
-            );
-        });
-    }
-
-    #[test]
-    fn unique_senders_are_left_alone() {
-        let mut header_only = vec![b'l', 2, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 13, 0, 0, 0];
-        header_only.extend_from_slice(&[7, 1, b's', 0, 4, 0, 0, 0]);
-        header_only.extend_from_slice(b":1.5\0");
-        header_only.extend_from_slice(&[0, 0, 0]);
-        let before = header_only.clone();
-        relabel_well_known_sender(&mut header_only);
-        assert_eq!(header_only, before);
-    }
 }

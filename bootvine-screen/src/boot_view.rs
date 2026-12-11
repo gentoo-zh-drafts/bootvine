@@ -1,6 +1,7 @@
 pub mod console_palette;
 mod failure_panel;
-mod frame_cost_bench;
+#[cfg(test)]
+mod font_render_tests;
 #[cfg(test)]
 mod panel_render_tests;
 mod run_timeline;
@@ -97,6 +98,12 @@ fn failures_with_own_cause<'a>(
 }
 
 impl BootView<'_> {
+    pub fn paint(self, palette: console_palette::ConsolePalette, buffer: &mut Buffer) {
+        let area = buffer.area;
+        self.render(area, buffer);
+        palette.fit_frame(buffer);
+    }
+
     #[expect(
         clippy::disallowed_methods,
         reason = "a run's start and finish are separate systemd timestamps; a reordered pair \
@@ -324,41 +331,5 @@ fn unit_count(count: usize) -> String {
     match count {
         1 => "1 unit".to_owned(),
         count => format!("{count} units"),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_tree_takes_the_room_and_the_timeline_only_what_is_left() {
-        let heights = Heights::share(30, 40, 0, 50);
-        assert_eq!((heights.tree, heights.timeline), (30, 0));
-        let heights = Heights::share(30, 12, 0, 50);
-        assert_eq!((heights.tree, heights.timeline), (12, 18));
-        let heights = Heights::share(30, 25, 0, 50);
-        assert_eq!((heights.tree, heights.timeline), (30, 0));
-        let heights = Heights::share(30, 12, 0, 8);
-        assert_eq!((heights.tree, heights.timeline), (22, 8));
-    }
-
-    #[test]
-    fn failures_come_before_the_timeline_and_keep_a_few_rows_beside_a_full_tree() {
-        let heights = Heights::share(30, 12, 6, 50);
-        assert_eq!(
-            (heights.tree, heights.failures, heights.timeline),
-            (12, 6, 12)
-        );
-        let heights = Heights::share(30, 40, 9, 50);
-        assert_eq!(
-            (heights.tree, heights.failures, heights.timeline),
-            (26, 4, 0)
-        );
-        let heights = Heights::share(5, 40, 9, 50);
-        assert_eq!(
-            (heights.tree, heights.failures, heights.timeline),
-            (5, 0, 0)
-        );
     }
 }

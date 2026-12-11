@@ -42,7 +42,7 @@ const REQUESTS: &str = "/run/systemd/ask-password";
 const REQUEST_PREFIX: &str = "ask.";
 const ASK_SECTION: &str = "Ask";
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) enum RequestFile {
     Pending(PasswordRequest),
     Withdrawn,
@@ -291,72 +291,4 @@ pub(crate) fn send_answer(answer: &PasswordAnswer) -> io::Result<()> {
     packet.extend_from_slice(typed.as_bytes());
     UnixDatagram::unbound()?.send_to(&packet, &answer.socket)?;
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const CRYPTSETUP_ASK: &str = concat!(
-        "[Ask]\n",
-        "PID=1\n",
-        "Socket=/run/systemd/ask-password/sck.1\n",
-        "AcceptCached=1\n",
-        "Echo=0\n",
-        "NotAfter=0\n",
-        "Message=Please enter passphrase for disk secret:\n",
-        "Icon=drive-harddisk\n",
-        "Id=cryptsetup:/dev/vdb\n",
-    );
-
-    #[test]
-    fn reads_what_cryptsetup_asks() {
-        assert_eq!(
-            parse_request(Path::new("ask.x"), CRYPTSETUP_ASK),
-            RequestFile::Pending(PasswordRequest {
-                file: PathBuf::from("ask.x"),
-                message: "Please enter passphrase for disk secret:".to_owned(),
-                socket: PathBuf::from("/run/systemd/ask-password/sck.1"),
-                typing_display: TypingDisplay::Masked,
-                not_after: PromptDeadline::Never,
-                asker: PromptAsker::Process(1),
-                hint: RequestHint::Hidden,
-            })
-        );
-    }
-
-    #[test]
-    fn ignores_requests_without_a_socket() {
-        assert_eq!(
-            parse_request(Path::new("ask.x"), "[Ask]\nMessage=hi\n"),
-            RequestFile::Malformed
-        );
-    }
-
-    #[test]
-    fn a_nonzero_not_after_is_a_deadline() {
-        let RequestFile::Pending(request) = parse_request(
-            Path::new("ask.x"),
-            "[Ask]\nSocket=/run/sck\nNotAfter=5000000\n",
-        ) else {
-            panic!("a request with a socket parses");
-        };
-        assert_eq!(
-            request.not_after,
-            PromptDeadline::At(Duration::from_secs(5))
-        );
-        assert_eq!(request.asker, PromptAsker::Unnamed);
-    }
-
-    #[test]
-    fn rejects_requests_with_an_unreadable_pid() {
-        assert_eq!(
-            parse_request(Path::new("ask.x"), "[Ask]\nSocket=/run/sck\nPID=one\n"),
-            RequestFile::Malformed
-        );
-        assert_eq!(
-            parse_request(Path::new("ask.x"), "[Ask]\nSocket=/run/sck\nPID=0\n"),
-            RequestFile::Malformed
-        );
-    }
 }

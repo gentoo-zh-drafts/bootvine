@@ -1,11 +1,9 @@
-use std::{iter::once, time::Duration};
+use std::time::Duration;
 
 use crate::boot_model::{
-    ActiveState, Activity, BootState, JobKind, ManagerVocabulary, Phase, TransitionTime, TreeRow,
-    UnitDescription, UnitFacts, UnitKind, UnitTimeouts, flatten_forest,
+    ActiveState, Activity, BootState, JobKind, ManagerVocabulary, Phase, TransitionTime,
+    UnitDescription, UnitFacts, UnitKind, UnitTimeouts,
 };
-
-pub(crate) const MS: Duration = Duration::from_millis(1);
 
 pub(crate) struct QueuedUnit {
     pub facts: UnitFacts,
@@ -136,7 +134,7 @@ pub(crate) fn queued_boot(
 pub(crate) fn nested_boot_sample() -> BootState {
     queued_boot(
         Phase::Host,
-        500 * MS,
+        Duration::from_millis(500),
         [
             waiting("graphical.target", &["multi-user.target"]),
             waiting(
@@ -144,8 +142,12 @@ pub(crate) fn nested_boot_sample() -> BootState {
                 &["docker.service", "nm-wait.service", "basic.target"],
             ),
             waiting("nm-wait.service", &["nm.service"]),
-            running("nm.service", &[], 1000 * MS),
-            running("docker.service", &["containerd.service"], 3000 * MS),
+            running("nm.service", &[], Duration::from_secs(1)),
+            running(
+                "docker.service",
+                &["containerd.service"],
+                Duration::from_secs(3),
+            ),
             waiting("containerd.service", &[]),
             waiting("basic.target", &[]),
         ],
@@ -156,20 +158,4 @@ pub(crate) fn queue_unit(state: &mut BootState, id: u32, unit: QueuedUnit, queue
     let name = unit.facts.name.clone();
     state.track_unit(unit.facts, unit.activity);
     state.queue_job(id, &name, unit.kind, queued_at);
-}
-
-pub(crate) fn waiting_rows(state: &BootState) -> Vec<TreeRow> {
-    flatten_forest(state.waiting_forest(Duration::MAX))
-}
-
-pub(crate) fn tree_outline(rows: &[TreeRow]) -> Vec<String> {
-    rows.iter()
-        .map(|row| {
-            let chained_labels: Vec<_> = once(row.label.as_str())
-                .chain(row.chain.iter().map(String::as_str))
-                .collect();
-            let chain = chained_labels.join(" > ");
-            format!("{}{chain}", "  ".repeat(row.depth))
-        })
-        .collect()
 }

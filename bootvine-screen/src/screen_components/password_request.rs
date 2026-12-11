@@ -43,20 +43,3 @@ pub enum RequestHint {
     Shown(String),
     Hidden,
 }
-
-#[cfg(test)]
-pub(crate) mod tests {
-    use super::*;
-
-    pub(crate) fn cryptsetup_request(file: &str) -> PasswordRequest {
-        PasswordRequest {
-            file: PathBuf::from(file),
-            message: "Please enter passphrase for disk secret:".to_owned(),
-            socket: PathBuf::from("/run/systemd/ask-password/sck.1"),
-            typing_display: TypingDisplay::Masked,
-            not_after: PromptDeadline::Never,
-            asker: PromptAsker::Process(1),
-            hint: RequestHint::Hidden,
-        }
-    }
-}

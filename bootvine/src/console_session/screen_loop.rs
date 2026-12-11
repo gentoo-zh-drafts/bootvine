@@ -321,10 +321,7 @@ where
     if refresh == Refresh::Clear {
         terminal.clear()?;
     }
-    let completed = terminal.draw(|canvas| {
-        canvas.render_widget(boot_view, canvas.area());
-        palette.fit_frame(canvas.buffer_mut());
-    })?;
+    let completed = terminal.draw(|canvas| boot_view.paint(palette, canvas.buffer_mut()))?;
     if refresh == Refresh::Repaint {
         let painted = completed.buffer.clone();
         overwrite_every_cell(terminal.backend_mut(), &painted)?;

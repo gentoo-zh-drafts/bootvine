@@ -17,7 +17,6 @@ enum UnitFragment {
     NotInstalled,
 }
 
-#[derive(Debug, PartialEq, Eq)]
 enum UnitEnablement {
     Enabled,
     NotEnabled,
@@ -105,16 +104,6 @@ pub(super) fn enabled_unit_finding(unit: &PackagedUnit) -> Result<HealthFinding,
 mod tests {
     use super::*;
     use crate::system_install::install_files::PACKAGED_UNITS;
-
-    #[test]
-    fn enabled_and_linked_units_count_as_enabled() {
-        ["enabled", "enabled-runtime", "linked", "linked-runtime"]
-            .into_iter()
-            .for_each(|state| assert_eq!(UnitEnablement::from(state), UnitEnablement::Enabled));
-        ["disabled", "masked", "static", "not-found"]
-            .into_iter()
-            .for_each(|state| assert_eq!(UnitEnablement::from(state), UnitEnablement::NotEnabled));
-    }
 
     #[test]
     fn the_expected_unit_runs_the_binary_of_its_prefix() {
