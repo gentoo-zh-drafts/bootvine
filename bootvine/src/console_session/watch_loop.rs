@@ -109,11 +109,17 @@ where
     let mut terminal = ratatui::try_init()?;
     let outcome = run_screen(&mut model, &mut runtime, &mut terminal).await;
     let restored = ratatui::try_restore();
-    if let Err(error) = &restored {
-        warn!(error = %error, "could not restore the terminal");
+    match outcome {
+        Err(cause) => {
+            let _restored = restored
+                .inspect_err(|error| {
+                    warn!(error = %error, "could not restore the terminal after the watch failed");
+                })
+                .ok();
+            return Err(cause);
+        }
+        Ok(()) => restored?,
     }
-    outcome?;
-    restored?;
     print_shell_summary(&model, runtime.now())?;
     match mem::replace(&mut model.handover_state, Handover::Watching) {
         Handover::Ended(WatchEnding::BootCompleted) => Ok(StatusRelease::AtShutdown),

@@ -29,6 +29,8 @@ pub(crate) enum LinkFailure {
     ManagerUnreachable(Box<LinkFailure>),
     #[error(transparent)]
     PasswordAgent(#[from] PasswordAgentError),
+    #[error("listening for SIGTERM: {0}")]
+    TerminationSignal(io::Error),
 }
 
 #[derive(Debug, thiserror::Error)]
