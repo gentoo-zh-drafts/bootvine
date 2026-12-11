@@ -97,6 +97,12 @@ enum Stage {
     Inside,
 }
 
+struct PlacedRow<'rows> {
+    row: &'rows TreeRow,
+    stage: Stage,
+    prefix: String,
+}
+
 fn row_role(row: &TreeRow) -> RowRole {
     match (row.depth, row.kind) {
         (0, UnitKind::Target) => RowRole::StageHeading,
@@ -237,6 +243,18 @@ impl UnitTree<'_> {
         .right_aligned()
     }
 
+    fn placed_rows(&self) -> impl Iterator<Item = PlacedRow<'_>> {
+        let connectors = TreeConnectors::from(self.glyphs.tree);
+        self.stages()
+            .zip(self.rows)
+            .enumerate()
+            .map(move |(index, (stage, row))| PlacedRow {
+                row,
+                stage,
+                prefix: tree_prefix(self.rows, index, &connectors),
+            })
+    }
+
     fn stages(&self) -> impl Iterator<Item = Stage> {
         self.rows
             .iter()
@@ -354,7 +372,8 @@ impl UnitTree<'_> {
                   arrive out of order; showing zero keeps the boot screen up where a panic would \
                   blank the console"
     )]
-    fn row(&self, row: &TreeRow, stage: Stage, prefix: String, columns: &Columns) -> Row<'static> {
+    fn table_row(&self, placed: PlacedRow<'_>, columns: &Columns) -> Row<'static> {
+        let PlacedRow { row, stage, prefix } = placed;
         let marker = self.status_marker(row, stage);
         #[expect(
             clippy::disallowed_methods,
@@ -448,16 +467,10 @@ impl Widget for UnitTree<'_> {
             ])
         });
         let columns = self.columns(area.width);
-        let connectors = TreeConnectors::from(self.glyphs.tree);
         let table = Table::new(
-            self.stages().take(shown).enumerate().map(|(index, stage)| {
-                self.row(
-                    &self.rows[index],
-                    stage,
-                    tree_prefix(self.rows, index, &connectors),
-                    &columns,
-                )
-            }),
+            self.placed_rows()
+                .take(shown)
+                .map(|placed| self.table_row(placed, &columns)),
             columns.constraints.clone(),
         )
         .column_spacing(COLUMN_GAP_WIDTH)
