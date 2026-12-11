@@ -21,15 +21,15 @@ pub enum KeyPress {
 }
 
 pub struct PassphraseInput {
-    typed: Zeroizing<String>,
-    display: TypingDisplay,
+    typed_passphrase: Zeroizing<String>,
+    typing_display: TypingDisplay,
 }
 
 impl From<TypingDisplay> for PassphraseInput {
     fn from(display: TypingDisplay) -> Self {
         Self {
-            typed: Zeroizing::new(String::with_capacity(ROOM_FOR_TYPING)),
-            display,
+            typed_passphrase: Zeroizing::new(String::with_capacity(ROOM_FOR_TYPING)),
+            typing_display: display,
         }
     }
 }
@@ -46,15 +46,17 @@ impl Component for PassphraseInput {
 
     fn update(&mut self, key: KeyPress, _now: Duration) -> KeyEffect {
         match key {
-            KeyPress::Enter => return KeyEffect::Submitted(Zeroizing::new(take(&mut *self.typed))),
-            KeyPress::Backspace => {
-                self.typed.pop();
+            KeyPress::Enter => {
+                return KeyEffect::Submitted(Zeroizing::new(take(&mut *self.typed_passphrase)));
             }
-            KeyPress::ClearLine => self.typed.clear(),
+            KeyPress::Backspace => {
+                self.typed_passphrase.pop();
+            }
+            KeyPress::ClearLine => self.typed_passphrase.clear(),
             KeyPress::Character(character)
-                if self.typed.len() + character.len_utf8() <= ROOM_FOR_TYPING =>
+                if self.typed_passphrase.len() + character.len_utf8() <= ROOM_FOR_TYPING =>
             {
-                self.typed.push(character);
+                self.typed_passphrase.push(character);
             }
             KeyPress::Character(_) | KeyPress::Escape | KeyPress::Interrupt | KeyPress::Other => {}
         }
@@ -66,10 +68,10 @@ impl Viewed for PassphraseInput {
     type View<'view> = String;
 
     fn view(&self, _now: Duration) -> String {
-        match self.display {
+        match self.typing_display {
             TypingDisplay::Silent => String::new(),
-            TypingDisplay::Plain => self.typed.to_string(),
-            TypingDisplay::Masked => "*".repeat(self.typed.chars().count()),
+            TypingDisplay::Plain => self.typed_passphrase.to_string(),
+            TypingDisplay::Masked => "*".repeat(self.typed_passphrase.chars().count()),
         }
     }
 }

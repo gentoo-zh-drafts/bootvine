@@ -144,13 +144,13 @@ impl<Manager: ServiceManager> LiveRuntime<Manager> {
         let hosted_look = match stdin_terminal {
             #[cfg(feature = "fontconfig")]
             StdinTerminal::OtherTerminal => ConsoleLook {
-                glyphs: Rc::new(probe_hosted_terminal_glyphs()?),
-                palette: probe_hosted_terminal_palette(),
+                glyph_table: Rc::new(probe_hosted_terminal_glyphs()?),
+                console_palette: probe_hosted_terminal_palette(),
             },
             #[cfg(not(feature = "fontconfig"))]
             StdinTerminal::OtherTerminal => ConsoleLook {
-                glyphs: Rc::new(probe_hosted_terminal_glyphs()),
-                palette: probe_hosted_terminal_palette(),
+                glyph_table: Rc::new(probe_hosted_terminal_glyphs()),
+                console_palette: probe_hosted_terminal_palette(),
             },
             StdinTerminal::VirtualConsole(_) | StdinTerminal::NotATerminal => {
                 ConsoleLook::default()
@@ -166,22 +166,22 @@ impl<Manager: ServiceManager> LiveRuntime<Manager> {
             }
         };
         let model = BootWatch {
-            boot: BootScreen::new(
+            boot_screen: BootScreen::new(
                 BootJobs::new(settings.phase, &service_manager.vocabulary()),
                 settings.timing,
                 monotonic_now(),
             ),
-            origin: read_boot_origin(),
-            colors: settings.colors,
-            scope: settings.scope,
-            prompt: Prompt::default(),
-            console: ConsoleClaim::new(
+            boot_origin: read_boot_origin(),
+            color_settings: settings.colors,
+            watch_scope: settings.scope,
+            password_prompt: Prompt::default(),
+            console_claim: ConsoleClaim::new(
                 own_console,
                 Foreground::from(&held_terminal),
                 resume_marker_presence(),
                 console_look(stdin_terminal, hosted_look.clone()),
             ),
-            handover: Handover::Watching,
+            handover_state: Handover::Watching,
         };
         let runtime = Self {
             service_manager,

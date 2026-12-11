@@ -98,9 +98,9 @@ enum Stage {
 }
 
 struct PlacedRow<'rows> {
-    row: &'rows TreeRow,
-    stage: Stage,
-    prefix: String,
+    tree_row: &'rows TreeRow,
+    stage_position: Stage,
+    branch_prefix: String,
 }
 
 fn row_role(row: &TreeRow) -> RowRole {
@@ -249,9 +249,9 @@ impl UnitTree<'_> {
             .zip(self.rows)
             .enumerate()
             .map(move |(index, (stage, row))| PlacedRow {
-                row,
-                stage,
-                prefix: tree_prefix(self.rows, index, &connectors),
+                tree_row: row,
+                stage_position: stage,
+                branch_prefix: tree_prefix(self.rows, index, &connectors),
             })
     }
 
@@ -373,7 +373,11 @@ impl UnitTree<'_> {
                   blank the console"
     )]
     fn table_row(&self, placed: PlacedRow<'_>, columns: &Columns) -> Row<'static> {
-        let PlacedRow { row, stage, prefix } = placed;
+        let PlacedRow {
+            tree_row: row,
+            stage_position: stage,
+            branch_prefix: prefix,
+        } = placed;
         let marker = self.status_marker(row, stage);
         #[expect(
             clippy::disallowed_methods,

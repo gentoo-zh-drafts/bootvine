@@ -22,9 +22,9 @@ pub enum PhaseChange {
 }
 
 pub struct BootScreen {
-    pub tracked: BootJobs,
-    pub timing: Timing,
-    projection: BootProjection,
+    pub boot_jobs: BootJobs,
+    pub screen_timing: Timing,
+    boot_projection: BootProjection,
     projected_at: Duration,
 }
 
@@ -33,20 +33,20 @@ impl BootScreen {
     pub fn new(tracked: BootJobs, timing: Timing, now: Duration) -> Self {
         let projection = project_boot(&tracked, &timing, now);
         Self {
-            tracked,
-            timing,
-            projection,
+            boot_jobs: tracked,
+            screen_timing: timing,
+            boot_projection: projection,
             projected_at: now,
         }
     }
 
     #[must_use]
-    pub fn projection(&self) -> &BootProjection {
-        &self.projection
+    pub fn boot_projection(&self) -> &BootProjection {
+        &self.boot_projection
     }
 
     pub fn project(&mut self, now: Duration) {
-        self.projection = project_boot(&self.tracked, &self.timing, now);
+        self.boot_projection = project_boot(&self.boot_jobs, &self.screen_timing, now);
         self.projected_at = now;
     }
 }
@@ -63,15 +63,15 @@ impl Component for BootScreen {
     fn update(&mut self, message: BootScreenMessage, now: Duration) -> PhaseChange {
         match message {
             BootScreenMessage::Changed(changes) => {
-                let phase_before = self.tracked.phase;
+                let phase_before = self.boot_jobs.phase;
                 changes
                     .into_iter()
-                    .for_each(|change| self.tracked.update(change));
+                    .for_each(|change| self.boot_jobs.update(change));
                 self.project(now);
-                if self.tracked.phase == phase_before {
+                if self.boot_jobs.phase == phase_before {
                     PhaseChange::Unchanged
                 } else {
-                    PhaseChange::Entered(self.tracked.phase)
+                    PhaseChange::Entered(self.boot_jobs.phase)
                 }
             }
             BootScreenMessage::Tick => {

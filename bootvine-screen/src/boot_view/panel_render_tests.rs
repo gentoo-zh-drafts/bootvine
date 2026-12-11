@@ -44,7 +44,10 @@ fn the_stage_says_when_the_manager_has_not_answered_yet() {
         "{}",
         lines.join("\n")
     );
-    model.boot.tracked.set_root("graphical.target".to_owned());
+    model
+        .boot_screen
+        .boot_jobs
+        .set_root("graphical.target".to_owned());
     let lines = model.screen_text(Duration::from_millis(500), SCREEN);
     assert!(
         lines.iter().all(|line| !line.contains("system manager")),
@@ -56,9 +59,9 @@ fn the_stage_says_when_the_manager_has_not_answered_yet() {
 #[test]
 fn a_nerd_font_on_a_truecolor_terminal_gets_the_rich_look() {
     let mut model = BootWatch::from(boot_in_progress());
-    model.console.look = ConsoleLook {
-        glyphs: Rc::new(Glyphs::fitting(|_| true)),
-        palette: ConsolePalette::TrueColorTerminal,
+    model.console_claim.console_look = ConsoleLook {
+        glyph_table: Rc::new(Glyphs::fitting(|_| true)),
+        console_palette: ConsolePalette::TrueColorTerminal,
     };
     let buffer = model.drawn(Duration::from_millis(12_400), SCREEN);
     let lines = model.screen_text(Duration::from_millis(12_400), SCREEN);
@@ -693,10 +696,10 @@ fn a_unit_entering_the_failed_state_is_listed_once_even_when_its_job_times_out_l
 fn reconnecting_keeps_finished_units_and_the_boot_finishes_once_the_requeued_root_is_done() {
     let mut model = BootWatch::from(nested_boot_sample());
     model
-        .boot
-        .tracked
+        .boot_screen
+        .boot_jobs
         .finish_job(7, JobResult::Done, Duration::from_secs(2));
-    model.boot.tracked.forget_jobs();
+    model.boot_screen.boot_jobs.forget_jobs();
     let reconnected = model.screen_text(Duration::from_secs(3), SCREEN);
     let screen = reconnected.join("\n");
     assert!(reconnected[1].starts_with("└─ Stage 2  3.0s"), "{screen}");
@@ -712,15 +715,15 @@ fn reconnecting_keeps_finished_units_and_the_boot_finishes_once_the_requeued_roo
             .starts_with("√ 1 done"),
         "{screen}"
     );
-    model.boot.tracked.queue_job(
+    model.boot_screen.boot_jobs.queue_job(
         20,
         "graphical.target",
         JobKind::BringsUp,
         Duration::from_secs(6),
     );
     model
-        .boot
-        .tracked
+        .boot_screen
+        .boot_jobs
         .finish_job(20, JobResult::Done, Duration::from_secs(7));
     let finished = model.screen_text(Duration::from_millis(7500), SCREEN);
     assert!(
@@ -767,17 +770,22 @@ fn the_initrd_keeps_running_when_systemd_reports_the_boot_finished() {
 #[test]
 fn stopping_units_run_on_the_timeline_from_when_they_began_stopping() {
     let mut model = BootWatch::from(BootJobs::new(Phase::Shutdown, &test_vocabulary()));
-    model.boot.tracked.set_root("poweroff.target".to_owned());
-    model.boot.tracked.origin = Duration::from_secs(1);
     model
-        .boot
-        .tracked
+        .boot_screen
+        .boot_jobs
+        .set_root("poweroff.target".to_owned());
+    model.boot_screen.boot_jobs.origin = Duration::from_secs(1);
+    model
+        .boot_screen
+        .boot_jobs
         .track_unit(facts("db.service", &[]), Activity::default());
-    model
-        .boot
-        .tracked
-        .queue_job(1, "db.service", JobKind::TakesDown, Duration::from_secs(1));
-    model.boot.tracked.update_activity(
+    model.boot_screen.boot_jobs.queue_job(
+        1,
+        "db.service",
+        JobKind::TakesDown,
+        Duration::from_secs(1),
+    );
+    model.boot_screen.boot_jobs.update_activity(
         "db.service",
         Activity {
             state: ActiveState::Deactivating,
@@ -790,8 +798,8 @@ fn stopping_units_run_on_the_timeline_from_when_they_began_stopping() {
     assert!(stopping[2].starts_with("   └─ [/] db"), "{screen}");
     assert!(stopping[2].ends_with("1.30s"), "{screen}");
     model
-        .boot
-        .tracked
+        .boot_screen
+        .boot_jobs
         .finish_job(1, JobResult::Done, Duration::from_millis(2700));
     let stopped = model.screen_text(Duration::from_secs(3), SCREEN);
     assert!(
@@ -900,21 +908,21 @@ const COLORED_AT: Duration = Duration::from_millis(12_400);
 #[test]
 fn the_theme_palette_colors_a_truecolor_terminal_but_not_the_console() {
     let mut themed = BootWatch::from(boot_in_progress());
-    themed.colors = ColorSettings {
+    themed.color_settings = ColorSettings {
         palette: SemanticPalette {
             running: Base16Slot::Base0A,
             ..SemanticPalette::default()
         },
         ..ColorSettings::default()
     };
-    themed.console.look.palette = ConsolePalette::TrueColorTerminal;
+    themed.console_claim.console_look.console_palette = ConsolePalette::TrueColorTerminal;
     assert_eq!(
         themed.tree_marker_color(COLORED_AT, "docker"),
         Base16Scheme::default().color_in_slot(Base16Slot::Base0A)
     );
     let mut plain = BootWatch::from(boot_in_progress());
-    themed.console.look.palette = ConsolePalette::SixteenColorVt;
-    plain.console.look.palette = ConsolePalette::SixteenColorVt;
+    themed.console_claim.console_look.console_palette = ConsolePalette::SixteenColorVt;
+    plain.console_claim.console_look.console_palette = ConsolePalette::SixteenColorVt;
     assert_eq!(
         themed.tree_marker_color(COLORED_AT, "docker"),
         plain.tree_marker_color(COLORED_AT, "docker")
@@ -924,21 +932,21 @@ fn the_theme_palette_colors_a_truecolor_terminal_but_not_the_console() {
 #[test]
 fn the_console_palette_colors_the_console_but_not_a_truecolor_terminal() {
     let mut themed = BootWatch::from(boot_in_progress());
-    themed.colors = ColorSettings {
+    themed.color_settings = ColorSettings {
         console_palette: SemanticPalette {
             waiting: Color::LightBlue,
             ..SemanticPalette::default()
         },
         ..ColorSettings::default()
     };
-    themed.console.look.palette = ConsolePalette::SixteenColorVt;
+    themed.console_claim.console_look.console_palette = ConsolePalette::SixteenColorVt;
     assert_eq!(
         themed.tree_marker_color(COLORED_AT, "web"),
         Color::LightBlue
     );
     let mut plain = BootWatch::from(boot_in_progress());
-    themed.console.look.palette = ConsolePalette::TrueColorTerminal;
-    plain.console.look.palette = ConsolePalette::TrueColorTerminal;
+    themed.console_claim.console_look.console_palette = ConsolePalette::TrueColorTerminal;
+    plain.console_claim.console_look.console_palette = ConsolePalette::TrueColorTerminal;
     assert_eq!(
         themed.tree_marker_color(COLORED_AT, "web"),
         plain.tree_marker_color(COLORED_AT, "web")
@@ -948,6 +956,6 @@ fn the_console_palette_colors_the_console_but_not_a_truecolor_terminal() {
 #[test]
 fn the_header_has_no_segment_backgrounds_without_truecolor() {
     let mut model = BootWatch::from(boot_in_progress());
-    model.console.look.palette = ConsolePalette::SixteenColorVt;
+    model.console_claim.console_look.console_palette = ConsolePalette::SixteenColorVt;
     assert_eq!(model.drawn(COLORED_AT, SCREEN)[(1, 0)].bg, Color::Reset);
 }

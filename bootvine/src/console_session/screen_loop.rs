@@ -173,7 +173,7 @@ fn deliver_messages<Runtime: ScreenRuntime, Finishing>(
                     Performed::Now(answers) => follow_ups.extend(answers),
                     Performed::Later(finishing) => pending_commands.push(finishing),
                 });
-            match model.handover {
+            match model.handover_state {
                 Handover::Ended(_) => ControlFlow::Break(()),
                 Handover::Watching
                 | Handover::HandingOver { .. }
@@ -269,8 +269,8 @@ where
     RunError: From<Console::Error>,
 {
     let now = runtime.now();
-    let refresh = model.console.refresh;
-    let palette = model.console.look.palette;
+    let refresh = model.console_claim.pending_refresh;
+    let palette = model.console_claim.console_look.console_palette;
     let ScreenView::Boot(boot_view) = model.view(now) else {
         return Ok(());
     };
@@ -300,7 +300,11 @@ pub fn print_shell_summary(model: &BootWatch, now: Duration) -> io::Result<()> {
     let area = Rect::new(0, 0, columns, summary.height().min(most_rows));
     let mut printed = Buffer::empty(area);
     summary.render(area, &mut printed);
-    model.console.look.palette.fit_frame(&mut printed);
+    model
+        .console_claim
+        .console_look
+        .console_palette
+        .fit_frame(&mut printed);
     let mut console = io::stdout();
     execute!(console, Clear(ClearType::All), MoveTo(0, 0))?;
     overwrite_every_cell(&mut CrosstermBackend::new(io::stdout()), &printed)?;

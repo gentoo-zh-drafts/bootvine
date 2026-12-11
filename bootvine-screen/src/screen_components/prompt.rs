@@ -47,9 +47,9 @@ pub enum AnswerState {
 }
 
 pub struct AskedRequest {
-    pub request: PasswordRequest,
-    typed: PassphraseInput,
-    answer: AnswerState,
+    pub password_request: PasswordRequest,
+    passphrase_input: PassphraseInput,
+    answer_state: AnswerState,
 }
 
 pub enum ShownRequest {
@@ -78,15 +78,15 @@ pub enum PromptAction {
 }
 
 pub struct Prompt {
-    pub shown: ShownRequest,
-    waiting: Vec<PasswordRequest>,
+    pub shown_request: ShownRequest,
+    waiting_requests: Vec<PasswordRequest>,
 }
 
 impl Default for Prompt {
     fn default() -> Self {
         Self {
-            shown: ShownRequest::Idle,
-            waiting: Vec::new(),
+            shown_request: ShownRequest::Idle,
+            waiting_requests: Vec::new(),
         }
     }
 }
@@ -95,9 +95,9 @@ impl AskedRequest {
     fn open(request: PasswordRequest) -> Self {
         info!(path = %request.file.display(), "asking for a password");
         Self {
-            typed: PassphraseInput::from(request.typing_display),
-            request,
-            answer: AnswerState::Typing,
+            passphrase_input: PassphraseInput::from(request.typing_display),
+            password_request: request,
+            answer_state: AnswerState::Typing,
         }
     }
 }
@@ -111,8 +111,8 @@ impl Component for Prompt {
             PromptMessage::KeyPressed(key) => return self.press_key(key, now),
             PromptMessage::RequestsListed(listed) => self.follow(listed),
             PromptMessage::RequestsHidden(listed) => {
-                self.waiting = listed;
-                self.shown = ShownRequest::Idle;
+                self.waiting_requests = listed;
+                self.shown_request = ShownRequest::Idle;
             }
             PromptMessage::Abandoned(file) => self.abandon(&file),
             PromptMessage::AnswerDelivered(file) => self.mark_answer(&file, AnswerState::Sent),
@@ -127,14 +127,14 @@ impl Viewed for Prompt {
     type View<'view> = ShownPrompt<'view>;
 
     fn view(&self, now: Duration) -> ShownPrompt<'_> {
-        let ShownRequest::Asking(asked) = &self.shown else {
+        let ShownRequest::Asking(asked) = &self.shown_request else {
             return ShownPrompt::Hidden;
         };
         ShownPrompt::Asking(PasswordPrompt {
-            message: &asked.request.message,
-            hint: &asked.request.hint,
-            input: asked.typed.view(now),
-            answer: asked.answer,
+            message: &asked.password_request.message,
+            hint: &asked.password_request.hint,
+            input: asked.passphrase_input.view(now),
+            answer: asked.answer_state,
         })
     }
 }
@@ -142,7 +142,7 @@ impl Viewed for Prompt {
 impl Prompt {
     #[must_use]
     pub fn asked(&self) -> Option<&AskedRequest> {
-        match &self.shown {
+        match &self.shown_request {
             ShownRequest::Asking(asked) => Some(asked),
             ShownRequest::Idle => None,
         }
@@ -151,15 +151,15 @@ impl Prompt {
     pub fn subscriptions(&self) -> impl Iterator<Item = Subscription> + use<> {
         self.asked()
             .map(|asked| Subscription::AbandonmentOf {
-                file: asked.request.file.clone(),
-                deadline: asked.request.not_after,
-                asker: asked.request.asker,
+                file: asked.password_request.file.clone(),
+                deadline: asked.password_request.not_after,
+                asker: asked.password_request.asker,
             })
             .into_iter()
     }
 
     fn press_key(&mut self, key: KeyPress, now: Duration) -> PromptAction {
-        let asked = match (&mut self.shown, key) {
+        let asked = match (&mut self.shown_request, key) {
             (_, KeyPress::Escape)
             | (ShownRequest::Idle, KeyPress::Character('q') | KeyPress::Interrupt) => {
                 return PromptAction::Quit;
@@ -167,12 +167,12 @@ impl Prompt {
             (ShownRequest::Idle, _) => return PromptAction::Absorbed,
             (ShownRequest::Asking(asked), _) => asked,
         };
-        if asked.answer == AnswerState::Sent {
+        if asked.answer_state == AnswerState::Sent {
             return PromptAction::Absorbed;
         }
-        match asked.typed.update(key, now) {
+        match asked.passphrase_input.update(key, now) {
             KeyEffect::Submitted(submitted) => PromptAction::Submitted {
-                request: asked.request.clone(),
+                request: asked.password_request.clone(),
                 passphrase: Passphrase(submitted),
             },
             KeyEffect::Edited => PromptAction::Absorbed,
@@ -180,10 +180,14 @@ impl Prompt {
     }
 
     fn follow(&mut self, listed: Vec<PasswordRequest>) {
-        self.waiting = listed;
-        let still_listed = |file: &Path| self.waiting.iter().any(|request| request.file == file);
-        if let ShownRequest::Asking(asked) = &self.shown
-            && still_listed(&asked.request.file)
+        self.waiting_requests = listed;
+        let still_listed = |file: &Path| {
+            self.waiting_requests
+                .iter()
+                .any(|request| request.file == file)
+        };
+        if let ShownRequest::Asking(asked) = &self.shown_request
+            && still_listed(&asked.password_request.file)
         {
             return;
         }
@@ -191,24 +195,27 @@ impl Prompt {
     }
 
     fn abandon(&mut self, file: &Path) {
-        self.waiting.retain(|request| request.file != file);
-        if self.asked().is_some_and(|asked| asked.request.file == file) {
+        self.waiting_requests.retain(|request| request.file != file);
+        if self
+            .asked()
+            .is_some_and(|asked| asked.password_request.file == file)
+        {
             self.open_next();
         }
     }
 
     fn open_next(&mut self) {
-        self.shown = match self.waiting.first() {
+        self.shown_request = match self.waiting_requests.first() {
             Some(request) => ShownRequest::Asking(AskedRequest::open(request.clone())),
             None => ShownRequest::Idle,
         };
     }
 
     fn mark_answer(&mut self, file: &Path, answer: AnswerState) {
-        if let ShownRequest::Asking(asked) = &mut self.shown
-            && asked.request.file == file
+        if let ShownRequest::Asking(asked) = &mut self.shown_request
+            && asked.password_request.file == file
         {
-            asked.answer = answer;
+            asked.answer_state = answer;
         }
     }
 }

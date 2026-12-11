@@ -95,10 +95,10 @@ pub enum ConsoleMessage {
 
 pub struct ConsoleClaim {
     pub own_console: OwnConsole,
-    pub foreground: Foreground,
-    pub lending: Lending,
-    pub look: ConsoleLook,
-    pub refresh: Refresh,
+    pub foreground_state: Foreground,
+    pub console_lending: Lending,
+    pub console_look: ConsoleLook,
+    pub pending_refresh: Refresh,
 }
 
 impl Component for ConsoleClaim {
@@ -129,7 +129,7 @@ impl Component for ConsoleClaim {
             }
             ConsoleMessage::PromptChanged(prompt) => self.follow_console_prompt(prompt),
             ConsoleMessage::Drawn => {
-                self.refresh = Refresh::Steady;
+                self.pending_refresh = Refresh::Steady;
                 Vec::new()
             }
         }
@@ -146,21 +146,21 @@ impl ConsoleClaim {
     ) -> Self {
         Self {
             own_console,
-            foreground,
-            lending: match marker {
+            foreground_state: foreground,
+            console_lending: match marker {
                 MarkerPresence::Present => Lending::Lent,
                 MarkerPresence::Absent => Lending::Kept,
             },
-            look,
-            refresh: Refresh::Steady,
+            console_look: look,
+            pending_refresh: Refresh::Steady,
         }
     }
 
     fn follow_console_prompt(&mut self, prompt: ConsolePrompt) -> Vec<Command> {
         match prompt {
-            ConsolePrompt::Showing if self.foreground != Foreground::StayingBehind => {
+            ConsolePrompt::Showing if self.foreground_state != Foreground::StayingBehind => {
                 info!("another program is prompting on the console, stepping aside");
-                self.foreground = Foreground::StayingBehind;
+                self.foreground_state = Foreground::StayingBehind;
                 vec![Command::StepAside]
             }
             ConsolePrompt::Absent if self.foreground_move(0) == ForegroundMove::TakeForeground => {
@@ -171,12 +171,12 @@ impl ConsoleClaim {
     }
 
     pub fn request(&mut self, refresh: Refresh) {
-        self.refresh = self.refresh.max(refresh);
+        self.pending_refresh = self.pending_refresh.max(refresh);
     }
 
     #[must_use]
     pub fn own_terminal_switch(&self) -> OwnTerminalSwitch {
-        match (self.foreground, self.lending) {
+        match (self.foreground_state, self.console_lending) {
             (Foreground::Switching, Lending::Kept | Lending::Returned) => {
                 OwnTerminalSwitch::Pending
             }
@@ -187,7 +187,11 @@ impl ConsoleClaim {
 
     #[must_use]
     pub fn terminal_switched(&self, active: u16) -> TerminalSwitch {
-        match (self.own_console, self.foreground, self.lending) {
+        match (
+            self.own_console,
+            self.foreground_state,
+            self.console_lending,
+        ) {
             (
                 OwnConsole::Virtual(own) | OwnConsole::Hosted(own),
                 Foreground::Holding | Foreground::Switching,
@@ -198,7 +202,7 @@ impl ConsoleClaim {
     }
 
     pub fn own_terminal_placed(&mut self, placement: OwnTerminalPlacement) {
-        self.foreground = match (self.foreground, placement) {
+        self.foreground_state = match (self.foreground_state, placement) {
             (Foreground::StayingBehind, _) => Foreground::StayingBehind,
             (Foreground::Switching, OwnTerminalPlacement::InFront) => {
                 info!("the kernel switched to the own console");
@@ -214,7 +218,7 @@ impl ConsoleClaim {
     }
 
     fn marker_seen(&mut self, marker: MarkerPresence) {
-        self.lending = match (marker, self.lending) {
+        self.console_lending = match (marker, self.console_lending) {
             (MarkerPresence::Present, _) => Lending::Lent,
             (MarkerPresence::Absent, Lending::Lent) => {
                 self.request(Refresh::Repaint);
@@ -225,11 +229,11 @@ impl ConsoleClaim {
     }
 
     fn inspected(&mut self, kernel: KernelLevel, look: ConsoleLook) -> KernelLevel {
-        if self.lending == Lending::Lent {
+        if self.console_lending == Lending::Lent {
             return KernelLevel::Untouched;
         }
-        if look != self.look {
-            self.look = look;
+        if look != self.console_look {
+            self.console_look = look;
             self.request(Refresh::Repaint);
         }
         if kernel == KernelLevel::Raised {
@@ -240,7 +244,7 @@ impl ConsoleClaim {
 
     #[must_use]
     pub fn foreground_move(&self, prompts_elsewhere: usize) -> ForegroundMove {
-        match (self.foreground, self.own_console) {
+        match (self.foreground_state, self.own_console) {
             (Foreground::StayingBehind, OwnConsole::Virtual(_)) if prompts_elsewhere == 0 => {
                 ForegroundMove::TakeForeground
             }
@@ -251,7 +255,7 @@ impl ConsoleClaim {
     fn foreground_taken(&mut self, outcome: ForegroundOutcome) {
         if outcome == ForegroundOutcome::Taken {
             info!("password prompt answered, taking the console back");
-            self.foreground = Foreground::Switching;
+            self.foreground_state = Foreground::Switching;
             self.request(Refresh::Clear);
         }
     }

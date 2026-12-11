@@ -31,21 +31,21 @@ const TREE_DRAWING: [char; 4] = ['│', '├', '└', '─'];
 impl From<BootJobs> for BootWatch {
     fn from(boot: BootJobs) -> Self {
         Self {
-            boot: BootScreen::new(boot, Timing::default(), Duration::ZERO),
-            origin: ryzen_origin(),
-            colors: ColorSettings::default(),
-            scope: Scope::System,
-            prompt: Prompt::default(),
-            console: ConsoleClaim::new(
+            boot_screen: BootScreen::new(boot, Timing::default(), Duration::ZERO),
+            boot_origin: ryzen_origin(),
+            color_settings: ColorSettings::default(),
+            watch_scope: Scope::System,
+            password_prompt: Prompt::default(),
+            console_claim: ConsoleClaim::new(
                 OwnConsole::Virtual(BOOTVINE_TERMINAL),
                 Foreground::Holding,
                 MarkerPresence::Absent,
                 ConsoleLook {
-                    glyphs: Rc::new(classic_unicode_glyphs()),
-                    palette: ConsolePalette::Terminal,
+                    glyph_table: Rc::new(classic_unicode_glyphs()),
+                    console_palette: ConsolePalette::Terminal,
                 },
             ),
-            handover: Handover::Watching,
+            handover_state: Handover::Watching,
         }
     }
 }
@@ -58,12 +58,12 @@ impl BootWatch {
     }
 
     pub(super) fn drawn(&mut self, now: Duration, size: Size) -> Buffer {
-        self.boot.project(now);
+        self.boot_screen.project(now);
         let ScreenView::Boot(boot_view) = self.view(now) else {
             panic!("the model shows no boot screen");
         };
         let mut buffer = Buffer::empty(Rect::from((Position::ORIGIN, size)));
-        boot_view.paint(self.console.look.palette, &mut buffer);
+        boot_view.paint(self.console_claim.console_look.console_palette, &mut buffer);
         buffer
     }
 
@@ -99,9 +99,9 @@ impl BootWatch {
     }
 
     pub(super) fn on_console_with_font(mut self, covered: impl Fn(char) -> bool) -> Self {
-        self.console.look = ConsoleLook {
-            glyphs: Rc::new(Glyphs::fitting(covered)),
-            palette: ConsolePalette::SixteenColorVt,
+        self.console_claim.console_look = ConsoleLook {
+            glyph_table: Rc::new(Glyphs::fitting(covered)),
+            console_palette: ConsolePalette::SixteenColorVt,
         };
         self
     }

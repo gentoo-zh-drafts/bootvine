@@ -15,19 +15,19 @@ use super::{
 use crate::boot_model::{BootJobs, boot_origin::BootOrigin};
 
 pub struct ShellHandoverSummary<'a> {
-    pub state: &'a BootJobs,
-    pub look: ScreenLook,
-    pub now: Duration,
-    pub origin: &'a BootOrigin,
+    pub boot_jobs: &'a BootJobs,
+    pub screen_look: ScreenLook,
+    pub drawn_at: Duration,
+    pub boot_origin: &'a BootOrigin,
 }
 
 impl ShellHandoverSummary<'_> {
     fn stages(&self) -> Stages<'_> {
         Stages {
-            state: self.state,
-            now: self.now,
-            colors: &self.look.colors.stages,
-            glyphs: &self.look.glyphs,
+            state: self.boot_jobs,
+            now: self.drawn_at,
+            colors: &self.screen_look.resolved_colors.stages,
+            glyphs: &self.screen_look.glyph_table,
         }
     }
 
@@ -35,7 +35,7 @@ impl ShellHandoverSummary<'_> {
     pub fn height(&self) -> u16 {
         TEXT_ROW_HEIGHT
             + self.stages().height()
-            + failures_with_own_cause(self.state, &self.look).height()
+            + failures_with_own_cause(self.boot_jobs, &self.screen_look).height()
             + RULED_ROW_HEIGHT
     }
 }
@@ -49,7 +49,7 @@ impl Widget for ShellHandoverSummary<'_> {
     )]
     fn render(self, area: Rect, buf: &mut Buffer) {
         let stages = self.stages();
-        let failure_panel = failures_with_own_cause(self.state, &self.look);
+        let failure_panel = failures_with_own_cause(self.boot_jobs, &self.screen_look);
         let failure_height = failure_panel.height();
         let [header_area, stage_area, failure_area, footer_area] =
             area.layout(&Layout::vertical([
@@ -59,10 +59,10 @@ impl Widget for ShellHandoverSummary<'_> {
                 Length(RULED_ROW_HEIGHT),
             ]));
         Header {
-            origin: self.origin,
-            total: TotalTime::Shown(self.now.saturating_sub(self.state.origin)),
-            colors: &self.look.colors.header,
-            glyphs: &self.look.glyphs,
+            origin: self.boot_origin,
+            total: TotalTime::Shown(self.drawn_at.saturating_sub(self.boot_jobs.origin)),
+            colors: &self.screen_look.resolved_colors.header,
+            glyphs: &self.screen_look.glyph_table,
         }
         .render(header_area, buf);
         stages.render(stage_area, buf);
@@ -70,9 +70,9 @@ impl Widget for ShellHandoverSummary<'_> {
             failure_panel.render(failure_area, buf);
         }
         Footer {
-            tally: self.state.tally(),
-            colors: &self.look.colors.footer,
-            glyphs: &self.look.glyphs,
+            tally: self.boot_jobs.tally(),
+            colors: &self.screen_look.resolved_colors.footer,
+            glyphs: &self.screen_look.glyph_table,
         }
         .render(footer_area, buf);
     }

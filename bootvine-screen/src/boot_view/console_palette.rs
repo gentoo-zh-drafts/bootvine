@@ -18,8 +18,8 @@ pub enum ConsolePalette {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConsoleLook {
-    pub glyphs: Rc<Glyphs>,
-    pub palette: ConsolePalette,
+    pub glyph_table: Rc<Glyphs>,
+    pub console_palette: ConsolePalette,
 }
 
 impl ConsolePalette {

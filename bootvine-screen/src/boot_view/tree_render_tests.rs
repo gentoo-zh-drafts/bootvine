@@ -52,8 +52,8 @@ fn finished_units_linger_in_place_before_leaving() {
         ],
     ));
     model
-        .boot
-        .tracked
+        .boot_screen
+        .boot_jobs
         .finish_job(2, JobResult::Done, Duration::from_secs(3));
     let lingering = model.screen_text(Duration::from_secs(4), SCREEN);
     let screen = lingering.join("\n");

@@ -21,13 +21,13 @@ use crate::{
 };
 
 pub struct BootWatch {
-    pub boot: BootScreen,
-    pub origin: BootOrigin,
-    pub colors: ColorSettings,
-    pub scope: Scope,
-    pub prompt: Prompt,
-    pub console: ConsoleClaim,
-    pub handover: Handover,
+    pub boot_screen: BootScreen,
+    pub boot_origin: BootOrigin,
+    pub color_settings: ColorSettings,
+    pub watch_scope: Scope,
+    pub password_prompt: Prompt,
+    pub console_claim: ConsoleClaim,
+    pub handover_state: Handover,
 }
 
 #[derive(Debug)]
@@ -95,23 +95,23 @@ impl Component for BootWatch {
         match message {
             Message::Boot(changes) => self.follow_boot_changes(changes, now),
             Message::Tick => {
-                self.boot.update(BootScreenMessage::Tick, now);
+                self.boot_screen.update(BootScreenMessage::Tick, now);
                 Vec::new()
             }
             Message::KeyPressed(key) => self.press_key(key, now),
             Message::PasswordRequestsListed(listed) => self.follow_requests(listed, now),
             Message::TerminalActivated(active) => self.switch_terminal(active),
             Message::OriginRead(origin) => {
-                self.origin = origin;
+                self.boot_origin = origin;
                 Vec::new()
             }
             Message::ShellQueryAnswered(ShellStart::Starting) => {
                 info!("a shell is starting, leaving the failures above it");
-                self.handover.settle_for_shell(now);
+                self.handover_state.settle_for_shell(now);
                 self.finish_when_settled()
             }
             Message::ShellQueryAnswered(ShellStart::NotStarting) => {
-                self.handover = Handover::Ended(WatchEnding::ViewerLeft);
+                self.handover_state = Handover::Ended(WatchEnding::ViewerLeft);
                 Vec::new()
             }
             Message::DisplayManagerAnswered(display_manager) => {
@@ -119,11 +119,13 @@ impl Component for BootWatch {
             }
             Message::Terminated => self.terminate(),
             Message::Prompt(prompt_message) => {
-                self.prompt.update(prompt_message, now);
+                self.password_prompt.update(prompt_message, now);
                 Vec::new()
             }
-            Message::Console(console_message) => self.console.update(console_message, now),
-            Message::Handover(handover_message) => self.handover.update(handover_message, now),
+            Message::Console(console_message) => self.console_claim.update(console_message, now),
+            Message::Handover(handover_message) => {
+                self.handover_state.update(handover_message, now)
+            }
         }
     }
 }
@@ -133,29 +135,31 @@ impl Viewed for BootWatch {
 
     fn view(&self, now: Duration) -> ScreenView<'_> {
         let look = ScreenLook {
-            colors: self.colors.resolved(self.console.look.palette),
-            glyphs: Rc::clone(&self.console.look.glyphs),
+            resolved_colors: self
+                .color_settings
+                .resolved(self.console_claim.console_look.console_palette),
+            glyph_table: Rc::clone(&self.console_claim.console_look.glyph_table),
         };
-        match &self.handover {
+        match &self.handover_state {
             Handover::Ended(WatchEnding::ShellTookOver) => {
                 ScreenView::ShellSummary(ShellHandoverSummary {
-                    state: &self.boot.tracked,
-                    look,
-                    now,
-                    origin: &self.origin,
+                    boot_jobs: &self.boot_screen.boot_jobs,
+                    screen_look: look,
+                    drawn_at: now,
+                    boot_origin: &self.boot_origin,
                 })
             }
             Handover::Watching | Handover::HandingOver { .. }
-                if self.console.lending != Lending::Lent =>
+                if self.console_claim.console_lending != Lending::Lent =>
             {
                 ScreenView::Boot(BootView {
-                    state: &self.boot.tracked,
-                    projection: self.boot.projection(),
-                    look,
-                    timing: &self.boot.timing,
-                    now,
-                    origin: &self.origin,
-                    password_prompt: self.prompt.view(now),
+                    boot_jobs: &self.boot_screen.boot_jobs,
+                    boot_projection: self.boot_screen.boot_projection(),
+                    screen_look: look,
+                    screen_timing: &self.boot_screen.screen_timing,
+                    drawn_at: now,
+                    boot_origin: &self.boot_origin,
+                    password_prompt: self.password_prompt.view(now),
                 })
             }
             Handover::Watching
@@ -170,28 +174,34 @@ impl BootWatch {
     #[must_use]
     pub fn subscriptions(&self) -> Vec<Subscription> {
         let animating = matches!(
-            self.handover,
+            self.handover_state,
             Handover::Watching | Handover::HandingOver { .. }
-        ) && self.console.lending != Lending::Lent
-            && self.boot.tracked.progress() == BootProgress::InProgress;
-        self.prompt
+        ) && self.console_claim.console_lending != Lending::Lent
+            && self.boot_screen.boot_jobs.progress() == BootProgress::InProgress;
+        self.password_prompt
             .subscriptions()
             .chain(animating.then_some(Subscription::FrameTicks))
-            .chain(self.handover.subscriptions())
+            .chain(self.handover_state.subscriptions())
             .collect()
     }
 
     fn follow_boot_changes(&mut self, changes: Vec<BootChange>, now: Duration) -> Vec<Command> {
-        let origin = match self.boot.update(BootScreenMessage::Changed(changes), now) {
+        let origin = match self
+            .boot_screen
+            .update(BootScreenMessage::Changed(changes), now)
+        {
             PhaseChange::Entered(_) => Some(Command::ReadOrigin),
             PhaseChange::Unchanged => None,
         };
-        let pending_switch = match self.console.own_terminal_switch() {
+        let pending_switch = match self.console_claim.own_terminal_switch() {
             OwnTerminalSwitch::Pending => Some(Command::ActivateOwnTerminal),
             OwnTerminalSwitch::Settled => None,
         };
-        self.handover
-            .follow_boot(&self.boot.tracked, &self.boot.timing, now);
+        self.handover_state.follow_boot(
+            &self.boot_screen.boot_jobs,
+            &self.boot_screen.screen_timing,
+            now,
+        );
         origin
             .into_iter()
             .chain(pending_switch)
@@ -201,19 +211,22 @@ impl BootWatch {
     }
 
     fn finish_when_settled(&mut self) -> Vec<Command> {
-        if matches!(self.handover, Handover::SettlingForShell { .. })
-            && self.boot.tracked.shell_readiness() == ShellReadiness::Settled
+        if matches!(self.handover_state, Handover::SettlingForShell { .. })
+            && self.boot_screen.boot_jobs.shell_readiness() == ShellReadiness::Settled
         {
-            self.handover = Handover::Ended(WatchEnding::ShellTookOver);
+            self.handover_state = Handover::Ended(WatchEnding::ShellTookOver);
             return vec![Command::StayInFront];
         }
         Vec::new()
     }
 
     fn press_key(&mut self, key: KeyPress, now: Duration) -> Vec<Command> {
-        match self.prompt.update(PromptMessage::KeyPressed(key), now) {
+        match self
+            .password_prompt
+            .update(PromptMessage::KeyPressed(key), now)
+        {
             PromptAction::Quit => {
-                self.handover = Handover::Ended(WatchEnding::ViewerLeft);
+                self.handover_state = Handover::Ended(WatchEnding::ViewerLeft);
                 Vec::new()
             }
             PromptAction::Submitted {
@@ -231,15 +244,15 @@ impl BootWatch {
     }
 
     fn follow_requests(&mut self, listed: Vec<PasswordRequest>, now: Duration) -> Vec<Command> {
-        if self.scope != Scope::System {
+        if self.watch_scope != Scope::System {
             return Vec::new();
         }
-        let foreground_move = self.console.foreground_move(listed.len());
-        let prompt_message = match self.console.foreground {
+        let foreground_move = self.console_claim.foreground_move(listed.len());
+        let prompt_message = match self.console_claim.foreground_state {
             Foreground::Holding | Foreground::Switching => PromptMessage::RequestsListed(listed),
             Foreground::StayingBehind => PromptMessage::RequestsHidden(listed),
         };
-        self.prompt.update(prompt_message, now);
+        self.password_prompt.update(prompt_message, now);
         match foreground_move {
             ForegroundMove::TakeForeground => vec![Command::TakeForeground],
             ForegroundMove::Stay => Vec::new(),
@@ -248,21 +261,21 @@ impl BootWatch {
 
     fn leave_console_to_another_program(&mut self) -> Vec<Command> {
         info!("another program took the console, leaving it there");
-        self.console.foreground = Foreground::StayingBehind;
-        self.handover = Handover::Ended(WatchEnding::BootCompleted);
+        self.console_claim.foreground_state = Foreground::StayingBehind;
+        self.handover_state = Handover::Ended(WatchEnding::BootCompleted);
         vec![Command::StayInFront]
     }
 
     fn switch_terminal(&mut self, active: u16) -> Vec<Command> {
-        if self.console.own_console == OwnConsole::Virtual(active) {
-            self.console
+        if self.console_claim.own_console == OwnConsole::Virtual(active) {
+            self.console_claim
                 .own_terminal_placed(OwnTerminalPlacement::InFront);
             return Vec::new();
         }
-        if self.console.terminal_switched(active) == TerminalSwitch::Ignored {
+        if self.console_claim.terminal_switched(active) == TerminalSwitch::Ignored {
             return Vec::new();
         }
-        match self.handover {
+        match self.handover_state {
             Handover::Watching => vec![Command::AskDisplayManagerState],
             Handover::HandingOver { .. } => self.leave_console_to_another_program(),
             Handover::SettlingForShell { .. } | Handover::Ended(_) => Vec::new(),
@@ -271,7 +284,7 @@ impl BootWatch {
 
     fn display_manager_answered(&mut self, display_manager: DisplayManager) -> Vec<Command> {
         if !matches!(
-            self.handover,
+            self.handover_state,
             Handover::Watching | Handover::HandingOver { .. }
         ) {
             return Vec::new();
@@ -279,24 +292,24 @@ impl BootWatch {
         match display_manager {
             DisplayManager::Running => self.leave_console_to_another_program(),
             DisplayManager::NotRunning => {
-                self.console.request(Refresh::Repaint);
+                self.console_claim.request(Refresh::Repaint);
                 vec![Command::ActivateOwnTerminal]
             }
         }
     }
 
     fn terminate(&mut self) -> Vec<Command> {
-        if self.scope == Scope::System
-            && self.console.foreground != Foreground::StayingBehind
-            && matches!(self.console.own_console, OwnConsole::Virtual(_))
+        if self.watch_scope == Scope::System
+            && self.console_claim.foreground_state != Foreground::StayingBehind
+            && matches!(self.console_claim.own_console, OwnConsole::Virtual(_))
             && matches!(
-                self.handover,
+                self.handover_state,
                 Handover::Watching | Handover::HandingOver { .. }
             )
         {
             return vec![Command::AskShellStarting];
         }
-        self.handover = Handover::Ended(WatchEnding::ViewerLeft);
+        self.handover_state = Handover::Ended(WatchEnding::ViewerLeft);
         Vec::new()
     }
 }

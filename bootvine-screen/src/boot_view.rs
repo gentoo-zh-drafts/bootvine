@@ -70,18 +70,18 @@ const WHOLE_UNITS: SpanPrinter = SpanPrinter::new()
     .spacing(Spacing::None);
 
 pub struct BootView<'a> {
-    pub state: &'a BootJobs,
-    pub projection: &'a BootProjection,
-    pub timing: &'a Timing,
-    pub look: ScreenLook,
-    pub now: Duration,
-    pub origin: &'a BootOrigin,
+    pub boot_jobs: &'a BootJobs,
+    pub boot_projection: &'a BootProjection,
+    pub screen_timing: &'a Timing,
+    pub screen_look: ScreenLook,
+    pub drawn_at: Duration,
+    pub boot_origin: &'a BootOrigin,
     pub password_prompt: ShownPrompt<'a>,
 }
 
 pub struct ScreenLook {
-    pub colors: ResolvedColors,
-    pub glyphs: Rc<Glyphs>,
+    pub resolved_colors: ResolvedColors,
+    pub glyph_table: Rc<Glyphs>,
 }
 
 fn failures_with_own_cause<'a>(state: &'a BootJobs, look: &'a ScreenLook) -> FailurePanel<'a> {
@@ -92,8 +92,8 @@ fn failures_with_own_cause<'a>(state: &'a BootJobs, look: &'a ScreenLook) -> Fai
             .rev()
             .filter(|failed| failed.kind != FailureKind::DependencyFailed)
             .collect(),
-        colors: &look.colors.failures,
-        glyphs: &look.glyphs,
+        colors: &look.resolved_colors.failures,
+        glyphs: &look.glyph_table,
     }
 }
 
@@ -126,27 +126,27 @@ impl BootView<'_> {
             .collect();
         running.sort_by_key(|run| run.since);
         Timeline {
-            origin: self.state.origin,
-            now: self.now,
+            origin: self.boot_jobs.origin,
+            now: self.drawn_at,
             root_switches: self
-                .state
+                .boot_jobs
                 .finished_stages
                 .iter()
                 .map(|stage| stage.reached_at)
                 .collect(),
-            milestones: &self.projection.milestones,
+            milestones: &self.boot_projection.milestones,
             finished: self
-                .state
+                .boot_jobs
                 .finished_runs
                 .iter()
                 .filter(|run| {
                     run.finished_at.saturating_sub(run.started_at)
-                        >= self.timing.hide_runs_shorter_than
+                        >= self.screen_timing.hide_runs_shorter_than
                 })
                 .collect(),
             running,
-            colors: &self.look.colors.timeline,
-            glyphs: &self.look.glyphs,
+            colors: &self.screen_look.resolved_colors.timeline,
+            glyphs: &self.screen_look.glyph_table,
         }
     }
 }
@@ -159,31 +159,31 @@ impl Widget for BootView<'_> {
                   blank the console"
     )]
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let forest = &self.projection.forest;
+        let forest = &self.boot_projection.forest;
         let all_rows = flatten_forest(forest.clone());
         let pending_count = all_rows.len();
         let header = Header {
-            origin: self.origin,
-            total: if self.state.finished_stages.is_empty() {
+            origin: self.boot_origin,
+            total: if self.boot_jobs.finished_stages.is_empty() {
                 TotalTime::Hidden
             } else {
-                TotalTime::Shown(self.now.saturating_sub(self.state.origin))
+                TotalTime::Shown(self.drawn_at.saturating_sub(self.boot_jobs.origin))
             },
-            colors: &self.look.colors.header,
-            glyphs: &self.look.glyphs,
+            colors: &self.screen_look.resolved_colors.header,
+            glyphs: &self.screen_look.glyph_table,
         };
         let stages = Stages {
-            state: self.state,
-            now: self.now,
-            colors: &self.look.colors.stages,
-            glyphs: &self.look.glyphs,
+            state: self.boot_jobs,
+            now: self.drawn_at,
+            colors: &self.screen_look.resolved_colors.stages,
+            glyphs: &self.screen_look.glyph_table,
         };
         let timeline = self.timeline(&all_rows);
-        let failure_panel = failures_with_own_cause(self.state, &self.look);
+        let failure_panel = failures_with_own_cause(self.boot_jobs, &self.screen_look);
         let footer = Footer {
-            tally: self.state.tally(),
-            colors: &self.look.colors.footer,
-            glyphs: &self.look.glyphs,
+            tally: self.boot_jobs.tally(),
+            colors: &self.screen_look.resolved_colors.footer,
+            glyphs: &self.screen_look.glyph_table,
         };
         let [header_area, stage_area, body_area, footer_area] = area.layout(&Layout::vertical([
             Length(TEXT_ROW_HEIGHT),
@@ -210,10 +210,10 @@ impl Widget for BootView<'_> {
             phase: stages.current_phase(),
             rows: &rows,
             hidden: pending_count - shown_units(&rows),
-            now: self.now,
-            hide_runs_shorter_than: self.timing.hide_runs_shorter_than,
-            colors: &self.look.colors.tree,
-            glyphs: &self.look.glyphs,
+            now: self.drawn_at,
+            hide_runs_shorter_than: self.screen_timing.hide_runs_shorter_than,
+            colors: &self.screen_look.resolved_colors.tree,
+            glyphs: &self.screen_look.glyph_table,
         };
         let tree_height = tree.height().min(heights.tree);
 
@@ -237,8 +237,8 @@ impl Widget for BootView<'_> {
         if let ShownPrompt::Asking(asking) = &self.password_prompt {
             PasswordPopup {
                 asking,
-                colors: &self.look.colors.password,
-                glyphs: &self.look.glyphs,
+                colors: &self.screen_look.resolved_colors.password,
+                glyphs: &self.screen_look.glyph_table,
             }
             .render(area, buf);
         }

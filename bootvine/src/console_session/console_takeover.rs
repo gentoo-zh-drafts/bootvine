@@ -148,14 +148,14 @@ pub(super) fn console_look(terminal: StdinTerminal, hosted_look: ConsoleLook) ->
     };
     match loaded_font().expect("the font of bootvine's own virtual console is readable") {
         ConsoleFont::Mapped(font) => ConsoleLook {
-            glyphs: Rc::new(Glyphs::fitting(|symbol| {
+            glyph_table: Rc::new(Glyphs::fitting(|symbol| {
                 symbol.is_ascii() || font.characters.contains(&symbol)
             })),
-            palette: font.palette,
+            console_palette: font.palette,
         },
         ConsoleFont::Unmapped => ConsoleLook {
-            glyphs: Rc::new(Glyphs::default()),
-            palette: ConsolePalette::SixteenColorVt,
+            glyph_table: Rc::new(Glyphs::default()),
+            console_palette: ConsolePalette::SixteenColorVt,
         },
     }
 }

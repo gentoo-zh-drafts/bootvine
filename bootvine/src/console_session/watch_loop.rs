@@ -111,7 +111,7 @@ where
     outcome?;
     restored?;
     print_shell_summary(&model, runtime.now())?;
-    match mem::replace(&mut model.handover, Handover::Watching) {
+    match mem::replace(&mut model.handover_state, Handover::Watching) {
         Handover::Ended(WatchEnding::BootCompleted) => Ok(StatusRelease::AtShutdown),
         Handover::Ended(WatchEnding::ViewerLeft | WatchEnding::ShellTookOver) => {
             Ok(StatusRelease::Immediately)

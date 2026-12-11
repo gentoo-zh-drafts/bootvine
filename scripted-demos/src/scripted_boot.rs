@@ -641,14 +641,14 @@ impl DemoFont {
     fn console_look(self) -> ConsoleLook {
         match self {
             Self::NerdFont => ConsoleLook {
-                glyphs: Rc::new(Glyphs::fitting(|_| true)),
-                palette: ConsolePalette::TrueColorTerminal,
+                glyph_table: Rc::new(Glyphs::fitting(|_| true)),
+                console_palette: ConsolePalette::TrueColorTerminal,
             },
             Self::TerminusConsole => ConsoleLook {
-                glyphs: Rc::new(Glyphs::fitting(|symbol| {
+                glyph_table: Rc::new(Glyphs::fitting(|symbol| {
                     symbol.is_ascii() || TERMINUS_CONSOLE_GLYPHS.contains(symbol)
                 })),
-                palette: ConsolePalette::SixteenColorVt,
+                console_palette: ConsolePalette::SixteenColorVt,
             },
         }
     }
@@ -665,7 +665,7 @@ async fn play_scenario(
         .into_iter()
         .for_each(|change| boot.update(change));
     let mut model = BootWatch {
-        boot: BootScreen::new(
+        boot_screen: BootScreen::new(
             boot,
             Timing {
                 keep_final_frame_for: FINAL_FRAME,
@@ -673,17 +673,17 @@ async fn play_scenario(
             },
             Duration::ZERO,
         ),
-        origin: demo_origin(),
-        colors: ColorSettings::default(),
-        scope: Scope::System,
-        prompt: Prompt::default(),
-        console: ConsoleClaim::new(
+        boot_origin: demo_origin(),
+        color_settings: ColorSettings::default(),
+        watch_scope: Scope::System,
+        password_prompt: Prompt::default(),
+        console_claim: ConsoleClaim::new(
             OwnConsole::Elsewhere,
             Foreground::Holding,
             MarkerPresence::Absent,
             DemoFont::from_arguments().console_look(),
         ),
-        handover: Handover::Watching,
+        handover_state: Handover::Watching,
     };
     let mut runtime = DemoRuntime {
         boot: Rc::new(RefCell::new(DemoBoot {
