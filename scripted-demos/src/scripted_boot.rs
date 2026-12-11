@@ -18,8 +18,9 @@ use bootvine::console_session::{
 };
 use bootvine_screen::{
     boot_model::{
-        ActiveState, Activity, BootChange, BootJobs, FailureCause, JobKind, JobResult, Phase,
-        Scope, TimeLimit, TransitionTime, UnitDescription, UnitFacts, UnitTimeouts,
+        ActiveState, Activity, BootChange, BootJobs, FailureCause, JobKind, JobResult,
+        JournalExcerpt, Phase, Scope, TimeLimit, TransitionTime, UnitDescription, UnitFacts,
+        UnitTimeouts,
         boot_origin::{BootOrigin, OriginDetail},
     },
     boot_view::console_palette::{ConsoleLook, ConsolePalette},
@@ -179,7 +180,9 @@ impl ScriptedJob {
             unit: self.step.unit.to_owned(),
             cause: FailureCause {
                 reason: failure.reason.to_owned(),
-                log_lines: failure.log_lines.iter().map(ToString::to_string).collect(),
+                journal_excerpt: JournalExcerpt::Lines(
+                    failure.log_lines.iter().map(ToString::to_string).collect(),
+                ),
             },
         })
     }

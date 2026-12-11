@@ -5,7 +5,6 @@ use std::{
 };
 
 use sdjournal::{EntryRef, Journal, JournalConfig, LiveJournal, LiveSubscription, SdJournalError};
-use tracing::warn;
 
 use crate::bootvine_runs::RunRecordError;
 
@@ -51,11 +50,12 @@ enum JournalGrowth {
     DeadlinePassed,
 }
 
-pub(crate) fn settled_unit_messages(unit: &str, wanted: usize, patience: Duration) -> Vec<String> {
-    read_settled_messages(unit, wanted, Instant::now() + patience).unwrap_or_else(|error| {
-        warn!(unit = %unit, error = %error, "could not read the journal of the unit");
-        Vec::new()
-    })
+pub(crate) fn settled_unit_messages(
+    unit: &str,
+    wanted: usize,
+    patience: Duration,
+) -> Result<Vec<String>, JournalReadError> {
+    read_settled_messages(unit, wanted, Instant::now() + patience)
 }
 
 fn read_settled_messages(

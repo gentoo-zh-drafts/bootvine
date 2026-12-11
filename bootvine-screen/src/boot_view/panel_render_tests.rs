@@ -8,8 +8,8 @@ use ratatui_core::{
 use super::screen_render_fixtures::{SCREEN, boot_in_progress};
 use crate::{
     boot_model::{
-        ActiveState, Activity, BootChange, BootJobs, FailureCause, JobKind, JobResult, Phase,
-        RunEnding, TimeLimit, TransitionTime, UnitTimeouts,
+        ActiveState, Activity, BootChange, BootJobs, FailureCause, JobKind, JobResult,
+        JournalExcerpt, Phase, RunEnding, TimeLimit, TransitionTime, UnitTimeouts,
     },
     boot_test_fixtures::{
         HANDOFF_UNIT, activating, facts, nested_boot_sample, queue_unit, queued_boot, running,
@@ -550,13 +550,41 @@ fn explained_nvidia_failure() -> BootJobs {
         "nvidia-powerd.service",
         FailureCause {
             reason: "exited with status 1".to_owned(),
-            log_lines: vec![
+            journal_excerpt: JournalExcerpt::Lines(vec![
                 "ERROR! Failed to get system power limits".to_owned(),
                 "giving up".to_owned(),
-            ],
+            ]),
         },
     );
     state
+}
+
+#[test]
+fn a_failure_whose_journal_cannot_be_read_says_so() {
+    let mut state = boot_in_progress();
+    state.explain_failure(
+        "nvidia-powerd.service",
+        FailureCause {
+            reason: "exited with status 1".to_owned(),
+            journal_excerpt: JournalExcerpt::Unreadable,
+        },
+    );
+    let lines =
+        BootWatch::from(state).screen_text(Duration::from_millis(12_400), Size::new(110, 30));
+    let screen = lines.join("\n");
+    let failures = lines
+        .iter()
+        .position(|line| line.starts_with("─ Failures "))
+        .expect("failure panel");
+    assert!(
+        lines[failures + 1].starts_with("× nvidia-powerd  exited with status 1"),
+        "{screen}"
+    );
+    assert_eq!(
+        lines[failures + 2].trim(),
+        "the journal of this unit could not be read",
+        "{screen}"
+    );
 }
 
 #[test]

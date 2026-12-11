@@ -108,7 +108,13 @@ pub enum FailureKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FailureCause {
     pub reason: String,
-    pub log_lines: Vec<String>,
+    pub journal_excerpt: JournalExcerpt,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum JournalExcerpt {
+    Lines(Vec<String>),
+    Unreadable,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

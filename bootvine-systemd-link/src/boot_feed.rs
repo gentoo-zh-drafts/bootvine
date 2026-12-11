@@ -8,8 +8,8 @@ use std::{
 };
 
 use bootvine_screen::boot_model::{
-    ActiveState, Activity, BootChange, BootProgress, FailureCause, JobKind, JobResult, Phase,
-    RootRequest, Scope, UnitDescription, UnitFacts, UnitTimeouts,
+    ActiveState, Activity, BootChange, BootProgress, FailureCause, JobKind, JobResult,
+    JournalExcerpt, Phase, RootRequest, Scope, UnitDescription, UnitFacts, UnitTimeouts,
 };
 use futures::{FutureExt, Stream, StreamExt, future::select, stream, stream::FuturesUnordered};
 use rustix::io::Errno;
@@ -125,10 +125,19 @@ pub(crate) type FeedBatch = Result<Vec<BootChange>, LinkError>;
 
 fn spawn_explanation(unit: String, reason: String) -> JoinHandle<BootChange> {
     spawn_blocking(move || {
-        let log_lines = settled_unit_messages(&unit, LOG_LINES_KEPT, JOURNAL_SETTLING_PATIENCE);
+        let journal_excerpt =
+            settled_unit_messages(&unit, LOG_LINES_KEPT, JOURNAL_SETTLING_PATIENCE)
+                .inspect_err(|error| {
+                    warn!(unit = %unit, error = %error, "could not read the journal of the unit");
+                })
+                .ok()
+                .map_or(JournalExcerpt::Unreadable, JournalExcerpt::Lines);
         BootChange::ExplainFailure {
             unit,
-            cause: FailureCause { reason, log_lines },
+            cause: FailureCause {
+                reason,
+                journal_excerpt,
+            },
         }
     })
 }
