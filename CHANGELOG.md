@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0](https://codeberg.org/wvhulle/bootvine/compare/v0.3.0...v0.4.0) - 2026-12-11
+
+### Added
+
+- [**breaking**] open libfontconfig from BOOTVINE_FONTCONFIG_LIBRARY and stop on a broken terminal font
+- [**breaking**] return service manager errors instead of falling back
+
+### Changed
+
+- [**breaking**] split the screen state into components that update and view themselves
+- share the glyph table and pass it with the colors as the screen look
+- name the fields of the screen components after what they hold
+- build the boot tree from stage and unit nodes
+- describe health findings as typed facts instead of text
+- [**breaking**] install, uninstall and check health through the service manager
+
+### Fixed
+
+- [**breaking**] stop on a config file that cannot be read
+- propagate cleanup errors and keep the cause when both fail
+- [**breaking**] fail on unexpected systemd connection errors and guard the conventions
+
+### Testing
+
+- check what users see instead of internals
+
 ## [0.3.0](https://codeberg.org/wvhulle/bootvine/compare/v0.2.0...v0.3.0) - 2026-12-06
 
 ### Added

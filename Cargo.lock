@@ -128,7 +128,7 @@ dependencies = [
 
 [[package]]
 name = "bootvine"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bootvine-openrc-link",
  "bootvine-screen",
@@ -153,7 +153,7 @@ dependencies = [
 
 [[package]]
 name = "bootvine-openrc-link"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "bootvine-screen",
  "futures",
@@ -166,7 +166,7 @@ dependencies = [
 
 [[package]]
 name = "bootvine-screen"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "futures-core",
  "heck",
@@ -185,7 +185,7 @@ dependencies = [
 
 [[package]]
 name = "bootvine-systemd-link"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "bootvine-screen",
  "futures",
