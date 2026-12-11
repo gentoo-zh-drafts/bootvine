@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0](https://codeberg.org/wvhulle/bootvine/compare/v0.2.0...v0.3.0) - 2026-12-06
+
+### Added
+
+- pick the kmscon font files for the initrd with bootvine copy-font-files
+- [**breaking**] colour the screen with base16 themes through semantic colour names
+
+### Fixed
+
+- stop debug builds from panicking on the flag-only arguments
+- log panics to the journal, also under kmscon
+
+### Testing
+
+- remove tests that cannot fail or repeat another test
+
 ## [0.2.0](https://codeberg.org/wvhulle/bootvine/compare/v0.1.7...v0.2.0) - 2026-12-02
 
 ### Changed
