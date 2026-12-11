@@ -111,7 +111,7 @@ where
     let restored = ratatui::try_restore();
     match outcome {
         Err(cause) => {
-            let _restored = restored
+            restored
                 .inspect_err(|error| {
                     warn!(error = %error, "could not restore the terminal after the watch failed");
                 })

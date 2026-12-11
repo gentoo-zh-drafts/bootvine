@@ -160,17 +160,10 @@ struct BootTracker {
     pending_journal_reads: FuturesUnordered<JoinHandle<BootChange>>,
 }
 
-async fn reconnect_opportunity(socket_directory: io::Result<DirectoryWatch>) {
-    let backstop = pin!(sleep(RECONNECT_BACKSTOP));
-    match socket_directory.and_then(directory_changes) {
-        Ok(changes) => {
-            select(pin!(changes).next(), backstop).await;
-        }
-        Err(error) => {
-            debug!(error = %error, "cannot watch for the private socket, waiting instead");
-            backstop.await;
-        }
-    }
+async fn reconnect_opportunity(socket_directory: io::Result<DirectoryWatch>) -> io::Result<()> {
+    let changes = directory_changes(socket_directory?)?;
+    select(pin!(changes).next(), pin!(sleep(RECONNECT_BACKSTOP))).await;
+    Ok(())
 }
 
 struct BusFeed {
@@ -216,9 +209,10 @@ impl BusFeed {
                         changes.extend(self.tracker.finished_journal_reads());
                         connected_inputs(changes)
                     }
+                    Err(LinkFailure::Disconnected) => self.lose_connection(),
                     Err(error) => {
-                        warn!(error = %error, "lost the connection to systemd");
-                        self.lose_connection()
+                        self.link = Link::Finished;
+                        vec![Err(error.into())]
                     }
                 })
             }
@@ -244,8 +238,13 @@ impl BusFeed {
             Ok(changes) => vec![Ok(changes)],
             Err(error) if Instant::now() < deadline => {
                 debug!(error = %error, "systemd is not reachable yet, trying again");
-                reconnect_opportunity(socket_directory).await;
-                Vec::new()
+                match reconnect_opportunity(socket_directory).await {
+                    Ok(()) => Vec::new(),
+                    Err(watch_error) => {
+                        self.link = Link::Finished;
+                        vec![Err(LinkFailure::SocketWatch(watch_error).into())]
+                    }
+                }
             }
             Err(error) => {
                 self.link = Link::Finished;

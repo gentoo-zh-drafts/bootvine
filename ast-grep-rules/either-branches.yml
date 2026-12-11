@@ -1,0 +1,15 @@
+id: either-branches
+language: rust
+severity: error
+message: "Either makes two outcomes look equally important."
+note: "Name the outcomes in an enum, or merge the branches with stream::once(..).try_flatten() or stream::iter(option).flatten()."
+files:
+  - "*/src/**/*.rs"
+rule:
+  any:
+    - kind: type_identifier
+      regex: ^Either$
+    - kind: identifier
+      regex: ^Either$
+    - kind: field_identifier
+      regex: ^(left|right)_(stream|future)$

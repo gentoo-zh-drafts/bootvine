@@ -1,6 +1,7 @@
 use std::{
     fmt::{self, Display, Formatter},
     future::Future,
+    io::ErrorKind,
     iter, mem,
     num::NonZeroUsize,
     pin::pin,
@@ -11,7 +12,6 @@ use bootvine_screen::boot_model::{Activity, BootProgress, JobKind, JobResult, Sc
 use futures::{FutureExt, Stream, StreamExt, future::select};
 use serde::{Deserialize, Serialize};
 use tokio::{net::UnixStream, time::timeout};
-use tracing::info;
 use zbus::{
     Connection, DynamicType, MatchRule, Message, MessageStream, OwnedObjectPath, OwnedVariant,
     Type, connection::Builder as ConnectionBuilder, message::Type as MessageType,
@@ -181,17 +181,20 @@ impl BusConnection {
     pub(crate) async fn open(scope: Scope) -> Result<Self, LinkFailure> {
         let (connection, transport) = match scope {
             Scope::System => match private_socket_connection().await {
-                Ok(connection) => (connection, BusTransport::PrivateSocket),
-                Err(unavailable) => {
-                    info!(
-                        error = %unavailable,
-                        "the private socket of systemd is unavailable, using the bus"
-                    );
+                Err(LinkFailure::PrivateSocket(unavailable))
+                    if matches!(
+                        unavailable.kind(),
+                        ErrorKind::NotFound
+                            | ErrorKind::ConnectionRefused
+                            | ErrorKind::PermissionDenied
+                    ) =>
+                {
                     (
                         ConnectionBuilder::system().build().await?,
                         BusTransport::MessageBus,
                     )
                 }
+                connected => (connected?, BusTransport::PrivateSocket),
             },
             Scope::User => (
                 ConnectionBuilder::session().build().await?,

@@ -1,0 +1,84 @@
+id: logged-fallback
+language: rust
+severity: error
+message: "Logging an error and carrying on hides it from the caller."
+note: "Pass the error on with ?, match the expected error kind as a named outcome, or drop it deliberately with inspect_err(..).ok()."
+files:
+  - "*/src/**/*.rs"
+ignores:
+  - "**/*_tests.rs"
+utils:
+  log-call:
+    kind: macro_invocation
+    has:
+      field: macro
+      any:
+        - pattern: trace
+        - pattern: debug
+        - pattern: info
+        - pattern: warn
+        - pattern: error
+        - pattern: tracing::$LEVEL
+    not:
+      inside:
+        pattern: $LOGGED.inspect_err($$$)
+        stopBy: end
+  logging-body:
+    has:
+      matches: log-call
+      stopBy: end
+rule:
+  any:
+    - kind: match_arm
+      all:
+        - has:
+            field: pattern
+            kind: match_pattern
+            all:
+              - pattern:
+                  context: "match x { Err($ERROR) => {} }"
+                  selector: match_pattern
+              - not:
+                  has:
+                    field: condition
+                    pattern: $GUARD
+        - has:
+            field: value
+            any:
+              - matches: log-call
+              - matches: logging-body
+    - all:
+        - pattern: $RESULT.unwrap_or_else($HANDLER)
+        - has:
+            field: arguments
+            has:
+              kind: closure_expression
+              has:
+                field: body
+                any:
+                  - matches: log-call
+                  - matches: logging-body
+    - all:
+        - kind: if_expression
+        - has:
+            field: condition
+            kind: let_condition
+            has:
+              field: pattern
+              pattern:
+                context: "match x { Err($ERROR) => {} }"
+                selector: tuple_struct_pattern
+        - has:
+            field: consequence
+            matches: logging-body
+        - not:
+            inside:
+              kind: impl_item
+              has:
+                field: trait
+                kind: type_identifier
+                regex: ^Drop$
+              stopBy: end
+constraints:
+  ERROR:
+    kind: identifier

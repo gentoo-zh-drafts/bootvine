@@ -1,5 +1,8 @@
 id: ad-hoc-constructor
 valid:
   - "impl From<Reading> for State { fn from(reading: Reading) -> Self { Self } }"
+  - "fn offset_rows(rows: u16) -> u16 { rows }"
 invalid:
   - "impl State { fn of(reading: Reading) -> Self { Self } }"
+  - "fn width_of(label: &str) -> usize { label.len() }"
+  - "impl Tree { fn of_units(units: &[Unit]) -> Self { Self } }"

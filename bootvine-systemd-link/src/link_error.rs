@@ -1,4 +1,7 @@
-use std::{convert::Infallible, io};
+use std::{
+    convert::Infallible,
+    io::{self, ErrorKind},
+};
 
 use rustix::io::Errno;
 use tokio::time::error::Elapsed;
@@ -21,6 +24,8 @@ pub(crate) enum LinkFailure {
     PrivateSocket(io::Error),
     #[error("the service manager closed the connection")]
     Disconnected,
+    #[error("watching for the private socket of systemd: {0}")]
+    SocketWatch(io::Error),
     #[error("the service manager did not answer in time")]
     CallTimedOut,
     #[error("entering the new root: {0}")]
@@ -44,9 +49,17 @@ impl From<zbus::Error> for LinkFailure {
             zbus::Error::FDO(standard_error) => Some(standard_error.name().to_string()),
             _ => None,
         };
+        let closed = match &error {
+            zbus::Error::InputOutput(io_error) => matches!(
+                io_error.kind(),
+                ErrorKind::BrokenPipe | ErrorKind::ConnectionReset | ErrorKind::UnexpectedEof
+            ),
+            _ => false,
+        };
         match refusal.as_deref() {
             Some(NO_SUCH_UNIT) => Self::NoSuchUnit,
             Some(UNKNOWN_OBJECT) => Self::UnknownObject,
+            _ if closed => Self::Disconnected,
             _ => Self::Bus(error),
         }
     }

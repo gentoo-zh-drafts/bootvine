@@ -1,0 +1,7 @@
+id: scaled-duration-unit
+valid:
+  - "const SETTLE: Duration = Duration::from_millis(250);"
+  - "fn doubled(width: u16) -> u16 { 2 * width }"
+invalid:
+  - "fn settle() -> Duration { 250 * MS }"
+  - "fn backstop() -> Duration { 3 * SECOND }"

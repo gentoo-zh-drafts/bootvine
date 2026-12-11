@@ -1,0 +1,15 @@
+id: model-in-name
+language: rust
+severity: error
+message: "Model in a type name says nothing; the Component trait already marks a model."
+note: "Name the type after what it holds, such as BootJobs or BootWatch."
+files:
+  - "*/src/**/*.rs"
+rule:
+  kind: type_identifier
+  regex: Model
+  any:
+    - inside:
+        kind: struct_item
+    - inside:
+        kind: enum_item

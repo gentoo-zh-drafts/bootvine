@@ -1,0 +1,17 @@
+id: named-discard
+language: rust
+severity: error
+message: "Binding a dropped result to an underscore name hides that it is dropped."
+note: "Write the deliberate drop as a statement: result.inspect_err(..).ok();"
+files:
+  - "*/src/**/*.rs"
+rule:
+  kind: let_declaration
+  all:
+    - has:
+        field: pattern
+        kind: identifier
+        regex: ^_
+    - has:
+        field: value
+        pattern: $RESULT.ok()

@@ -1,0 +1,14 @@
+id: scaled-duration-unit
+language: rust
+severity: error
+message: "Multiplying a unit constant hides the duration it stands for."
+note: "Write the Duration directly, such as Duration::from_millis(250)."
+files:
+  - "*/src/**/*.rs"
+rule:
+  kind: binary_expression
+  pattern: $COUNT * $UNIT
+constraints:
+  UNIT:
+    kind: identifier
+    regex: ^(MS|MILLIS|MILLISECONDS?|SECONDS?|SECS?)$

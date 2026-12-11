@@ -141,7 +141,7 @@ pub(super) fn initramfs_console_finding() -> Result<SystemdHealthFinding, System
     let removed = fs::remove_dir_all(&unpacked_initramfs).map_err(directory_error);
     match console_finding {
         Err(finding_error) => {
-            let _removed = removed
+            removed
                 .inspect_err(|error| {
                     warn!(error = %error, "could not remove the unpacked initramfs after the check failed");
                 })

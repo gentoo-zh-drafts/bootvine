@@ -1,0 +1,6 @@
+id: named-discard
+valid:
+  - "fn restore() { restored.inspect_err(|error| warn!(error = %error, \"restore\")).ok(); }"
+  - "fn adopt() { let _sorted_fonts = FontconfigObject::adopt(pattern); }"
+invalid:
+  - "fn restore() { let _restored = restored.inspect_err(|error| warn!(error = %error, \"restore\")).ok(); }"

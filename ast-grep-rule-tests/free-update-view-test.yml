@@ -1,0 +1,6 @@
+id: free-update-view
+valid:
+  - "impl Component for Prompt { fn update(&mut self, message: PromptMessage, now: Duration) -> PromptAction { PromptAction::Absorbed } }"
+invalid:
+  - "fn update(model: &mut Prompt, message: PromptMessage) -> PromptAction { PromptAction::Absorbed }"
+  - "fn view_footer(jobs: &BootJobs) -> Footer { Footer }"

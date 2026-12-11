@@ -1,7 +1,6 @@
 id: ignored-error
 valid:
   - "fn read() -> io::Result<String> { match open() { Err(error) if error.kind() == NotFound => Ok(String::new()), read => read } }"
-  - "fn enter() { if let Err(error) = leave() { warn!(error = %error, \"left\"); } }"
 invalid:
   - "fn read() { match open() { Ok(file) => use_it(file), Err(_) => {} } }"
   - "fn arm() { if ready && let Ok(root) = hold() { store(root); } }"

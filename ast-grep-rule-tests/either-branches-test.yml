@@ -1,0 +1,7 @@
+id: either-branches
+valid:
+  - "fn merged() -> impl Stream<Item = Change> { stream::iter(source).flatten() }"
+invalid:
+  - "fn merged(source: Source) -> Either<Live, Replay> { Either::Left(source.live()) }"
+  - "fn merged(source: Source) -> impl Stream { source.changes().left_stream() }"
+  - "use futures::future::Either;"

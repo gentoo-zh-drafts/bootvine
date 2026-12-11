@@ -1,0 +1,16 @@
+id: free-update-view
+language: rust
+severity: error
+message: "A free update or view function bypasses the Component and Viewed traits."
+note: "Implement Component::update or Viewed::view on the model or component that owns the state."
+files:
+  - "*/src/**/*.rs"
+rule:
+  kind: function_item
+  has:
+    field: name
+    regex: ^(update|view)(_.+)?$
+  not:
+    inside:
+      kind: impl_item
+      stopBy: end

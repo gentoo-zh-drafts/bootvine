@@ -1,0 +1,12 @@
+id: logged-fallback
+valid:
+  - "fn read() -> io::Result<String> { match open() { Err(error) if error.kind() == NotFound => { info!(\"absent\"); Ok(String::new()) } read => read } }"
+  - "fn take() { match take_fd() { Err(Errno::NOENT) => warn!(\"gone\"), taken => use_it(taken) } }"
+  - "impl Drop for Console { fn drop(&mut self) { if let Err(error) = leave() { warn!(error = %error, \"left\"); } } }"
+  - "fn restore() { restored.inspect_err(|error| warn!(error = %error, \"restore\")).ok(); }"
+  - "fn read() -> io::Result<()> { match open() { Err(error) => Err(error), Ok(_) => Ok(()) } }"
+invalid:
+  - "fn read() { match open() { Ok(file) => use_it(file), Err(error) => { warn!(error = %error, \"open\"); } } }"
+  - "fn read() { match open() { Ok(file) => use_it(file), Err(error) => warn!(error = %error, \"open\") } }"
+  - "fn enter() { if let Err(error) = leave() { warn!(error = %error, \"left\"); } }"
+  - "fn unit() -> String { var(\"UNIT\").unwrap_or_else(|error| { error!(error = %error, \"unit\"); String::new() }) }"

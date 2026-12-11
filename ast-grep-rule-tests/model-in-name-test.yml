@@ -1,0 +1,6 @@
+id: model-in-name
+valid:
+  - "struct BootJobs { units: Vec<Unit> }"
+invalid:
+  - "struct BootModel { units: Vec<Unit> }"
+  - "enum ModelMessage { Tick }"
