@@ -13,6 +13,7 @@ use bootvine::{
     config_reading::{ConfigError, read_config_file, read_config_with_theme, read_theme_scheme},
     console_session::{
         resume_console::{close_resume_console, open_resume_console},
+        run_error::RunError,
         saved_console_state::{
             StatusOutputRestore, restore_console_state, save_console_state, take_shutdown_console,
         },
@@ -26,7 +27,7 @@ use bootvine::{
 use bootvine_screen::{
     boot_model::{RootRequest, RunRequest, Scope},
     screen_settings::{
-        base16_scheme::{Base16Scheme, SchemeSource},
+        base16_scheme::SchemeSource,
         config_file::{ConfigFile, Timing, default_config_table},
     },
 };
@@ -36,9 +37,9 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use jiff::fmt::friendly::SpanParser;
 use ser_nix::Error as NixError;
 use toml::ser::Error as TomlError;
+use tracing::error;
 #[cfg(feature = "systemd")]
 use tracing::info;
-use tracing::{error, warn};
 use tracing_subscriber::{filter::LevelFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
 #[derive(Parser)]
@@ -213,7 +214,7 @@ fn main() -> ExitCode {
         Some(Command::Check(options)) => report_outcome(
             read_config_with_theme(&options.path)
                 .map(drop)
-                .map_err(|source| CheckError {
+                .map_err(|source| ConfigFileError {
                     path: options.path,
                     source,
                 }),
@@ -251,9 +252,17 @@ fn report_outcome(outcome: Result<(), impl Display>) -> ExitCode {
 
 #[derive(Debug, thiserror::Error)]
 #[error("{}: {source}", path.display())]
-struct CheckError {
+struct ConfigFileError {
     path: PathBuf,
     source: ConfigError,
+}
+
+#[derive(Debug, thiserror::Error)]
+enum WatchBootError {
+    #[error(transparent)]
+    ConfigFile(#[from] ConfigFileError),
+    #[error(transparent)]
+    Run(#[from] RunError),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -264,10 +273,10 @@ enum DefaultsError {
     Nix(#[from] NixError),
 }
 
-fn print_theme_file(config_path: &Path) -> Result<(), CheckError> {
+fn print_theme_file(config_path: &Path) -> Result<(), ConfigFileError> {
     let config_file = match read_config_file(config_path) {
         Err(ConfigError::Unreadable(error)) if error.kind() == ErrorKind::NotFound => return Ok(()),
-        read => read.map_err(|source| CheckError {
+        read => read.map_err(|source| ConfigFileError {
             path: config_path.to_owned(),
             source,
         })?,
@@ -302,21 +311,23 @@ fn watch_boot(options: WatchOptions) -> ExitCode {
     }));
     #[cfg(feature = "systemd")]
     info!(version = env!("CARGO_PKG_VERSION"), "{STARTING_MESSAGE}");
-    let config_file = match read_config_file(&options.config) {
-        Ok(config_file) => config_file,
-        Err(ConfigError::Unreadable(error)) if error.kind() == ErrorKind::NotFound => {
-            ConfigFile::default()
-        }
-        Err(error) => {
-            warn!(path = %options.config.display(), error = %error, "ignoring the config file");
-            ConfigFile::default()
-        }
+    report_outcome(watch_configured_boot(options))
+}
+
+fn watch_configured_boot(options: WatchOptions) -> Result<(), WatchBootError> {
+    let config_file_error = |source| ConfigFileError {
+        path: options.config.clone(),
+        source,
     };
-    let theme_scheme = read_theme_scheme(&config_file.theme).unwrap_or_else(|error| {
-        warn!(error = %error, "using the built-in theme");
-        Base16Scheme::default()
-    });
-    let config = config_file.into_config(theme_scheme);
+    let config = match read_config_with_theme(&options.config) {
+        Err(ConfigError::Unreadable(error)) if error.kind() == ErrorKind::NotFound => {
+            let config_file = ConfigFile::default();
+            let theme_scheme = read_theme_scheme(&config_file.theme)
+                .map_err(|theme_error| config_file_error(ConfigError::from(theme_error)))?;
+            config_file.into_config(theme_scheme)
+        }
+        read => read.map_err(config_file_error)?,
+    };
     let settings = Settings {
         scope: match options.scope {
             WatchedScope::User => Scope::User,
@@ -335,7 +346,7 @@ fn watch_boot(options: WatchOptions) -> ExitCode {
         },
         colors: config.colors,
     };
-    report_outcome(run(&settings))
+    Ok(run(&settings)?)
 }
 
 #[cfg(test)]

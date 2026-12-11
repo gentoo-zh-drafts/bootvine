@@ -220,8 +220,10 @@ sudo install -D -m 644 -t /usr/share/themes schemes/base16/*.yaml
 
 The initramfs hooks copy the named scheme next to `/etc/bootvine.toml`;
 `bootvine theme-file` prints which file that is. `bootvine check` fails when
-the scheme is missing or invalid; at boot, bootvine then keeps the rest of the
-config and uses the built-in theme. Scheme files follow the current
+the config or the scheme is missing or invalid, and so does bootvine at boot:
+it stops with the same error instead of drawing with a config it could not
+read. Only a missing `/etc/bootvine.toml` means the defaults. Scheme files
+follow the current
 tinted-theming format, with the colours under a `palette:` map. Without a
 name, the slots set in
 `[theme]` change the built-in Nord. The `[theme]` that
