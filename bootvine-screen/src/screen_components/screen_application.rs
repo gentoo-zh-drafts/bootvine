@@ -1,10 +1,10 @@
-use std::{fmt::Debug, hash::Hash, path::PathBuf, time::Duration};
+use std::{fmt::Debug, hash::Hash, path::PathBuf, rc::Rc, time::Duration};
 
 use tracing::info;
 
 use crate::{
     boot_model::{BootChange, BootProgress, Scope, ShellReadiness, boot_origin::BootOrigin},
-    boot_view::{BootView, ShellHandoverSummary},
+    boot_view::{BootView, ScreenLook, ShellHandoverSummary},
     screen_components::{
         boot_screen::{BootScreen, BootScreenMessage, PhaseChange},
         component::{Component, Viewed},
@@ -132,14 +132,15 @@ impl Viewed for BootWatch {
     type View<'view> = ScreenView<'view>;
 
     fn view(&self, now: Duration) -> ScreenView<'_> {
-        let glyphs = &self.console.look.glyphs;
-        let colors = self.colors.resolved(self.console.look.palette);
+        let look = ScreenLook {
+            colors: self.colors.resolved(self.console.look.palette),
+            glyphs: Rc::clone(&self.console.look.glyphs),
+        };
         match &self.handover {
             Handover::Ended(WatchEnding::ShellTookOver) => {
                 ScreenView::ShellSummary(ShellHandoverSummary {
                     state: &self.boot.tracked,
-                    colors,
-                    glyphs,
+                    look,
                     now,
                     origin: &self.origin,
                 })
@@ -150,9 +151,8 @@ impl Viewed for BootWatch {
                 ScreenView::Boot(BootView {
                     state: &self.boot.tracked,
                     projection: self.boot.projection(),
-                    colors,
+                    look,
                     timing: &self.boot.timing,
-                    glyphs,
                     now,
                     origin: &self.origin,
                     password_prompt: self.prompt.view(now),

@@ -1,4 +1,4 @@
-use std::{path::PathBuf, time::Duration};
+use std::{path::PathBuf, rc::Rc, time::Duration};
 
 use ratatui_core::{
     layout::{Position, Size},
@@ -57,7 +57,7 @@ fn the_stage_says_when_the_manager_has_not_answered_yet() {
 fn a_nerd_font_on_a_truecolor_terminal_gets_the_rich_look() {
     let mut model = BootWatch::from(boot_in_progress());
     model.console.look = ConsoleLook {
-        glyphs: Glyphs::fitting(|_| true),
+        glyphs: Rc::new(Glyphs::fitting(|_| true)),
         palette: ConsolePalette::TrueColorTerminal,
     };
     let buffer = model.drawn(Duration::from_millis(12_400), SCREEN);

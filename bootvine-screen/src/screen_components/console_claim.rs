@@ -86,7 +86,7 @@ pub enum ConsoleMessage {
     ResumeMarker(MarkerPresence),
     Inspected {
         kernel: KernelLevel,
-        look: Box<ConsoleLook>,
+        look: ConsoleLook,
     },
     Overwritten,
     PromptChanged(ConsolePrompt),
@@ -119,7 +119,7 @@ impl Component for ConsoleClaim {
                 self.marker_seen(marker);
                 Vec::new()
             }
-            ConsoleMessage::Inspected { kernel, look } => match self.inspected(kernel, *look) {
+            ConsoleMessage::Inspected { kernel, look } => match self.inspected(kernel, look) {
                 KernelLevel::Raised => vec![Command::QuietKernel],
                 KernelLevel::Quiet | KernelLevel::Untouched => Vec::new(),
             },

@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use ratatui_core::{
     buffer::Buffer,
     style::{Color, Modifier},
@@ -14,9 +16,9 @@ pub enum ConsolePalette {
     EightColorVt,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConsoleLook {
-    pub glyphs: Glyphs,
+    pub glyphs: Rc<Glyphs>,
     pub palette: ConsolePalette,
 }
 

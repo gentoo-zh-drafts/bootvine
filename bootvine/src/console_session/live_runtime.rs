@@ -144,12 +144,12 @@ impl<Manager: ServiceManager> LiveRuntime<Manager> {
         let hosted_look = match stdin_terminal {
             #[cfg(feature = "fontconfig")]
             StdinTerminal::OtherTerminal => ConsoleLook {
-                glyphs: probe_hosted_terminal_glyphs()?,
+                glyphs: Rc::new(probe_hosted_terminal_glyphs()?),
                 palette: probe_hosted_terminal_palette(),
             },
             #[cfg(not(feature = "fontconfig"))]
             StdinTerminal::OtherTerminal => ConsoleLook {
-                glyphs: probe_hosted_terminal_glyphs(),
+                glyphs: Rc::new(probe_hosted_terminal_glyphs()),
                 palette: probe_hosted_terminal_palette(),
             },
             StdinTerminal::VirtualConsole(_) | StdinTerminal::NotATerminal => {
@@ -179,7 +179,7 @@ impl<Manager: ServiceManager> LiveRuntime<Manager> {
                 own_console,
                 Foreground::from(&held_terminal),
                 resume_marker_presence(),
-                console_look(stdin_terminal, hosted_look),
+                console_look(stdin_terminal, hosted_look.clone()),
             ),
             handover: Handover::Watching,
         };
@@ -243,7 +243,7 @@ where
                 }
                 Performed::Now(vec![Message::Console(ConsoleMessage::Inspected {
                     kernel: self.kernel.level(),
-                    look: Box::new(console_look(self.stdin_terminal, self.hosted_look)),
+                    look: console_look(self.stdin_terminal, self.hosted_look.clone()),
                 })])
             }
             Command::ReadOrigin => Performed::Now(vec![Message::OriginRead(read_boot_origin())]),

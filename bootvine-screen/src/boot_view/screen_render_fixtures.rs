@@ -1,4 +1,4 @@
-use std::{ops::RangeInclusive, time::Duration};
+use std::{ops::RangeInclusive, rc::Rc, time::Duration};
 
 use ratatui_core::{
     buffer::Buffer,
@@ -41,7 +41,7 @@ impl From<BootJobs> for BootWatch {
                 Foreground::Holding,
                 MarkerPresence::Absent,
                 ConsoleLook {
-                    glyphs: classic_unicode_glyphs(),
+                    glyphs: Rc::new(classic_unicode_glyphs()),
                     palette: ConsolePalette::Terminal,
                 },
             ),
@@ -100,7 +100,7 @@ impl BootWatch {
 
     pub(super) fn on_console_with_font(mut self, covered: impl Fn(char) -> bool) -> Self {
         self.console.look = ConsoleLook {
-            glyphs: Glyphs::fitting(covered),
+            glyphs: Rc::new(Glyphs::fitting(covered)),
             palette: ConsolePalette::SixteenColorVt,
         };
         self

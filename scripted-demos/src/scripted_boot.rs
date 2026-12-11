@@ -641,13 +641,13 @@ impl DemoFont {
     fn console_look(self) -> ConsoleLook {
         match self {
             Self::NerdFont => ConsoleLook {
-                glyphs: Glyphs::fitting(|_| true),
+                glyphs: Rc::new(Glyphs::fitting(|_| true)),
                 palette: ConsolePalette::TrueColorTerminal,
             },
             Self::TerminusConsole => ConsoleLook {
-                glyphs: Glyphs::fitting(|symbol| {
+                glyphs: Rc::new(Glyphs::fitting(|symbol| {
                     symbol.is_ascii() || TERMINUS_CONSOLE_GLYPHS.contains(symbol)
-                }),
+                })),
                 palette: ConsolePalette::SixteenColorVt,
             },
         }

@@ -1,4 +1,4 @@
-use std::{collections::HashSet, fs, io, mem, os::fd::BorrowedFd};
+use std::{collections::HashSet, fs, io, mem, os::fd::BorrowedFd, rc::Rc};
 
 use bootvine_screen::{
     boot_view::console_palette::{ConsoleLook, ConsolePalette},
@@ -148,13 +148,13 @@ pub(super) fn console_look(terminal: StdinTerminal, hosted_look: ConsoleLook) ->
     };
     match loaded_font().expect("the font of bootvine's own virtual console is readable") {
         ConsoleFont::Mapped(font) => ConsoleLook {
-            glyphs: Glyphs::fitting(|symbol| {
+            glyphs: Rc::new(Glyphs::fitting(|symbol| {
                 symbol.is_ascii() || font.characters.contains(&symbol)
-            }),
+            })),
             palette: font.palette,
         },
         ConsoleFont::Unmapped => ConsoleLook {
-            glyphs: Glyphs::default(),
+            glyphs: Rc::new(Glyphs::default()),
             palette: ConsolePalette::SixteenColorVt,
         },
     }

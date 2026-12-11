@@ -16,7 +16,7 @@ mod tree_height_fitting;
 mod tree_render_tests;
 mod unit_tree;
 
-use std::{iter::once, time::Duration};
+use std::{iter::once, rc::Rc, time::Duration};
 
 use jiff::fmt::friendly::{Designator, FractionalUnit, Spacing, SpanPrinter};
 use ratatui_core::{
@@ -72,19 +72,19 @@ const WHOLE_UNITS: SpanPrinter = SpanPrinter::new()
 pub struct BootView<'a> {
     pub state: &'a BootJobs,
     pub projection: &'a BootProjection,
-    pub colors: ResolvedColors,
     pub timing: &'a Timing,
-    pub glyphs: &'a Glyphs,
+    pub look: ScreenLook,
     pub now: Duration,
     pub origin: &'a BootOrigin,
     pub password_prompt: ShownPrompt<'a>,
 }
 
-fn failures_with_own_cause<'a>(
-    state: &'a BootJobs,
-    colors: &'a ResolvedColors,
-    glyphs: &'a Glyphs,
-) -> FailurePanel<'a> {
+pub struct ScreenLook {
+    pub colors: ResolvedColors,
+    pub glyphs: Rc<Glyphs>,
+}
+
+fn failures_with_own_cause<'a>(state: &'a BootJobs, look: &'a ScreenLook) -> FailurePanel<'a> {
     FailurePanel {
         newest_first: state
             .failed
@@ -92,8 +92,8 @@ fn failures_with_own_cause<'a>(
             .rev()
             .filter(|failed| failed.kind != FailureKind::DependencyFailed)
             .collect(),
-        colors: &colors.failures,
-        glyphs,
+        colors: &look.colors.failures,
+        glyphs: &look.glyphs,
     }
 }
 
@@ -145,8 +145,8 @@ impl BootView<'_> {
                 })
                 .collect(),
             running,
-            colors: &self.colors.timeline,
-            glyphs: self.glyphs,
+            colors: &self.look.colors.timeline,
+            glyphs: &self.look.glyphs,
         }
     }
 }
@@ -169,21 +169,21 @@ impl Widget for BootView<'_> {
             } else {
                 TotalTime::Shown(self.now.saturating_sub(self.state.origin))
             },
-            colors: &self.colors.header,
-            glyphs: self.glyphs,
+            colors: &self.look.colors.header,
+            glyphs: &self.look.glyphs,
         };
         let stages = Stages {
             state: self.state,
             now: self.now,
-            colors: &self.colors.stages,
-            glyphs: self.glyphs,
+            colors: &self.look.colors.stages,
+            glyphs: &self.look.glyphs,
         };
         let timeline = self.timeline(&all_rows);
-        let failure_panel = failures_with_own_cause(self.state, &self.colors, self.glyphs);
+        let failure_panel = failures_with_own_cause(self.state, &self.look);
         let footer = Footer {
             tally: self.state.tally(),
-            colors: &self.colors.footer,
-            glyphs: self.glyphs,
+            colors: &self.look.colors.footer,
+            glyphs: &self.look.glyphs,
         };
         let [header_area, stage_area, body_area, footer_area] = area.layout(&Layout::vertical([
             Length(TEXT_ROW_HEIGHT),
@@ -212,8 +212,8 @@ impl Widget for BootView<'_> {
             hidden: pending_count - shown_units(&rows),
             now: self.now,
             hide_runs_shorter_than: self.timing.hide_runs_shorter_than,
-            colors: &self.colors.tree,
-            glyphs: self.glyphs,
+            colors: &self.look.colors.tree,
+            glyphs: &self.look.glyphs,
         };
         let tree_height = tree.height().min(heights.tree);
 
@@ -237,8 +237,8 @@ impl Widget for BootView<'_> {
         if let ShownPrompt::Asking(asking) = &self.password_prompt {
             PasswordPopup {
                 asking,
-                colors: &self.colors.password,
-                glyphs: self.glyphs,
+                colors: &self.look.colors.password,
+                glyphs: &self.look.glyphs,
             }
             .render(area, buf);
         }
