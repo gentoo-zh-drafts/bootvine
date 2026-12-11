@@ -1,4 +1,5 @@
 use std::{
+    env::{self, VarError},
     ffi::{CStr, CString, NulError, OsStr, OsString},
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::PathBuf,
@@ -6,17 +7,25 @@ use std::{
     string::FromUtf8Error,
 };
 
+use dlib::DlError;
 use fontconfig_sys::{
     Fc, FcChar8, FcCharSet, FcMatchPattern, FcPattern, FcResultMatch,
     constants::{FC_CHARSET, FC_FAMILY, FC_FILE, FC_SLANT, FC_SLANT_ROMAN, FC_WEIGHT},
-    statics::LIB_RESULT,
 };
-use tracing::warn;
+
+const FONTCONFIG_LIBRARY_VARIABLE: &str = "BOOTVINE_FONTCONFIG_LIBRARY";
+const FONTCONFIG_SONAME: &str = "libfontconfig.so.1";
+
+#[derive(Debug, thiserror::Error)]
+pub enum LibraryLoadError {
+    #[error("{FONTCONFIG_LIBRARY_VARIABLE} is not valid Unicode")]
+    PathNotUnicode(#[from] VarError),
+    #[error(transparent)]
+    Unopenable(#[from] DlError),
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum FontProbeError {
-    #[error("libfontconfig could not be loaded")]
-    LibraryMissing,
     #[error("the font name contains a NUL byte")]
     NulInFontName(#[from] NulError),
     #[error("fontconfig could not load its configuration and fonts")]
@@ -62,12 +71,12 @@ impl<Object> Drop for FontconfigObject<Object> {
     }
 }
 
-pub(crate) struct FontCoverage {
-    library: &'static Fc,
+pub(crate) struct FontCoverage<'library> {
+    library: &'library Fc,
     character_set: FontconfigObject<FcCharSet>,
 }
 
-impl FontCoverage {
+impl FontCoverage<'_> {
     #[expect(unsafe_code, reason = "fontconfig is only reachable through its C API")]
     pub(crate) fn contains(&self, symbol: char) -> bool {
         unsafe {
@@ -76,19 +85,35 @@ impl FontCoverage {
     }
 }
 
-fn loaded_library() -> Result<&'static Fc, FontProbeError> {
-    match &*LIB_RESULT {
-        Ok(library) => Ok(library),
-        Err(error) => {
-            warn!(error = %error, "cannot load libfontconfig");
-            Err(FontProbeError::LibraryMissing)
-        }
+pub(crate) enum FontconfigLookup {
+    Loaded(Box<Fc>),
+    AbsentFromSearchPath,
+}
+
+#[expect(unsafe_code, reason = "fontconfig is only reachable through its C API")]
+pub(crate) fn open_fontconfig_library() -> Result<FontconfigLookup, LibraryLoadError> {
+    let library_path = match env::var(FONTCONFIG_LIBRARY_VARIABLE) {
+        Err(VarError::NotPresent) => return open_fontconfig_from_search_path(),
+        looked_up => looked_up?,
+    };
+    Ok(FontconfigLookup::Loaded(Box::new(unsafe {
+        Fc::open(&library_path)
+    }?)))
+}
+
+#[expect(unsafe_code, reason = "fontconfig is only reachable through its C API")]
+fn open_fontconfig_from_search_path() -> Result<FontconfigLookup, LibraryLoadError> {
+    match unsafe { Fc::open(FONTCONFIG_SONAME) } {
+        Err(DlError::CantOpen(_)) => Ok(FontconfigLookup::AbsentFromSearchPath),
+        opened => Ok(FontconfigLookup::Loaded(Box::new(opened?))),
     }
 }
 
 #[expect(unsafe_code, reason = "fontconfig is only reachable through its C API")]
-pub(super) fn sorted_font_coverage(font_name: &OsStr) -> Result<FontCoverage, FontProbeError> {
-    let library = loaded_library()?;
+pub(super) fn sorted_font_coverage<'library>(
+    library: &'library Fc,
+    font_name: &OsStr,
+) -> Result<FontCoverage<'library>, FontProbeError> {
     let family = CString::new(font_name.as_bytes())?;
     let config = FontconfigObject::adopt(
         unsafe { (library.FcInitLoadConfigAndFonts)() },
@@ -132,18 +157,18 @@ pub(super) fn sorted_font_coverage(font_name: &OsStr) -> Result<FontCoverage, Fo
     })
 }
 
-pub(crate) struct MatchedFontFile {
+pub(crate) struct MatchedFontFile<'library> {
     pub(crate) families: Vec<String>,
     pub(crate) file: PathBuf,
-    pub(crate) coverage: FontCoverage,
+    pub(crate) coverage: FontCoverage<'library>,
 }
 
 #[expect(unsafe_code, reason = "fontconfig is only reachable through its C API")]
-pub(crate) fn matched_font_file(
+pub(crate) fn matched_font_file<'library>(
+    library: &'library Fc,
     font_name: &OsStr,
     font_weight: i32,
-) -> Result<MatchedFontFile, FontProbeError> {
-    let library = loaded_library()?;
+) -> Result<MatchedFontFile<'library>, FontProbeError> {
     let family = CString::new(font_name.as_bytes())?;
     let config = FontconfigObject::adopt(
         unsafe { (library.FcInitLoadConfigAndFonts)() },

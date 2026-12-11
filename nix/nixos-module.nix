@@ -91,7 +91,7 @@ let
   kmsconFontFiles =
     pkgs.runCommand "bootvine-kmscon-fonts"
       {
-        LD_LIBRARY_PATH = "${lib.getLib pkgs.buildPackages.fontconfig}/lib";
+        BOOTVINE_FONTCONFIG_LIBRARY = "${lib.getLib pkgs.buildPackages.fontconfig}/lib/libfontconfig.so.1";
         FONTCONFIG_FILE = pkgs.makeFontsConf {
           fontDirectories = config.fonts.packages;
           impureFontDirectories = [ ];
@@ -114,7 +114,7 @@ let
       COLORTERM = "truecolor";
       DBUS_SYSTEM_BUS_ADDRESS = "null";
       FONTCONFIG_FILE = "${kmsconFontsConf}";
-      LD_LIBRARY_PATH = "${lib.getLib pkgs.fontconfig}/lib";
+      BOOTVINE_FONTCONFIG_LIBRARY = "${lib.getLib pkgs.fontconfig}/lib/libfontconfig.so.1";
       XKB_CONFIG_ROOT = "${pkgs.xkeyboard_config}/share/X11/xkb";
     };
     serviceConfig = {

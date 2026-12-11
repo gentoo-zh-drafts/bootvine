@@ -10,7 +10,9 @@ use bootvine_screen::screen_settings::font_glyphs::{Glyphs, NerdIcons};
 use clap::Args;
 use fontconfig_sys::constants::{FC_WEIGHT_BOLD, FC_WEIGHT_REGULAR};
 
-use crate::console_session::fontconfig_library::{FontProbeError, matched_font_file};
+use crate::console_session::fontconfig_library::{
+    FontProbeError, FontconfigLookup, LibraryLoadError, matched_font_file, open_fontconfig_library,
+};
 
 #[derive(Args)]
 pub struct CopyFontFilesOptions {
@@ -46,6 +48,10 @@ impl CopiedFontWeight {
 
 #[derive(Debug, thiserror::Error)]
 pub enum CopyFontFilesError {
+    #[error("cannot load libfontconfig: {0}")]
+    LibraryUnloadable(#[from] LibraryLoadError),
+    #[error("no libfontconfig in the library search path")]
+    LibraryAbsent,
     #[error("cannot match a {font_weight} font: {source}")]
     FontUnmatched {
         font_weight: CopiedFontWeight,
@@ -77,16 +83,22 @@ pub fn copy_font_files(options: &CopyFontFilesOptions) -> Result<(), CopyFontFil
             source,
         }
     })?;
+    let FontconfigLookup::Loaded(library) = open_fontconfig_library()? else {
+        return Err(CopyFontFilesError::LibraryAbsent);
+    };
     let mut copied_font_files = BTreeSet::new();
     [CopiedFontWeight::Regular, CopiedFontWeight::Bold]
         .into_iter()
         .try_for_each(|font_weight| {
-            let matched_font =
-                matched_font_file(OsStr::new(&options.family), font_weight.fontconfig_weight())
-                    .map_err(|source| CopyFontFilesError::FontUnmatched {
-                        font_weight,
-                        source,
-                    })?;
+            let matched_font = matched_font_file(
+                &library,
+                OsStr::new(&options.family),
+                font_weight.fontconfig_weight(),
+            )
+            .map_err(|source| CopyFontFilesError::FontUnmatched {
+                font_weight,
+                source,
+            })?;
             if options.family != GENERIC_MONOSPACE_FAMILY {
                 if !matched_font
                     .families

@@ -31,7 +31,7 @@ use crate::console_session::{
         ConsoleContentWatch, console_overwrite_inputs, key_inputs, resume_marker_inputs,
         terminal_switch_inputs, termination_inputs,
     },
-    terminal_font_coverage::probe_hosted_terminal_look,
+    terminal_font_coverage::{probe_hosted_terminal_glyphs, probe_hosted_terminal_palette},
 };
 
 enum ConsoleContents {
@@ -123,8 +123,10 @@ async fn ask_manager<Manager: ServiceManager>(
 }
 
 impl<Manager: ServiceManager> LiveRuntime<Manager> {
-    #[must_use]
-    pub fn start(service_manager: Manager, settings: LiveSettings) -> StartedScreen<Manager> {
+    pub fn start(
+        service_manager: Manager,
+        settings: LiveSettings,
+    ) -> Result<StartedScreen<Manager>, RunError> {
         let stdin_terminal = StdinTerminal::try_from(stdin())
             .expect("naming the terminal on stdin fails only when there is none");
         let (kernel, held_terminal) = match settings.scope {
@@ -139,7 +141,16 @@ impl<Manager: ServiceManager> LiveRuntime<Manager> {
             Scope::User => (KernelConsole::LeftAsIs, HeldTerminal::take(stdin_terminal)),
         };
         let hosted_look = match stdin_terminal {
-            StdinTerminal::OtherTerminal => probe_hosted_terminal_look(),
+            #[cfg(feature = "fontconfig")]
+            StdinTerminal::OtherTerminal => ConsoleLook {
+                glyphs: probe_hosted_terminal_glyphs()?,
+                palette: probe_hosted_terminal_palette(),
+            },
+            #[cfg(not(feature = "fontconfig"))]
+            StdinTerminal::OtherTerminal => ConsoleLook {
+                glyphs: probe_hosted_terminal_glyphs(),
+                palette: probe_hosted_terminal_palette(),
+            },
             StdinTerminal::VirtualConsole(_) | StdinTerminal::NotATerminal => {
                 ConsoleLook::default()
             }
@@ -179,7 +190,7 @@ impl<Manager: ServiceManager> LiveRuntime<Manager> {
             console_contents: ConsoleContents::open_for_terminal(stdin_terminal),
             hosted_look,
         };
-        StartedScreen { runtime, model }
+        Ok(StartedScreen { runtime, model })
     }
 }
 

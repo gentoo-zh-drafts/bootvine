@@ -135,6 +135,7 @@ dependencies = [
  "bootvine-systemd-link",
  "clap",
  "crossterm 0.29.0",
+ "dlib",
  "futures",
  "inotify",
  "jiff",

@@ -1,16 +1,17 @@
 use std::env;
 
 use bootvine_screen::{
-    boot_view::console_palette::{ConsoleLook, ConsolePalette},
-    screen_settings::font_glyphs::Glyphs,
+    boot_view::console_palette::ConsolePalette, screen_settings::font_glyphs::Glyphs,
 };
+#[cfg(feature = "fontconfig")]
+pub use fontconfig_probe::{GlyphProbeError, probe_hosted_terminal_glyphs};
 use tracing::info;
 
 const TERMINAL_FONT_VARIABLE: &str = "BOOTVINE_TERMINAL_FONT";
 const COLOR_TERMINAL_VARIABLE: &str = "COLORTERM";
 const TRUE_COLOR_NAMES: [&str; 2] = ["truecolor", "24bit"];
 
-pub(super) fn probe_hosted_terminal_look() -> ConsoleLook {
+pub(super) fn probe_hosted_terminal_palette() -> ConsolePalette {
     let palette = match env::var_os(COLOR_TERMINAL_VARIABLE) {
         Some(color_terminal)
             if TRUE_COLOR_NAMES
@@ -22,19 +23,10 @@ pub(super) fn probe_hosted_terminal_look() -> ConsoleLook {
         Some(_) | None => ConsolePalette::Terminal,
     };
     info!(palette = ?palette, "picked the palette for the terminal");
-    ConsoleLook {
-        glyphs: probe_hosted_terminal_glyphs(),
-        palette,
-    }
+    palette
 }
 
-fn probe_hosted_terminal_glyphs() -> Glyphs {
-    let glyphs = if let Some(font_name) = env::var_os(TERMINAL_FONT_VARIABLE) {
-        fontconfig_probe::glyphs_for_font(&font_name)
-    } else {
-        info!("no terminal font named, assuming it covers every glyph");
-        Glyphs::default()
-    };
+fn log_picked_glyphs(glyphs: &Glyphs) {
     info!(
         done = %glyphs.done,
         failed = %glyphs.failed,
@@ -47,38 +39,64 @@ fn probe_hosted_terminal_glyphs() -> Glyphs {
         spinner = %glyphs.spinner[0],
         "picked glyphs for the terminal font"
     );
-    glyphs
 }
 
 #[cfg(not(feature = "fontconfig"))]
-mod fontconfig_probe {
-    use std::ffi::OsStr;
-
-    use bootvine_screen::screen_settings::font_glyphs::Glyphs;
-    use tracing::info;
-
-    pub(super) fn glyphs_for_font(font_name: &OsStr) -> Glyphs {
+pub(super) fn probe_hosted_terminal_glyphs() -> Glyphs {
+    if let Some(font_name) = env::var_os(TERMINAL_FONT_VARIABLE) {
         info!(font = %font_name.display(), "built without fontconfig, assuming the terminal font covers every glyph");
-        Glyphs::default()
+    } else {
+        info!("no terminal font named, assuming it covers every glyph");
     }
+    let glyphs = Glyphs::default();
+    log_picked_glyphs(&glyphs);
+    glyphs
 }
 
 #[cfg(feature = "fontconfig")]
 mod fontconfig_probe {
-    use std::ffi::OsStr;
+    use std::env;
 
     use bootvine_screen::screen_settings::font_glyphs::Glyphs;
-    use tracing::warn;
+    use tracing::info;
 
-    use crate::console_session::fontconfig_library::sorted_font_coverage;
+    use super::{TERMINAL_FONT_VARIABLE, log_picked_glyphs};
+    use crate::console_session::fontconfig_library::{
+        FontProbeError, FontconfigLookup, LibraryLoadError, open_fontconfig_library,
+        sorted_font_coverage,
+    };
 
-    pub(super) fn glyphs_for_font(font_name: &OsStr) -> Glyphs {
-        match sorted_font_coverage(font_name) {
-            Ok(coverage) => Glyphs::fitting(|symbol| coverage.contains(symbol)),
-            Err(error) => {
-                warn!(font = %font_name.display(), error = %error, "cannot read which glyphs the terminal font covers");
-                Glyphs::default()
+    #[derive(Debug, thiserror::Error)]
+    pub enum GlyphProbeError {
+        #[error("cannot load libfontconfig: {0}")]
+        LibraryUnloadable(#[from] LibraryLoadError),
+        #[error("cannot read which glyphs the font in {TERMINAL_FONT_VARIABLE} covers: {0}")]
+        CoverageUnreadable(#[from] FontProbeError),
+    }
+
+    pub fn probe_hosted_terminal_glyphs() -> Result<Glyphs, GlyphProbeError> {
+        let glyphs = terminal_font_glyphs()?;
+        log_picked_glyphs(&glyphs);
+        Ok(glyphs)
+    }
+
+    fn terminal_font_glyphs() -> Result<Glyphs, GlyphProbeError> {
+        let Some(font_name) = env::var_os(TERMINAL_FONT_VARIABLE) else {
+            info!("no terminal font named, assuming it covers every glyph");
+            return Ok(Glyphs::default());
+        };
+        info!(font = %font_name.display(), "reading which glyphs the terminal font covers");
+        let library = match open_fontconfig_library()? {
+            FontconfigLookup::Loaded(library) => library,
+            FontconfigLookup::AbsentFromSearchPath => {
+                info!(
+                    "no libfontconfig in the library search path, assuming the terminal font \
+                     covers every glyph"
+                );
+                return Ok(Glyphs::default());
             }
-        }
+        };
+        let coverage = sorted_font_coverage(&library, &font_name)?;
+        Ok(Glyphs::fitting(|symbol| coverage.contains(symbol)))
     }
 }

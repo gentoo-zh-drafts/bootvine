@@ -101,7 +101,7 @@ where
             colors: settings.colors,
             timing: settings.timing,
         },
-    );
+    )?;
     let mut terminal = ratatui::try_init()?;
     let outcome = run_screen(&mut model, &mut runtime, &mut terminal).await;
     let restored = ratatui::try_restore();

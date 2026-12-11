@@ -343,7 +343,14 @@ kernel's text. It still watches for another terminal coming to the front, so a
 display manager that takes one ends the hand-over at once. It draws in the
 terminal's own palette and, instead of reading the console font, loads
 `libfontconfig` at run time and asks it which characters the font named in
-`BOOTVINE_TERMINAL_FONT` and its fallbacks cover.
+`BOOTVINE_TERMINAL_FONT` and its fallbacks cover. It opens the library file
+that `BOOTVINE_FONTCONFIG_LIBRARY` names, or `libfontconfig.so.1` from the
+library search path when that variable is unset, so a Nix initramfs can point
+bootvine at fontconfig without changing the library path of kmscon. Without
+fontconfig in the search path it draws the plain glyphs. A named library that
+does not load, or a font that fontconfig cannot read, stops bootvine with an
+error, so a broken initramfs shows up as a failed unit instead of a screen
+without icons.
 
 It restores the log level when it hands the console back. It keeps running
 without touching the console until the boot finishes, so jobs still running
