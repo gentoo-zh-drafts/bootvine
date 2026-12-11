@@ -48,7 +48,7 @@ pub use self::{
 };
 use crate::{
     boot_model::{
-        BootState, FailureKind, MilestoneRow, RowStatus, TreeNode, TreeRow, UnitKind,
+        BootJobs, FailureKind, MilestoneRow, RowStatus, TreeNode, TreeRow, UnitKind,
         boot_origin::BootOrigin, flatten_forest,
     },
     screen_settings::{color_scheme::ResolvedColors, config_file::Timing, font_glyphs::Glyphs},
@@ -70,7 +70,7 @@ const WHOLE_UNITS: SpanPrinter = SpanPrinter::new()
     .spacing(Spacing::None);
 
 pub struct BootView<'a> {
-    pub state: &'a BootState,
+    pub state: &'a BootJobs,
     pub projection: &'a BootProjection,
     pub colors: ResolvedColors,
     pub timing: &'a Timing,
@@ -81,7 +81,7 @@ pub struct BootView<'a> {
 }
 
 fn failures_with_own_cause<'a>(
-    state: &'a BootState,
+    state: &'a BootJobs,
     colors: &'a ResolvedColors,
     glyphs: &'a Glyphs,
 ) -> FailurePanel<'a> {
@@ -294,7 +294,7 @@ pub struct BootProjection {
     clippy::disallowed_methods,
     reason = "early in boot, before the keep window has passed, every finished unit is still kept"
 )]
-pub fn project_boot(state: &BootState, timing: &Timing, now: Duration) -> BootProjection {
+pub fn project_boot(state: &BootJobs, timing: &Timing, now: Duration) -> BootProjection {
     BootProjection {
         forest: state.waiting_forest(now.saturating_sub(timing.keep_finished_units_for)),
         milestones: state.milestones(),

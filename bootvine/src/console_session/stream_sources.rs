@@ -6,7 +6,9 @@ use std::{
     time::Duration,
 };
 
-use bootvine_screen::screen_components::{passphrase_input::KeyPress, screen_application::Message};
+use bootvine_screen::screen_components::{
+    console_claim::ConsoleMessage, passphrase_input::KeyPress, screen_application::Message,
+};
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use futures::{Stream, StreamExt, stream};
 use inotify::{Inotify, WatchMask};
@@ -99,7 +101,7 @@ pub fn console_overwrite_inputs(watch: Rc<ConsoleContentWatch>) -> impl Stream<I
             readiness.clear_ready();
             drop(readiness);
             if watch.overwrite_since_forgotten() == ConsoleOverwrite::Overwritten {
-                return Some((Message::ConsoleOverwritten, watch));
+                return Some((Message::Console(ConsoleMessage::Overwritten), watch));
             }
         }
     })
@@ -161,7 +163,7 @@ pub fn resume_marker_inputs() -> impl Stream<Item = Message> {
         opened => opened.expect("the resume console directory can be watched"),
     };
     changes
-        .map(|()| Message::ResumeMarker(resume_marker_presence()))
+        .map(|()| Message::Console(ConsoleMessage::ResumeMarker(resume_marker_presence())))
         .left_stream()
 }
 

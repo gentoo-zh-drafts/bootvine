@@ -1,6 +1,12 @@
+use std::time::Duration;
+
 use tracing::info;
 
-use crate::boot_view::console_palette::ConsoleLook;
+use crate::{
+    boot_model::ConsolePrompt,
+    boot_view::console_palette::ConsoleLook,
+    screen_components::{component::Component, screen_application::Command},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Refresh {
@@ -73,12 +79,61 @@ pub enum ForegroundMove {
     Stay,
 }
 
+#[derive(Debug)]
+pub enum ConsoleMessage {
+    ForegroundTaken(ForegroundOutcome),
+    OwnTerminalPlaced(OwnTerminalPlacement),
+    ResumeMarker(MarkerPresence),
+    Inspected {
+        kernel: KernelLevel,
+        look: Box<ConsoleLook>,
+    },
+    Overwritten,
+    PromptChanged(ConsolePrompt),
+    Drawn,
+}
+
 pub struct ConsoleClaim {
     pub own_console: OwnConsole,
     pub foreground: Foreground,
     pub lending: Lending,
     pub look: ConsoleLook,
     pub refresh: Refresh,
+}
+
+impl Component for ConsoleClaim {
+    type Message = ConsoleMessage;
+    type Action = Vec<Command>;
+
+    fn update(&mut self, message: ConsoleMessage, _now: Duration) -> Vec<Command> {
+        match message {
+            ConsoleMessage::ForegroundTaken(outcome) => {
+                self.foreground_taken(outcome);
+                Vec::new()
+            }
+            ConsoleMessage::OwnTerminalPlaced(placement) => {
+                self.own_terminal_placed(placement);
+                Vec::new()
+            }
+            ConsoleMessage::ResumeMarker(marker) => {
+                self.marker_seen(marker);
+                Vec::new()
+            }
+            ConsoleMessage::Inspected { kernel, look } => match self.inspected(kernel, *look) {
+                KernelLevel::Raised => vec![Command::QuietKernel],
+                KernelLevel::Quiet | KernelLevel::Untouched => Vec::new(),
+            },
+            ConsoleMessage::Overwritten => {
+                self.request(Refresh::Repaint);
+                Vec::new()
+            }
+            ConsoleMessage::PromptChanged(prompt) => self.follow_console_prompt(prompt),
+            ConsoleMessage::Drawn => {
+                self.refresh = Refresh::Steady;
+                Vec::new()
+            }
+        }
+    }
 }
 
 impl ConsoleClaim {
@@ -98,6 +153,20 @@ impl ConsoleClaim {
             },
             look,
             refresh: Refresh::Steady,
+        }
+    }
+
+    fn follow_console_prompt(&mut self, prompt: ConsolePrompt) -> Vec<Command> {
+        match prompt {
+            ConsolePrompt::Showing if self.foreground != Foreground::StayingBehind => {
+                info!("another program is prompting on the console, stepping aside");
+                self.foreground = Foreground::StayingBehind;
+                vec![Command::StepAside]
+            }
+            ConsolePrompt::Absent if self.foreground_move(0) == ForegroundMove::TakeForeground => {
+                vec![Command::TakeForeground]
+            }
+            ConsolePrompt::Showing | ConsolePrompt::Absent => Vec::new(),
         }
     }
 
@@ -144,7 +213,7 @@ impl ConsoleClaim {
         };
     }
 
-    pub fn marker_seen(&mut self, marker: MarkerPresence) {
+    fn marker_seen(&mut self, marker: MarkerPresence) {
         self.lending = match (marker, self.lending) {
             (MarkerPresence::Present, _) => Lending::Lent,
             (MarkerPresence::Absent, Lending::Lent) => {
@@ -155,8 +224,7 @@ impl ConsoleClaim {
         };
     }
 
-    #[must_use]
-    pub fn inspected(&mut self, kernel: KernelLevel, look: ConsoleLook) -> KernelLevel {
+    fn inspected(&mut self, kernel: KernelLevel, look: ConsoleLook) -> KernelLevel {
         if self.lending == Lending::Lent {
             return KernelLevel::Untouched;
         }
@@ -180,7 +248,7 @@ impl ConsoleClaim {
         }
     }
 
-    pub fn foreground_taken(&mut self, outcome: ForegroundOutcome) {
+    fn foreground_taken(&mut self, outcome: ForegroundOutcome) {
         if outcome == ForegroundOutcome::Taken {
             info!("password prompt answered, taking the console back");
             self.foreground = Foreground::Switching;

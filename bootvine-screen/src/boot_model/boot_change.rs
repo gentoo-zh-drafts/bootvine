@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use super::{
-    Activity, BootState, DisplayHandoff, FailureCause, JobKind, JobResult, RunEnding, UnitFacts,
+    Activity, BootJobs, DisplayHandoff, FailureCause, JobKind, JobResult, RunEnding, UnitFacts,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,8 +46,8 @@ pub enum BootChange {
     BootFinished,
 }
 
-impl BootState {
-    pub fn apply(&mut self, change: BootChange) {
+impl BootJobs {
+    pub fn update(&mut self, change: BootChange) {
         match change {
             BootChange::TrackUnit { facts, activity } => self.track_unit(facts, activity),
             BootChange::UpdateActivity { unit, activity } => self.update_activity(&unit, activity),

@@ -240,7 +240,7 @@ impl Root {
 }
 
 #[derive(Clone, Debug)]
-pub struct BootState {
+pub struct BootJobs {
     pub phase: Phase,
     pub origin: Duration,
     pub root: Root,

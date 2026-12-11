@@ -8,7 +8,7 @@ use ratatui_core::{
 use super::screen_render_fixtures::{SCREEN, boot_in_progress};
 use crate::{
     boot_model::{
-        ActiveState, Activity, BootChange, BootState, FailureCause, JobKind, JobResult, Phase,
+        ActiveState, Activity, BootChange, BootJobs, FailureCause, JobKind, JobResult, Phase,
         RunEnding, TimeLimit, TransitionTime, UnitTimeouts,
     },
     boot_test_fixtures::{
@@ -21,7 +21,8 @@ use crate::{
         password_request::{
             PasswordRequest, PromptAsker, PromptDeadline, RequestHint, TypingDisplay,
         },
-        screen_application::{Message, Model},
+        prompt::PromptMessage,
+        screen_application::{BootWatch, Message},
     },
     screen_settings::{
         base16_scheme::{Base16Scheme, Base16Slot},
@@ -36,14 +37,14 @@ const CRYPTSETUP_MESSAGE: &str =
 
 #[test]
 fn the_stage_says_when_the_manager_has_not_answered_yet() {
-    let mut model = Model::from(BootState::new(Phase::Host, &test_vocabulary()));
+    let mut model = BootWatch::from(BootJobs::new(Phase::Host, &test_vocabulary()));
     let lines = model.screen_text(Duration::from_millis(500), SCREEN);
     assert!(
         lines[1].contains("Stage 2") && lines[1].contains("waiting for the system manager"),
         "{}",
         lines.join("\n")
     );
-    model.boot.set_root("graphical.target".to_owned());
+    model.boot.tracked.set_root("graphical.target".to_owned());
     let lines = model.screen_text(Duration::from_millis(500), SCREEN);
     assert!(
         lines.iter().all(|line| !line.contains("system manager")),
@@ -54,7 +55,7 @@ fn the_stage_says_when_the_manager_has_not_answered_yet() {
 
 #[test]
 fn a_nerd_font_on_a_truecolor_terminal_gets_the_rich_look() {
-    let mut model = Model::from(boot_in_progress());
+    let mut model = BootWatch::from(boot_in_progress());
     model.console.look = ConsoleLook {
         glyphs: Glyphs::fitting(|_| true),
         palette: ConsolePalette::TrueColorTerminal,
@@ -93,7 +94,8 @@ fn a_nerd_font_on_a_truecolor_terminal_gets_the_rich_look() {
 
 #[test]
 fn tree_on_top_timeline_below() {
-    let lines = Model::from(boot_in_progress()).screen_text(Duration::from_millis(12_400), SCREEN);
+    let lines =
+        BootWatch::from(boot_in_progress()).screen_text(Duration::from_millis(12_400), SCREEN);
     let screen = lines.join("\n");
     assert_eq!(
         lines[0], "ryzen │ NixOS 26.11 │ generation 2771 │ Linux 7.2.9",
@@ -165,7 +167,7 @@ fn cryptsetup_request(hint: RequestHint) -> PasswordRequest {
 
 #[test]
 fn password_prompt_floats_over_a_dimmed_view() {
-    let mut model = Model::from(boot_in_progress());
+    let mut model = BootWatch::from(boot_in_progress());
     model.received(
         [Message::PasswordRequestsListed(vec![cryptsetup_request(
             RequestHint::Hidden,
@@ -210,7 +212,7 @@ fn password_prompt_floats_over_a_dimmed_view() {
 
 #[test]
 fn a_q_typed_into_the_prompt_is_part_of_the_passphrase() {
-    let mut model = Model::from(boot_in_progress());
+    let mut model = BootWatch::from(boot_in_progress());
     model.received(
         [Message::PasswordRequestsListed(vec![cryptsetup_request(
             RequestHint::Hidden,
@@ -231,7 +233,7 @@ fn a_q_typed_into_the_prompt_is_part_of_the_passphrase() {
 
 #[test]
 fn answered_password_prompt_shows_it_is_checking() {
-    let mut model = Model::from(boot_in_progress());
+    let mut model = BootWatch::from(boot_in_progress());
     model.received(
         [Message::PasswordRequestsListed(vec![cryptsetup_request(
             RequestHint::Hidden,
@@ -247,7 +249,9 @@ fn answered_password_prompt_shows_it_is_checking() {
         PROMPT_SHOWN_AT,
     );
     model.received(
-        [Message::AnswerDelivered(PathBuf::from(REQUEST_FILE))],
+        [Message::Prompt(PromptMessage::AnswerDelivered(
+            PathBuf::from(REQUEST_FILE),
+        ))],
         PROMPT_SHOWN_AT,
     );
     let lines = model.screen_text(PROMPT_SHOWN_AT, SCREEN);
@@ -260,7 +264,7 @@ fn answered_password_prompt_shows_it_is_checking() {
 
 #[test]
 fn a_rejected_passphrase_is_called_out_under_the_hint_and_can_be_typed_again() {
-    let mut model = Model::from(boot_in_progress());
+    let mut model = BootWatch::from(boot_in_progress());
     model.received(
         [Message::PasswordRequestsListed(vec![cryptsetup_request(
             RequestHint::Shown("This demo unlocks with the passphrase \"demo\"".to_owned()),
@@ -276,7 +280,9 @@ fn a_rejected_passphrase_is_called_out_under_the_hint_and_can_be_typed_again() {
         PROMPT_SHOWN_AT,
     );
     model.received(
-        [Message::AnswerRejected(PathBuf::from(REQUEST_FILE))],
+        [Message::Prompt(PromptMessage::AnswerRejected(
+            PathBuf::from(REQUEST_FILE),
+        ))],
         PROMPT_SHOWN_AT,
     );
     let buffer = model.drawn(PROMPT_SHOWN_AT, SCREEN);
@@ -330,7 +336,7 @@ fn sub_second_runs_stay_off_the_timeline() {
         Duration::from_secs(4),
     );
     state.finish_job(20, JobResult::Done, Duration::from_millis(4400));
-    let lines = Model::from(state).screen_text(Duration::from_millis(12_400), SCREEN);
+    let lines = BootWatch::from(state).screen_text(Duration::from_millis(12_400), SCREEN);
     assert!(
         lines.iter().all(|line| !line.contains("blink")),
         "{}",
@@ -349,7 +355,7 @@ fn long_timeline_labels_end_in_an_ellipsis() {
         Duration::from_secs(2),
     );
     state.finish_job(30, JobResult::Done, Duration::from_secs(4));
-    let lines = Model::from(state).screen_text(Duration::from_millis(12_400), SCREEN);
+    let lines = BootWatch::from(state).screen_text(Duration::from_millis(12_400), SCREEN);
     assert!(
         lines
             .iter()
@@ -361,7 +367,7 @@ fn long_timeline_labels_end_in_an_ellipsis() {
 
 #[test]
 fn narrow_screens_drop_the_timeline() {
-    let lines = Model::from(boot_in_progress())
+    let lines = BootWatch::from(boot_in_progress())
         .screen_text(Duration::from_millis(12_400), Size::new(37, 24));
     assert!(
         lines.iter().all(|line| !line.contains('■')),
@@ -387,7 +393,7 @@ fn finished_stages_collapse_into_a_summary_rule() {
         waiting("graphical.target", &[]),
         Duration::from_millis(7300),
     );
-    let lines = Model::from(state).screen_text(Duration::from_millis(17_300), SCREEN);
+    let lines = BootWatch::from(state).screen_text(Duration::from_millis(17_300), SCREEN);
     let screen = lines.join("\n");
     assert!(lines[0].ends_with("17.3s"), "{screen}");
     assert!(
@@ -413,7 +419,7 @@ fn completion_without_a_display_manager_hands_back_the_console() {
         [waiting("graphical.target", &[])],
     );
     state.finish_job(1, JobResult::Done, Duration::from_secs(9));
-    let lines = Model::from(state).screen_text(Duration::from_millis(9500), SCREEN);
+    let lines = BootWatch::from(state).screen_text(Duration::from_millis(9500), SCREEN);
     assert!(
         lines[1].starts_with("└─ ■ Boot finished in 9.5s │ handing over to the console"),
         "{}",
@@ -442,7 +448,7 @@ fn completion_names_the_display_manager_that_started() {
         },
     );
     state.finish_job(1, JobResult::Done, Duration::from_secs(9));
-    let lines = Model::from(state).screen_text(Duration::from_millis(9500), SCREEN);
+    let lines = BootWatch::from(state).screen_text(Duration::from_millis(9500), SCREEN);
     assert!(
         lines[1]
             .starts_with("└─ ■ Boot finished in 9.5s │ handing over to display-manager.service"),
@@ -459,7 +465,7 @@ fn shutdown_in_progress_names_its_stage() {
         [waiting("poweroff.target", &[])],
     );
     state.origin = Duration::from_secs(20);
-    let lines = Model::from(state).screen_text(Duration::from_millis(21_500), SCREEN);
+    let lines = BootWatch::from(state).screen_text(Duration::from_millis(21_500), SCREEN);
     assert!(
         lines[1].starts_with("└─ Shutdown 1.5s") && lines[1].ends_with("Running"),
         "{}",
@@ -469,12 +475,12 @@ fn shutdown_in_progress_names_its_stage() {
 
 #[test]
 fn shutdown_announces_the_handover_once_the_manager_exits() {
-    let mut state = BootState::new(Phase::Shutdown, &test_vocabulary());
+    let mut state = BootJobs::new(Phase::Shutdown, &test_vocabulary());
     state.origin = Duration::from_secs(20);
     state.run_ending = RunEnding::ManagerExited {
         at: Duration::from_millis(24_200),
     };
-    let lines = Model::from(state).screen_text(Duration::from_secs(30), SCREEN);
+    let lines = BootWatch::from(state).screen_text(Duration::from_secs(30), SCREEN);
     assert!(
         lines[1].starts_with("└─ ■ Shutdown finished in 4.2s │ handing over to systemd-shutdown"),
         "{}",
@@ -509,7 +515,7 @@ fn the_timeline_keeps_only_the_slowest_finished_runs() {
         );
         state.finish_job(id, JobResult::Done, Duration::from_secs(u64::from(id - 9)));
     });
-    let lines = Model::from(state).screen_text(Duration::from_secs(20), Size::new(110, 40));
+    let lines = BootWatch::from(state).screen_text(Duration::from_secs(20), Size::new(110, 40));
     let screen = lines.join("\n");
     let timeline = lines
         .iter()
@@ -529,7 +535,7 @@ fn the_timeline_keeps_only_the_slowest_finished_runs() {
     );
 }
 
-fn explained_nvidia_failure() -> BootState {
+fn explained_nvidia_failure() -> BootJobs {
     let mut state = boot_in_progress();
     state.explain_failure(
         "nvidia-powerd.service",
@@ -546,7 +552,7 @@ fn explained_nvidia_failure() -> BootState {
 
 #[test]
 fn failures_show_their_reason_and_journal_lines_above_the_timeline() {
-    let lines = Model::from(explained_nvidia_failure())
+    let lines = BootWatch::from(explained_nvidia_failure())
         .screen_text(Duration::from_millis(12_400), Size::new(110, 30));
     let screen = lines.join("\n");
     let failures = lines
@@ -573,7 +579,7 @@ fn failures_show_their_reason_and_journal_lines_above_the_timeline() {
 
 #[test]
 fn failure_lines_are_cut_to_a_narrow_screen() {
-    let lines = Model::from(explained_nvidia_failure())
+    let lines = BootWatch::from(explained_nvidia_failure())
         .screen_text(Duration::from_millis(12_400), Size::new(30, 30));
     let screen = lines.join("\n");
     let failures = lines
@@ -603,7 +609,7 @@ fn dependency_failures_stay_out_of_the_failure_panel() {
         ],
     );
     state.finish_job(2, JobResult::Dependency, Duration::from_secs(2));
-    let lines = Model::from(state).screen_text(Duration::from_secs(3), SCREEN);
+    let lines = BootWatch::from(state).screen_text(Duration::from_secs(3), SCREEN);
     let screen = lines.join("\n");
     assert!(!screen.contains(" Failures "), "{screen}");
     assert!(screen.contains("[×] web"), "{screen}");
@@ -615,7 +621,7 @@ fn timed_out_and_dependency_failures_count_but_only_the_cause_is_listed() {
     let mut state = nested_boot_sample();
     state.finish_job(4, JobResult::Timeout, Duration::from_secs(2));
     state.finish_job(3, JobResult::Dependency, Duration::from_secs(2));
-    let model = Model::from(state);
+    let mut model = BootWatch::from(state);
     let lines = model.screen_text(Duration::from_secs(3), SCREEN);
     let screen = lines.join("\n");
     assert!(
@@ -636,7 +642,7 @@ fn timed_out_and_dependency_failures_count_but_only_the_cause_is_listed() {
 
 #[test]
 fn a_collected_job_on_a_multi_device_mount_source_is_not_a_failure() {
-    let mut state = BootState::new(Phase::Initrd, &test_vocabulary());
+    let mut state = BootJobs::new(Phase::Initrd, &test_vocabulary());
     state.set_root("initrd.target".to_owned());
     queue_unit(
         &mut state,
@@ -645,7 +651,7 @@ fn a_collected_job_on_a_multi_device_mount_source_is_not_a_failure() {
         Duration::from_millis(500),
     );
     state.finish_job(1, JobResult::Collected, Duration::from_secs(2));
-    let model = Model::from(state);
+    let mut model = BootWatch::from(state);
     let lines = model.screen_text(Duration::from_secs(3), SCREEN);
     assert_eq!(
         model.footer_tally(Duration::from_secs(3), SCREEN),
@@ -666,7 +672,7 @@ fn a_unit_entering_the_failed_state_is_listed_once_even_when_its_job_times_out_l
         },
     );
     state.finish_job(4, JobResult::Timeout, Duration::from_secs(2));
-    let model = Model::from(state);
+    let mut model = BootWatch::from(state);
     let lines = model.screen_text(Duration::from_secs(3), SCREEN);
     let screen = lines.join("\n");
     let failures = lines
@@ -685,11 +691,12 @@ fn a_unit_entering_the_failed_state_is_listed_once_even_when_its_job_times_out_l
 
 #[test]
 fn reconnecting_keeps_finished_units_and_the_boot_finishes_once_the_requeued_root_is_done() {
-    let mut model = Model::from(nested_boot_sample());
+    let mut model = BootWatch::from(nested_boot_sample());
     model
         .boot
+        .tracked
         .finish_job(7, JobResult::Done, Duration::from_secs(2));
-    model.boot.forget_jobs();
+    model.boot.tracked.forget_jobs();
     let reconnected = model.screen_text(Duration::from_secs(3), SCREEN);
     let screen = reconnected.join("\n");
     assert!(reconnected[1].starts_with("└─ Stage 2  3.0s"), "{screen}");
@@ -705,7 +712,7 @@ fn reconnecting_keeps_finished_units_and_the_boot_finishes_once_the_requeued_roo
             .starts_with("√ 1 done"),
         "{screen}"
     );
-    model.boot.queue_job(
+    model.boot.tracked.queue_job(
         20,
         "graphical.target",
         JobKind::BringsUp,
@@ -713,6 +720,7 @@ fn reconnecting_keeps_finished_units_and_the_boot_finishes_once_the_requeued_roo
     );
     model
         .boot
+        .tracked
         .finish_job(20, JobResult::Done, Duration::from_secs(7));
     let finished = model.screen_text(Duration::from_millis(7500), SCREEN);
     assert!(
@@ -732,7 +740,7 @@ fn a_display_manager_that_is_still_activating_does_not_finish_the_boot() {
         Duration::from_millis(500),
     );
     state.update_activity(HANDOFF_UNIT, activating(Duration::from_secs(6)));
-    let lines = Model::from(state).screen_text(Duration::from_secs(7), SCREEN);
+    let lines = BootWatch::from(state).screen_text(Duration::from_secs(7), SCREEN);
     let screen = lines.join("\n");
     assert!(lines[1].starts_with("└─ Stage 2  7.0s"), "{screen}");
     assert!(
@@ -745,10 +753,10 @@ fn a_display_manager_that_is_still_activating_does_not_finish_the_boot() {
 
 #[test]
 fn the_initrd_keeps_running_when_systemd_reports_the_boot_finished() {
-    let mut state = BootState::new(Phase::Initrd, &test_vocabulary());
+    let mut state = BootJobs::new(Phase::Initrd, &test_vocabulary());
     state.set_root("initrd.target".to_owned());
-    state.apply(BootChange::BootFinished);
-    let lines = Model::from(state).screen_text(Duration::from_secs(3), SCREEN);
+    state.update(BootChange::BootFinished);
+    let lines = BootWatch::from(state).screen_text(Duration::from_secs(3), SCREEN);
     assert!(
         lines[1].starts_with("└─ Initrd   3.0s"),
         "{}",
@@ -758,16 +766,18 @@ fn the_initrd_keeps_running_when_systemd_reports_the_boot_finished() {
 
 #[test]
 fn stopping_units_run_on_the_timeline_from_when_they_began_stopping() {
-    let mut model = Model::from(BootState::new(Phase::Shutdown, &test_vocabulary()));
-    model.boot.set_root("poweroff.target".to_owned());
-    model.boot.origin = Duration::from_secs(1);
+    let mut model = BootWatch::from(BootJobs::new(Phase::Shutdown, &test_vocabulary()));
+    model.boot.tracked.set_root("poweroff.target".to_owned());
+    model.boot.tracked.origin = Duration::from_secs(1);
     model
         .boot
+        .tracked
         .track_unit(facts("db.service", &[]), Activity::default());
     model
         .boot
+        .tracked
         .queue_job(1, "db.service", JobKind::TakesDown, Duration::from_secs(1));
-    model.boot.update_activity(
+    model.boot.tracked.update_activity(
         "db.service",
         Activity {
             state: ActiveState::Deactivating,
@@ -781,6 +791,7 @@ fn stopping_units_run_on_the_timeline_from_when_they_began_stopping() {
     assert!(stopping[2].ends_with("1.30s"), "{screen}");
     model
         .boot
+        .tracked
         .finish_job(1, JobResult::Done, Duration::from_millis(2700));
     let stopped = model.screen_text(Duration::from_secs(3), SCREEN);
     assert!(
@@ -803,7 +814,7 @@ fn the_timeout_column_counts_from_the_start_to_the_earliest_timer() {
             }),
         ],
     );
-    let lines = Model::from(state).screen_text(Duration::from_secs(9), SCREEN);
+    let lines = BootWatch::from(state).screen_text(Duration::from_secs(9), SCREEN);
     let screen = lines.join("\n");
     assert!(lines[1].ends_with("Timeout"), "{screen}");
     assert!(lines[2].ends_with("6.00s        8s"), "{screen}");
@@ -830,7 +841,7 @@ fn stopping_units_show_their_stop_timeout() {
             ..Activity::default()
         },
     );
-    let lines = Model::from(state).screen_text(Duration::from_secs(9), SCREEN);
+    let lines = BootWatch::from(state).screen_text(Duration::from_secs(9), SCREEN);
     assert!(
         lines[2].ends_with("7.00s     1m30s"),
         "{}",
@@ -841,7 +852,7 @@ fn stopping_units_show_their_stop_timeout() {
 #[test]
 fn the_spinner_of_a_running_unit_turns_every_tenth_of_a_second() {
     let marker_at = |now: Duration| {
-        let lines = Model::from(boot_in_progress()).screen_text(now, SCREEN);
+        let lines = BootWatch::from(boot_in_progress()).screen_text(now, SCREEN);
         let docker_row = lines
             .iter()
             .find(|line| line.contains("] docker"))
@@ -877,7 +888,7 @@ fn descriptions_that_repeat_the_name_are_left_out() {
             running("greetd.service", &[], Duration::from_secs(1)).described("Greetd"),
         ],
     );
-    let screen = Model::from(state)
+    let screen = BootWatch::from(state)
         .screen_text(Duration::from_secs(2), SCREEN)
         .join("\n");
     assert!(screen.contains("Multi-User System"), "{screen}");
@@ -888,7 +899,7 @@ const COLORED_AT: Duration = Duration::from_millis(12_400);
 
 #[test]
 fn the_theme_palette_colors_a_truecolor_terminal_but_not_the_console() {
-    let mut themed = Model::from(boot_in_progress());
+    let mut themed = BootWatch::from(boot_in_progress());
     themed.colors = ColorSettings {
         palette: SemanticPalette {
             running: Base16Slot::Base0A,
@@ -901,7 +912,7 @@ fn the_theme_palette_colors_a_truecolor_terminal_but_not_the_console() {
         themed.tree_marker_color(COLORED_AT, "docker"),
         Base16Scheme::default().color_in_slot(Base16Slot::Base0A)
     );
-    let mut plain = Model::from(boot_in_progress());
+    let mut plain = BootWatch::from(boot_in_progress());
     themed.console.look.palette = ConsolePalette::SixteenColorVt;
     plain.console.look.palette = ConsolePalette::SixteenColorVt;
     assert_eq!(
@@ -912,7 +923,7 @@ fn the_theme_palette_colors_a_truecolor_terminal_but_not_the_console() {
 
 #[test]
 fn the_console_palette_colors_the_console_but_not_a_truecolor_terminal() {
-    let mut themed = Model::from(boot_in_progress());
+    let mut themed = BootWatch::from(boot_in_progress());
     themed.colors = ColorSettings {
         console_palette: SemanticPalette {
             waiting: Color::LightBlue,
@@ -925,7 +936,7 @@ fn the_console_palette_colors_the_console_but_not_a_truecolor_terminal() {
         themed.tree_marker_color(COLORED_AT, "web"),
         Color::LightBlue
     );
-    let mut plain = Model::from(boot_in_progress());
+    let mut plain = BootWatch::from(boot_in_progress());
     themed.console.look.palette = ConsolePalette::TrueColorTerminal;
     plain.console.look.palette = ConsolePalette::TrueColorTerminal;
     assert_eq!(
@@ -936,7 +947,7 @@ fn the_console_palette_colors_the_console_but_not_a_truecolor_terminal() {
 
 #[test]
 fn the_header_has_no_segment_backgrounds_without_truecolor() {
-    let mut model = Model::from(boot_in_progress());
+    let mut model = BootWatch::from(boot_in_progress());
     model.console.look.palette = ConsolePalette::SixteenColorVt;
     assert_eq!(model.drawn(COLORED_AT, SCREEN)[(1, 0)].bg, Color::Reset);
 }

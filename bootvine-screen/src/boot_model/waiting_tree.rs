@@ -7,7 +7,7 @@ use petgraph::{
 };
 
 use super::{
-    BootState, FailureKind, JobKind, Outcome, PendingJob, PendingRun, Phase, Progress, RunDeadline,
+    BootJobs, FailureKind, JobKind, Outcome, PendingJob, PendingRun, Phase, Progress, RunDeadline,
     TransitionTime, UnitDescription, UnitKind, UnitRecord,
     unit_facts::{display_label, summary},
 };
@@ -94,7 +94,7 @@ impl UnitRecord {
     }
 }
 
-impl BootState {
+impl BootJobs {
     #[must_use]
     pub fn waiting_forest(&self, finished_since: Duration) -> Vec<TreeNode> {
         let milestone = |unit: &str| self.milestone_targets.iter().any(|target| target == unit);

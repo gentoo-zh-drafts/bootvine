@@ -18,19 +18,20 @@ use bootvine::console_session::{
 };
 use bootvine_screen::{
     boot_model::{
-        ActiveState, Activity, BootChange, BootState, FailureCause, JobKind, JobResult, Phase,
+        ActiveState, Activity, BootChange, BootJobs, FailureCause, JobKind, JobResult, Phase,
         Scope, TimeLimit, TransitionTime, UnitDescription, UnitFacts, UnitTimeouts,
         boot_origin::{BootOrigin, OriginDetail},
     },
     boot_view::console_palette::{ConsoleLook, ConsolePalette},
     screen_components::{
+        boot_screen::BootScreen,
         console_claim::{ConsoleClaim, Foreground, MarkerPresence, OwnConsole},
-        handover::Handover,
+        handover::{Handover, HandoverMessage},
         password_request::{
             PasswordRequest, PromptAsker, PromptDeadline, RequestHint, TypingDisplay,
         },
-        prompt::Prompt,
-        screen_application::{Command, Message, Model},
+        prompt::{Prompt, PromptMessage},
+        screen_application::{BootWatch, Command, Message},
     },
     screen_settings::{color_scheme::ColorSettings, config_file::Timing, font_glyphs::Glyphs},
 };
@@ -499,7 +500,9 @@ impl DemoBoot {
         ) {
             (AnswerVerdict::Rejected, RejectionReport::Pending, ListedPrompt::Asking(request)) => {
                 self.rejection_report = RejectionReport::Reported;
-                vec![Message::AnswerRejected(request.file.clone())]
+                vec![Message::Prompt(PromptMessage::AnswerRejected(
+                    request.file.clone(),
+                ))]
             }
             _ => Vec::new(),
         };
@@ -528,7 +531,7 @@ impl DemoBoot {
                     .checked_sub(settled_at)
                     .expect("frame times only move forward");
                 if shown_for >= FINAL_FRAME {
-                    vec![Message::BootSourceEnded]
+                    vec![Message::Handover(HandoverMessage::BootSourceEnded)]
                 } else {
                     Vec::new()
                 }
@@ -559,7 +562,7 @@ impl ScreenRuntime for DemoRuntime {
                 boot.script
                     .answer(answer.passphrase.expose(), demo_now(self.epoch));
                 boot.rejection_report = RejectionReport::Pending;
-                vec![Message::AnswerDelivered(file)]
+                vec![Message::Prompt(PromptMessage::AnswerDelivered(file))]
             }
             Command::ReadOrigin => vec![Message::OriginRead(demo_origin())],
             Command::TakeForeground
@@ -656,19 +659,22 @@ async fn play_scenario(
     scenario: &Scenario,
 ) -> Result<(), RunError> {
     let script = Script::begin(scenario.steps, 1);
-    let mut boot = BootState::new(scenario.phase, &systemd_vocabulary());
+    let mut boot = BootJobs::new(scenario.phase, &systemd_vocabulary());
     script
         .opening_changes(scenario.describe, Duration::ZERO)
         .into_iter()
-        .for_each(|change| boot.apply(change));
-    let mut model = Model {
-        boot,
+        .for_each(|change| boot.update(change));
+    let mut model = BootWatch {
+        boot: BootScreen::new(
+            boot,
+            Timing {
+                keep_final_frame_for: FINAL_FRAME,
+                ..Timing::default()
+            },
+            Duration::ZERO,
+        ),
         origin: demo_origin(),
         colors: ColorSettings::default(),
-        timing: Timing {
-            keep_final_frame_for: FINAL_FRAME,
-            ..Timing::default()
-        },
         scope: Scope::System,
         prompt: Prompt::default(),
         console: ConsoleClaim::new(

@@ -6,19 +6,20 @@ use ratatui_core::{
     style::Color,
 };
 
-use super::project_boot;
 use crate::{
     boot_model::{
-        BootState, JobResult, Phase, Scope,
+        BootJobs, JobResult, Phase, Scope,
         boot_origin::{BootOrigin, OriginDetail},
     },
     boot_test_fixtures::{queued_boot, running, waiting},
     boot_view::console_palette::{ConsoleLook, ConsolePalette},
     screen_components::{
+        boot_screen::BootScreen,
+        component::{Component, Viewed},
         console_claim::{ConsoleClaim, Foreground, MarkerPresence, OwnConsole},
         handover::Handover,
         prompt::Prompt,
-        screen_application::{Message, Model, ScreenView, update, view},
+        screen_application::{BootWatch, Message, ScreenView},
     },
     screen_settings::{color_scheme::ColorSettings, config_file::Timing, font_glyphs::Glyphs},
 };
@@ -27,13 +28,12 @@ pub(super) const SCREEN: Size = Size::new(110, 24);
 const BOOTVINE_TERMINAL: u16 = 12;
 const TREE_DRAWING: [char; 4] = ['│', '├', '└', '─'];
 
-impl From<BootState> for Model {
-    fn from(boot: BootState) -> Self {
+impl From<BootJobs> for BootWatch {
+    fn from(boot: BootJobs) -> Self {
         Self {
-            boot,
+            boot: BootScreen::new(boot, Timing::default(), Duration::ZERO),
             origin: ryzen_origin(),
             colors: ColorSettings::default(),
-            timing: Timing::default(),
             scope: Scope::System,
             prompt: Prompt::default(),
             console: ConsoleClaim::new(
@@ -50,16 +50,16 @@ impl From<BootState> for Model {
     }
 }
 
-impl Model {
+impl BootWatch {
     pub(super) fn received(&mut self, messages: impl IntoIterator<Item = Message>, now: Duration) {
         messages.into_iter().for_each(|message| {
-            let _ = update(self, message, now);
+            let _ = self.update(message, now);
         });
     }
 
-    pub(super) fn drawn(&self, now: Duration, size: Size) -> Buffer {
-        let projection = project_boot(&self.boot, &self.timing, now);
-        let ScreenView::Boot(boot_view) = view(self, &projection, now) else {
+    pub(super) fn drawn(&mut self, now: Duration, size: Size) -> Buffer {
+        self.boot.project(now);
+        let ScreenView::Boot(boot_view) = self.view(now) else {
             panic!("the model shows no boot screen");
         };
         let mut buffer = Buffer::empty(Rect::from((Position::ORIGIN, size)));
@@ -67,7 +67,7 @@ impl Model {
         buffer
     }
 
-    pub(super) fn screen_text(&self, now: Duration, size: Size) -> Vec<String> {
+    pub(super) fn screen_text(&mut self, now: Duration, size: Size) -> Vec<String> {
         let buffer = self.drawn(now, size);
         (0..buffer.area.height)
             .map(|row| {
@@ -79,7 +79,7 @@ impl Model {
             .collect()
     }
 
-    pub(super) fn tree_rows(&self, now: Duration, size: Size) -> Vec<String> {
+    pub(super) fn tree_rows(&mut self, now: Duration, size: Size) -> Vec<String> {
         self.screen_text(now, size)
             .into_iter()
             .skip(2)
@@ -106,7 +106,7 @@ impl Model {
         self
     }
 
-    pub(super) fn tree_marker_color(&self, now: Duration, label: &str) -> Color {
+    pub(super) fn tree_marker_color(&mut self, now: Duration, label: &str) -> Color {
         let lines = self.screen_text(now, SCREEN);
         let (row, line) = lines
             .iter()
@@ -122,7 +122,7 @@ impl Model {
         self.drawn(now, SCREEN)[marker].fg
     }
 
-    pub(super) fn footer_tally(&self, now: Duration, size: Size) -> String {
+    pub(super) fn footer_tally(&mut self, now: Duration, size: Size) -> String {
         self.screen_text(now, size)
             .into_iter()
             .rev()
@@ -153,7 +153,7 @@ pub(super) fn ryzen_origin() -> BootOrigin {
     }
 }
 
-pub(super) fn boot_in_progress() -> BootState {
+pub(super) fn boot_in_progress() -> BootJobs {
     let mut state = queued_boot(
         Phase::Host,
         Duration::from_secs(1),
@@ -177,7 +177,7 @@ pub(super) fn boot_in_progress() -> BootState {
     state
 }
 
-pub(super) fn chain_boot() -> BootState {
+pub(super) fn chain_boot() -> BootJobs {
     queued_boot(
         Phase::Host,
         Duration::ZERO,
@@ -192,7 +192,7 @@ pub(super) fn chain_boot() -> BootState {
     )
 }
 
-pub(super) fn described_boot() -> BootState {
+pub(super) fn described_boot() -> BootJobs {
     queued_boot(
         Phase::Host,
         Duration::ZERO,

@@ -13,12 +13,12 @@ use super::{
     stage_summary::Stages,
 };
 use crate::{
-    boot_model::{BootState, boot_origin::BootOrigin},
+    boot_model::{BootJobs, boot_origin::BootOrigin},
     screen_settings::{color_scheme::ResolvedColors, font_glyphs::Glyphs},
 };
 
 pub struct ShellHandoverSummary<'a> {
-    pub state: &'a BootState,
+    pub state: &'a BootJobs,
     pub colors: ResolvedColors,
     pub glyphs: &'a Glyphs,
     pub now: Duration,

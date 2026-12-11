@@ -1,14 +1,15 @@
 use std::{future::Future, path::PathBuf, rc::Rc, time::Duration};
 
 use bootvine_screen::{
-    boot_model::{BootState, ConsolePrompt, Phase, RootRequest, Scope},
+    boot_model::{BootJobs, ConsolePrompt, Phase, RootRequest, Scope},
     boot_view::console_palette::ConsoleLook,
     screen_components::{
-        console_claim::{ConsoleClaim, Foreground, ForegroundOutcome, OwnConsole},
+        boot_screen::BootScreen,
+        console_claim::{ConsoleClaim, ConsoleMessage, Foreground, ForegroundOutcome, OwnConsole},
         handover::Handover,
         password_request::{PasswordAnswer, PromptAsker, PromptDeadline},
-        prompt::Prompt,
-        screen_application::{Command, Message, Model},
+        prompt::{Prompt, PromptMessage},
+        screen_application::{BootWatch, Command, Message},
     },
     screen_settings::{color_scheme::ColorSettings, config_file::Timing},
     service_manager::ServiceManager,
@@ -54,7 +55,7 @@ impl ConsoleContents {
 
 pub struct StartedScreen<Manager: ServiceManager> {
     pub runtime: LiveRuntime<Manager>,
-    pub model: Model,
+    pub model: BootWatch,
 }
 
 pub struct LiveSettings {
@@ -105,11 +106,11 @@ async fn ask_manager<Manager: ServiceManager>(
             match service_manager.answer_password(answer).await {
                 Ok(()) => {
                     info!(path = %file.display(), "answered a password prompt");
-                    Message::AnswerDelivered(file)
+                    Message::Prompt(PromptMessage::AnswerDelivered(file))
                 }
                 Err(error) => {
                     warn!(path = %file.display(), error = %error, "cannot answer the password prompt");
-                    Message::AnswerUndelivered(file)
+                    Message::Prompt(PromptMessage::AnswerUndelivered(file))
                 }
             }
         }
@@ -164,11 +165,14 @@ impl<Manager: ServiceManager> LiveRuntime<Manager> {
                 OwnConsole::Elsewhere
             }
         };
-        let model = Model {
-            boot: BootState::new(settings.phase, &service_manager.vocabulary()),
+        let model = BootWatch {
+            boot: BootScreen::new(
+                BootJobs::new(settings.phase, &service_manager.vocabulary()),
+                settings.timing,
+                monotonic_now(),
+            ),
             origin: read_boot_origin(),
             colors: settings.colors,
-            timing: settings.timing,
             scope: settings.scope,
             prompt: Prompt::default(),
             console: ConsoleClaim::new(
@@ -215,13 +219,17 @@ where
         match command {
             Command::TakeForeground => {
                 self.held_terminal = HeldTerminal::take(self.stdin_terminal);
-                Performed::Now(vec![Message::ForegroundTaken(match self.held_terminal {
-                    HeldTerminal::Holding(_) | HeldTerminal::Hosted => ForegroundOutcome::Taken,
-                    HeldTerminal::StayingBehind => ForegroundOutcome::Refused,
-                })])
+                Performed::Now(vec![Message::Console(ConsoleMessage::ForegroundTaken(
+                    match self.held_terminal {
+                        HeldTerminal::Holding(_) | HeldTerminal::Hosted => ForegroundOutcome::Taken,
+                        HeldTerminal::StayingBehind => ForegroundOutcome::Refused,
+                    },
+                ))])
             }
             Command::ActivateOwnTerminal => Performed::Now(match &self.held_terminal {
-                HeldTerminal::Holding(held) => vec![Message::OwnTerminalPlaced(held.insist())],
+                HeldTerminal::Holding(held) => vec![Message::Console(
+                    ConsoleMessage::OwnTerminalPlaced(held.insist()),
+                )],
                 HeldTerminal::Hosted | HeldTerminal::StayingBehind => Vec::new(),
             }),
             Command::QuietKernel => {
@@ -233,10 +241,10 @@ where
                     HeldTerminal::Holding(_) => keep_raw_mode(),
                     HeldTerminal::Hosted | HeldTerminal::StayingBehind => {}
                 }
-                Performed::Now(vec![Message::ConsoleInspected {
+                Performed::Now(vec![Message::Console(ConsoleMessage::Inspected {
                     kernel: self.kernel.level(),
-                    look: console_look(self.stdin_terminal, self.hosted_look),
-                }])
+                    look: Box::new(console_look(self.stdin_terminal, self.hosted_look)),
+                })])
             }
             Command::ReadOrigin => Performed::Now(vec![Message::OriginRead(read_boot_origin())]),
             Command::StayInFront => {
@@ -283,7 +291,7 @@ where
                         .map(Message::PasswordRequestsListed),
                     self.service_manager
                         .console_prompts()
-                        .map(Message::ConsolePromptChanged),
+                        .map(|prompt| Message::Console(ConsoleMessage::PromptChanged(prompt))),
                 ),
                 resume_marker_inputs(),
             )

@@ -410,15 +410,25 @@ Both draw on `/dev/tty12` with `TTYReset=yes` and log to the journal.
 Everything runs on one thread, shaped as an
 [Elm application](https://guide.elm-lang.org/architecture/):
 
-- **`Model`** holds the boot, the password prompt, who holds the console and
-  where the handover stands.
-- **`update(model, message, now)`** applies one `Message` and returns the
-  `Command`s to carry out. It reads no files, devices or clocks; the time
-  arrives with it.
-- **`view(model)`** renders the frame, the shell summary or nothing.
-- **`subscriptions(model)`** lists the `Subscription`s that depend on the model:
-  the next frame, the next deadline and the abandonment of the password request
-  on screen. The loop turns the first two into one sleep per iteration.
+Every part of the screen state is a component. A `Component` has its own
+`Message` and `Action` types and an `update(message, now)` that returns the
+action for its parent; a component that draws something is also `Viewed`, with
+a `view(now)` that returns what to draw. `update` reads no files, devices or
+clocks; the time arrives with the message.
+
+- **`BootWatch`** is the top-level component. Its `update` routes each
+  `Message` to the component it belongs to and returns the `Command`s to carry
+  out; its `view` renders the frame, the shell summary or nothing; its
+  `subscriptions` list the next frame, the next deadline and the abandonment
+  of the password request on screen. The loop turns the first two into one
+  sleep per iteration.
+- **`BootScreen`** holds the boot's jobs and units (`BootJobs`), the timing
+  settings and the projection of the tree that the view draws. It re-projects
+  when boot changes arrive and on frame ticks, so drawing never recomputes it.
+- **`Prompt`** follows the password requests and the passphrase being typed
+  (`PassphraseInput`) and is drawn as the password popup.
+- **`ConsoleClaim`** tracks who holds the console and how it must be redrawn;
+  **`Handover`** tracks where the hand-over stands. Neither draws.
 
 A runtime carries out commands and merges the inputs that run the whole time,
 such as the boot feed and the keys, into two streams: one whose items can fail
@@ -432,7 +442,7 @@ answered by `ShellQueryAnswered`.
 
 | Crate | Holds | Depends on |
 | --- | --- | --- |
-| `bootvine-screen` | the model, the view and the screen application: `Model`, `Message`, `Command`, `Subscription`, `update`, `view`, `subscriptions`; settings parsing; the `ServiceManager` trait | ratatui's core and widgets, serde, petgraph, `futures-core` and other pure libraries |
+| `bootvine-screen` | the components and their views: `Component`, `Viewed`, `BootWatch`, `Message`, `Command`, `Subscription`; settings parsing; the `ServiceManager` trait | ratatui's core and widgets, serde, petgraph, `futures-core` and other pure libraries |
 | `bootvine-systemd-link` | `SystemdLink`: the job feed over the private socket, journal lines, the password agent, status output and the systemd vocabulary | `bootvine-screen`, zbus, sdjournal, tokio, rustix |
 | `bootvine-openrc-link` | `OpenrcLink`: service state from `/run/openrc`, the dependency cache and the OpenRC vocabulary | `bootvine-screen`, inotify, rustix |
 | `bootvine` | the live runtime, the console (virtual terminal, `/dev/vcs12`, printk, font, resume console), the screen loop, install and `main` | the screen crate and whichever link crates its features enable |

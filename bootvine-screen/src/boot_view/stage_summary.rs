@@ -11,7 +11,7 @@ use ratatui_widgets::paragraph::Paragraph;
 
 use super::{ELAPSED, screen_spacing::ANNOTATION_COLUMN_WIDTH, unit_count};
 use crate::{
-    boot_model::{BootProgress, BootState, Root, RunEnding},
+    boot_model::{BootJobs, BootProgress, Root, RunEnding},
     screen_settings::{
         color_scheme::StageColors,
         font_glyphs::{Glyphs, TreeConnectors},
@@ -28,7 +28,7 @@ fn padded_phase_label(label: &str) -> String {
 }
 
 pub(super) struct Stages<'a> {
-    pub state: &'a BootState,
+    pub state: &'a BootJobs,
     pub now: Duration,
     pub colors: &'a StageColors<Color>,
     pub glyphs: &'a Glyphs,

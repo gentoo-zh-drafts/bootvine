@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use super::screen_render_fixtures::{SCREEN, boot_in_progress};
-use crate::screen_components::screen_application::Model;
+use crate::screen_components::screen_application::BootWatch;
 
 const LAT2_TERMINUS16: &str = "×■●▶·•…│├└─━█▒░↑↓←→≥";
 const TER_U32N: &str =
@@ -14,7 +14,7 @@ const DRAWN_AT: Duration = Duration::from_millis(12_420);
 
 #[test]
 fn a_font_without_the_square_root_marks_done_units_with_a_plus() {
-    let lines = Model::from(boot_in_progress())
+    let lines = BootWatch::from(boot_in_progress())
         .on_console_with_font(|symbol| symbol.is_ascii() || LAT2_TERMINUS16.contains(symbol))
         .screen_text(DRAWN_AT, SCREEN);
     let screen = lines.join("\n");
@@ -44,7 +44,7 @@ fn a_font_without_the_square_root_marks_done_units_with_a_plus() {
 
 #[test]
 fn the_kernel_font_falls_back_to_an_x_for_failures() {
-    let lines = Model::from(boot_in_progress())
+    let lines = BootWatch::from(boot_in_progress())
         .on_console_with_font(|symbol| symbol.is_ascii() || DEFAULT8X16.contains(symbol))
         .screen_text(DRAWN_AT, SCREEN);
     let screen = lines.join("\n");
@@ -69,7 +69,7 @@ fn the_kernel_font_falls_back_to_an_x_for_failures() {
 
 #[test]
 fn terminus_code_page_fonts_keep_diamond_stages() {
-    let lines = Model::from(boot_in_progress())
+    let lines = BootWatch::from(boot_in_progress())
         .on_console_with_font(|symbol| symbol.is_ascii() || TER_U32N.contains(symbol))
         .screen_text(DRAWN_AT, SCREEN);
     let screen = lines.join("\n");
@@ -82,7 +82,7 @@ fn terminus_code_page_fonts_keep_diamond_stages() {
 
 #[test]
 fn a_text_font_without_geometric_shapes_draws_ascii_marks_and_bars() {
-    let lines = Model::from(boot_in_progress())
+    let lines = BootWatch::from(boot_in_progress())
         .on_console_with_font(|symbol| {
             symbol.is_ascii() || TEXT_FONT_WITHOUT_SHAPES.contains(symbol)
         })
@@ -112,7 +112,7 @@ fn a_text_font_without_geometric_shapes_draws_ascii_marks_and_bars() {
 
 #[test]
 fn an_ascii_font_divides_the_header_with_bars() {
-    let lines = Model::from(boot_in_progress())
+    let lines = BootWatch::from(boot_in_progress())
         .on_console_with_font(|symbol| symbol.is_ascii())
         .screen_text(DRAWN_AT, SCREEN);
     let screen = lines.join("\n");
@@ -132,7 +132,7 @@ fn an_ascii_font_divides_the_header_with_bars() {
 
 #[test]
 fn a_font_without_arcs_draws_heavy_tree_lines() {
-    let lines = Model::from(boot_in_progress())
+    let lines = BootWatch::from(boot_in_progress())
         .on_console_with_font(|symbol| symbol != '╰')
         .screen_text(DRAWN_AT, SCREEN);
     let screen = lines.join("\n");
@@ -142,7 +142,7 @@ fn a_font_without_arcs_draws_heavy_tree_lines() {
 
 #[test]
 fn full_unicode_without_nerd_icons_gets_rounded_lines_and_bare_marks() {
-    let lines = Model::from(boot_in_progress())
+    let lines = BootWatch::from(boot_in_progress())
         .on_console_with_font(|symbol| symbol < FIRST_PRIVATE_USE)
         .screen_text(DRAWN_AT, SCREEN);
     let screen = lines.join("\n");

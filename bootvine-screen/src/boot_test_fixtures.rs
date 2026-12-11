@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use crate::boot_model::{
-    ActiveState, Activity, BootState, JobKind, ManagerVocabulary, Phase, TransitionTime,
+    ActiveState, Activity, BootJobs, JobKind, ManagerVocabulary, Phase, TransitionTime,
     UnitDescription, UnitFacts, UnitKind, UnitTimeouts,
 };
 
@@ -120,8 +120,8 @@ pub(crate) fn queued_boot(
     phase: Phase,
     queued_at: Duration,
     units: impl IntoIterator<Item = QueuedUnit>,
-) -> BootState {
-    let mut state = BootState::new(phase, &test_vocabulary());
+) -> BootJobs {
+    let mut state = BootJobs::new(phase, &test_vocabulary());
     units.into_iter().zip(1..).for_each(|(unit, id)| {
         if id == 1 {
             state.set_root(unit.facts.name.clone());
@@ -131,7 +131,7 @@ pub(crate) fn queued_boot(
     state
 }
 
-pub(crate) fn nested_boot_sample() -> BootState {
+pub(crate) fn nested_boot_sample() -> BootJobs {
     queued_boot(
         Phase::Host,
         Duration::from_millis(500),
@@ -154,7 +154,7 @@ pub(crate) fn nested_boot_sample() -> BootState {
     )
 }
 
-pub(crate) fn queue_unit(state: &mut BootState, id: u32, unit: QueuedUnit, queued_at: Duration) {
+pub(crate) fn queue_unit(state: &mut BootJobs, id: u32, unit: QueuedUnit, queued_at: Duration) {
     let name = unit.facts.name.clone();
     state.track_unit(unit.facts, unit.activity);
     state.queue_job(id, &name, unit.kind, queued_at);

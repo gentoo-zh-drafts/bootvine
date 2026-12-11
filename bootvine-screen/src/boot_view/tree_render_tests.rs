@@ -6,10 +6,10 @@ use unicode_width::UnicodeWidthStr;
 use super::screen_render_fixtures::{SCREEN, boot_in_progress, chain_boot, described_boot};
 use crate::{
     boot_model::{
-        ActiveState, Activity, BootState, JobResult, Phase, TimeLimit, TransitionTime, UnitTimeouts,
+        ActiveState, Activity, BootJobs, JobResult, Phase, TimeLimit, TransitionTime, UnitTimeouts,
     },
     boot_test_fixtures::{nested_boot_sample, queue_unit, queued_boot, running, waiting},
-    screen_components::screen_application::Model,
+    screen_components::screen_application::BootWatch,
 };
 
 #[test]
@@ -28,7 +28,7 @@ fn failures_stay_in_the_stage_that_wanted_them() {
     state.finish_job(3, JobResult::Failed, Duration::from_secs(1));
     state.finish_job(4, JobResult::Done, Duration::from_secs(1));
     state.finish_job(2, JobResult::Done, Duration::from_millis(1500));
-    let lines = Model::from(state).screen_text(Duration::from_secs(5), SCREEN);
+    let lines = BootWatch::from(state).screen_text(Duration::from_secs(5), SCREEN);
     let screen = lines.join("\n");
     assert!(lines[2].starts_with("   ├─ √ basic.target"), "{screen}");
     assert!(lines[3].starts_with("   │  └─ [×] flaky"), "{screen}");
@@ -42,7 +42,7 @@ fn failures_stay_in_the_stage_that_wanted_them() {
 
 #[test]
 fn finished_units_linger_in_place_before_leaving() {
-    let mut model = Model::from(queued_boot(
+    let mut model = BootWatch::from(queued_boot(
         Phase::Host,
         Duration::ZERO,
         [
@@ -53,6 +53,7 @@ fn finished_units_linger_in_place_before_leaving() {
     ));
     model
         .boot
+        .tracked
         .finish_job(2, JobResult::Done, Duration::from_secs(3));
     let lingering = model.screen_text(Duration::from_secs(4), SCREEN);
     let screen = lingering.join("\n");
@@ -72,14 +73,15 @@ fn finished_units_linger_in_place_before_leaving() {
 
 #[test]
 fn only_running_units_carry_a_timer() {
-    let lines = Model::from(boot_in_progress()).screen_text(Duration::from_millis(12_400), SCREEN);
+    let lines =
+        BootWatch::from(boot_in_progress()).screen_text(Duration::from_millis(12_400), SCREEN);
     let screen = lines.join("\n");
     assert!(lines[2].ends_with("multi-user.target"), "{screen}");
     assert!(lines[3].ends_with("6.40s"), "{screen}");
     assert!(lines[5].ends_with("web"), "{screen}");
 }
 
-fn timing_out_boot() -> BootState {
+fn timing_out_boot() -> BootJobs {
     let start_timeout = UnitTimeouts {
         start: TimeLimit::Within(Duration::from_secs(90)),
         ..UnitTimeouts::default()
@@ -101,7 +103,7 @@ fn timing_out_boot() -> BootState {
 
 #[test]
 fn slow_runs_show_their_timeout_in_a_column() {
-    let lines = Model::from(timing_out_boot()).screen_text(Duration::from_millis(7400), SCREEN);
+    let lines = BootWatch::from(timing_out_boot()).screen_text(Duration::from_millis(7400), SCREEN);
     let screen = lines.join("\n");
     assert!(
         lines
@@ -139,7 +141,7 @@ fn slow_runs_show_their_timeout_in_a_column() {
 
 #[test]
 fn the_timeout_column_waits_for_a_slow_run() {
-    let lines = Model::from(timing_out_boot()).screen_text(Duration::from_secs(4), SCREEN);
+    let lines = BootWatch::from(timing_out_boot()).screen_text(Duration::from_secs(4), SCREEN);
     assert!(
         lines.iter().all(|line| !line.contains("Timeout")),
         "{}",
@@ -149,8 +151,8 @@ fn the_timeout_column_waits_for_a_slow_run() {
 
 #[test]
 fn narrow_screens_keep_the_timeout() {
-    let lines =
-        Model::from(timing_out_boot()).screen_text(Duration::from_millis(7400), Size::new(50, 24));
+    let lines = BootWatch::from(timing_out_boot())
+        .screen_text(Duration::from_millis(7400), Size::new(50, 24));
     assert!(
         lines
             .iter()
@@ -164,7 +166,7 @@ fn narrow_screens_keep_the_timeout() {
 
 #[test]
 fn chains_stay_unfolded_while_they_fit() {
-    let lines = Model::from(chain_boot()).screen_text(Duration::from_secs(5), SCREEN);
+    let lines = BootWatch::from(chain_boot()).screen_text(Duration::from_secs(5), SCREEN);
     let screen = lines.join("\n");
     assert!(
         lines[3].starts_with("      └─ [ ] network-wait"),
@@ -182,7 +184,8 @@ fn chains_stay_unfolded_while_they_fit() {
 
 #[test]
 fn chains_fold_when_short_and_shorten_to_their_ends_when_narrow() {
-    let short = Model::from(chain_boot()).screen_text(Duration::from_secs(5), Size::new(110, 9));
+    let short =
+        BootWatch::from(chain_boot()).screen_text(Duration::from_secs(5), Size::new(110, 9));
     assert!(
         short[3].starts_with("      └─ [ ] network-wait ─ network.target ─ network-manager ─ dbus"),
         "{}",
@@ -193,7 +196,8 @@ fn chains_fold_when_short_and_shorten_to_their_ends_when_narrow() {
         "{}",
         short.join("\n")
     );
-    let narrow = Model::from(chain_boot()).screen_text(Duration::from_secs(5), Size::new(46, 8));
+    let narrow =
+        BootWatch::from(chain_boot()).screen_text(Duration::from_secs(5), Size::new(46, 8));
     assert!(
         narrow[3].starts_with("      └─ [ ] network-wait ─ … ─ dbus"),
         "{}",
@@ -203,7 +207,7 @@ fn chains_fold_when_short_and_shorten_to_their_ends_when_narrow() {
 
 #[test]
 fn descriptions_line_up_in_a_column() {
-    let lines = Model::from(described_boot()).screen_text(Duration::from_secs(3), SCREEN);
+    let lines = BootWatch::from(described_boot()).screen_text(Duration::from_secs(3), SCREEN);
     let screen = lines.join("\n");
     let column_of = |text: &str| {
         lines
@@ -233,7 +237,7 @@ fn non_service_units_carry_their_kind() {
             .described("Docker Socket for the API"),
         Duration::ZERO,
     );
-    let lines = Model::from(state).screen_text(Duration::from_secs(3), SCREEN);
+    let lines = BootWatch::from(state).screen_text(Duration::from_secs(3), SCREEN);
     let screen = lines.join("\n");
     let socket_row = lines
         .iter()
@@ -242,7 +246,7 @@ fn non_service_units_carry_their_kind() {
     assert!(socket_row.contains("[-] docker "), "{screen}");
     assert!(socket_row.contains(" Socket "), "{screen}");
     assert!(
-        Model::from(described_boot())
+        BootWatch::from(described_boot())
             .screen_text(Duration::from_secs(3), SCREEN)
             .iter()
             .all(|line| !line.contains(" Socket ")),
@@ -253,7 +257,7 @@ fn non_service_units_carry_their_kind() {
 #[test]
 fn narrow_screens_keep_names_and_drop_descriptions() {
     let lines =
-        Model::from(described_boot()).screen_text(Duration::from_secs(3), Size::new(40, 24));
+        BootWatch::from(described_boot()).screen_text(Duration::from_secs(3), Size::new(40, 24));
     let screen = lines.join("\n");
     assert!(screen.contains("systemd-rfkill"), "{screen}");
     assert!(!screen.contains("Docker"), "{screen}");
@@ -267,7 +271,7 @@ fn overflowing_trees_are_cut_with_a_count() {
         Duration::ZERO,
         names.iter().map(|name| waiting(name, &[])),
     );
-    let lines = Model::from(state).screen_text(Duration::from_secs(1), Size::new(110, 20));
+    let lines = BootWatch::from(state).screen_text(Duration::from_secs(1), Size::new(110, 20));
     assert!(
         lines.iter().any(|line| line.starts_with("   … ")),
         "{}",
@@ -278,7 +282,7 @@ fn overflowing_trees_are_cut_with_a_count() {
 #[test]
 fn waiting_units_nest_under_what_waits_on_them() {
     assert_eq!(
-        Model::from(nested_boot_sample()).tree_rows(Duration::from_secs(5), SCREEN),
+        BootWatch::from(nested_boot_sample()).tree_rows(Duration::from_secs(5), SCREEN),
         [
             "   ├─ ◆ basic.target",
             "   ├─ ◇ multi-user.target",
@@ -307,7 +311,7 @@ fn a_unit_sits_in_the_earliest_stage_that_waits_on_it() {
         ],
     );
     assert_eq!(
-        Model::from(state).tree_rows(Duration::from_secs(5), SCREEN),
+        BootWatch::from(state).tree_rows(Duration::from_secs(5), SCREEN),
         [
             "   ├─ ◆ basic.target",
             "   │  └─ [-] dbus",
@@ -333,7 +337,7 @@ fn units_nest_under_the_deepest_waiting_unit() {
         ],
     );
     assert_eq!(
-        Model::from(state).tree_rows(Duration::from_secs(5), SCREEN),
+        BootWatch::from(state).tree_rows(Duration::from_secs(5), SCREEN),
         [
             "   └─ ◆ demo.target",
             "      └─ [ ] report",
@@ -358,7 +362,7 @@ fn stopping_units_wait_on_what_was_ordered_after_them() {
         ],
     );
     assert_eq!(
-        Model::from(state).tree_rows(Duration::from_secs(5), SCREEN),
+        BootWatch::from(state).tree_rows(Duration::from_secs(5), SCREEN),
         [
             "   ├─ ◆ shutdown.target",
             "   ├─ ◇ poweroff.target",
@@ -379,7 +383,7 @@ fn starting_units_wait_on_stops_ordered_either_way() {
         ],
     );
     assert_eq!(
-        Model::from(state).tree_rows(Duration::from_secs(5), SCREEN),
+        BootWatch::from(state).tree_rows(Duration::from_secs(5), SCREEN),
         ["   └─ ◆ shutdown.target", "      └─ [-] db"]
     );
 }
@@ -395,7 +399,7 @@ fn ordering_cycles_show_each_unit_once() {
         ],
     );
     assert_eq!(
-        Model::from(state).tree_rows(Duration::from_secs(5), SCREEN),
+        BootWatch::from(state).tree_rows(Duration::from_secs(5), SCREEN),
         ["   └─ [ ] a", "      └─ [-] b"]
     );
 }
@@ -411,7 +415,7 @@ fn devices_show_their_description() {
         ],
     );
     assert_eq!(
-        Model::from(state).tree_rows(Duration::from_secs(5), SCREEN),
+        BootWatch::from(state).tree_rows(Duration::from_secs(5), SCREEN),
         [
             "   └─ ◆ local-fs.target",
             "      └─ [-] Lexar SSD NM790 2TB"
@@ -432,7 +436,7 @@ fn short_screens_keep_running_units_and_bring_back_waiting_ones_as_rows_allow() 
             running("b.service", &[], Duration::ZERO),
         ],
     );
-    let model = Model::from(state);
+    let mut model = BootWatch::from(state);
     let short_screen = Size::new(110, 7);
     assert_eq!(
         model.tree_rows(Duration::from_secs(5), short_screen),
@@ -472,7 +476,7 @@ fn finished_units_leave_the_tree_and_count_toward_their_milestone() {
             active_exit: TransitionTime::Unreported,
         },
     );
-    let model = Model::from(state);
+    let mut model = BootWatch::from(state);
     let lines = model.screen_text(Duration::from_secs(9), SCREEN);
     let screen = lines.join("\n");
     assert!(
@@ -504,7 +508,7 @@ fn shutdown_counts_toward_its_own_milestones_and_keeps_running() {
     state.finish_job(3, JobResult::Done, Duration::from_millis(500));
     state.finish_job(2, JobResult::Done, Duration::from_millis(600));
     state.finish_job(1, JobResult::Done, Duration::from_millis(700));
-    let lines = Model::from(state).screen_text(Duration::from_secs(9), SCREEN);
+    let lines = BootWatch::from(state).screen_text(Duration::from_secs(9), SCREEN);
     let screen = lines.join("\n");
     assert!(lines[1].ends_with("Running"), "{screen}");
     assert!(

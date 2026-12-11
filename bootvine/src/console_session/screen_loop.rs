@@ -9,16 +9,13 @@ use std::{
     time::Duration,
 };
 
-use bootvine_screen::{
-    boot_view::{BootProjection, project_boot},
-    screen_components::{
-        console_claim::Refresh,
-        handover::Handover,
-        password_request::{PromptAsker, PromptDeadline},
-        screen_application::{
-            Command, Message, Model, ScreenView, Subscription, subscriptions, update, view,
-        },
-    },
+use bootvine_screen::screen_components::{
+    component::{Component, Viewed},
+    console_claim::{ConsoleMessage, Refresh},
+    handover::{Handover, HandoverMessage},
+    password_request::{PromptAsker, PromptDeadline},
+    prompt::PromptMessage,
+    screen_application::{BootWatch, Command, Message, ScreenView, Subscription},
 };
 use crossterm::{
     cursor::{MoveTo, Show},
@@ -39,7 +36,6 @@ use tokio::time::sleep;
 use crate::console_session::{run_error::RunError, stream_sources::FRAME_INTERVAL};
 
 const INPUT_BATCH: usize = 64;
-const PROJECTION_REFRESH: Duration = Duration::from_millis(100);
 const ROWS_LEFT_FOR_SHELL: u16 = 8;
 
 pub enum Performed<Finishing> {
@@ -122,7 +118,7 @@ fn scheduled_wakeup(subscription: &Subscription, now: Duration) -> Option<Wakeup
         }),
         Subscription::DeadlineAt(deadline) => Some(Wakeup {
             after: deadline.saturating_sub(now),
-            message: Message::DeadlinePassed,
+            message: Message::Handover(HandoverMessage::DeadlinePassed),
         }),
         Subscription::AbandonmentOf { .. } => None,
     }
@@ -152,46 +148,13 @@ fn ready_items<Source: Stream + Unpin>(
     })
 }
 
-enum ProjectionCache {
-    Built {
-        projection: BootProjection,
-        built_at: Duration,
-    },
-    Stale,
-}
-
-impl ProjectionCache {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "boot timestamps mix systemd samples with this process's clock reads and can \
-                  arrive out of order; treating such a projection as fresh keeps the screen up"
-    )]
-    fn current(&mut self, model: &Model, now: Duration) -> &BootProjection {
-        if let Self::Built { built_at, .. } = self
-            && now.saturating_sub(*built_at) >= PROJECTION_REFRESH
-        {
-            *self = Self::Stale;
-        }
-        if let Self::Stale = self {
-            *self = Self::Built {
-                projection: project_boot(&model.boot, &model.timing, now),
-                built_at: now,
-            };
-        }
-        match self {
-            Self::Built { projection, .. } => projection,
-            Self::Stale => unreachable!("a stale projection was rebuilt just above"),
-        }
-    }
-}
-
 enum WatchContinuation {
     Continues,
     Ended,
 }
 
 fn deliver_messages<Runtime: ScreenRuntime, Finishing>(
-    model: &mut Model,
+    model: &mut BootWatch,
     runtime: &mut Runtime,
     perform: &impl Fn(&mut Runtime, Command) -> Performed<Finishing>,
     pending_commands: &FuturesUnordered<Finishing>,
@@ -203,7 +166,8 @@ fn deliver_messages<Runtime: ScreenRuntime, Finishing>(
     let followed_up = messages
         .into_iter()
         .try_fold(Vec::new(), |mut follow_ups, message| {
-            update(model, message, runtime.now())
+            model
+                .update(message, runtime.now())
                 .into_iter()
                 .for_each(|command| match perform(runtime, command) {
                     Performed::Now(answers) => follow_ups.extend(answers),
@@ -225,7 +189,7 @@ fn deliver_messages<Runtime: ScreenRuntime, Finishing>(
 }
 
 pub async fn run_screen<Runtime: ScreenRuntime, Console: Backend>(
-    model: &mut Model,
+    model: &mut BootWatch,
     runtime: &mut Runtime,
     terminal: &mut Terminal<Console>,
 ) -> Result<(), RunError>
@@ -238,9 +202,8 @@ where
     let mut pending_commands = FuturesUnordered::new();
     let mut watched_request = WatchedRequest::Nothing;
     let mut abandonment = pin!(pending().left_future());
-    let mut projection = ProjectionCache::Stale;
     loop {
-        let wanted = subscriptions(model);
+        let wanted = model.subscriptions();
         let wanted_request = WatchedRequest::from(wanted.as_slice());
         if wanted_request != watched_request {
             watched_request = wanted_request;
@@ -268,7 +231,7 @@ where
             if let WatchedRequest::Asked { file, .. } = &watched_request
                 && abandonment.as_mut().poll(context).is_ready()
             {
-                arrived.push(Message::PromptAbandoned(file.clone()));
+                arrived.push(Message::Prompt(PromptMessage::Abandoned(file.clone())));
                 abandonment.set(pending().left_future());
             }
             if let Poll::Ready(message) = wakeup.as_mut().poll(context) {
@@ -281,12 +244,6 @@ where
             }
         })
         .await?;
-        if arrived
-            .iter()
-            .any(|message| matches!(message, Message::Boot(_)))
-        {
-            projection = ProjectionCache::Stale;
-        }
         let continuation = deliver_messages(
             model,
             runtime,
@@ -296,7 +253,7 @@ where
         );
         match continuation {
             WatchContinuation::Continues => {
-                draw_screen(model, runtime, terminal, &mut projection)?;
+                draw_screen(model, runtime, terminal)?;
             }
             WatchContinuation::Ended => return Ok(()),
         }
@@ -304,10 +261,9 @@ where
 }
 
 fn draw_screen<Runtime: ScreenRuntime, Console: Backend>(
-    model: &mut Model,
+    model: &mut BootWatch,
     runtime: &mut Runtime,
     terminal: &mut Terminal<Console>,
-    projection: &mut ProjectionCache,
 ) -> Result<(), RunError>
 where
     RunError: From<Console::Error>,
@@ -315,7 +271,7 @@ where
     let now = runtime.now();
     let refresh = model.console.refresh;
     let palette = model.console.look.palette;
-    let ScreenView::Boot(boot_view) = view(model, projection.current(model, now), now) else {
+    let ScreenView::Boot(boot_view) = model.view(now) else {
         return Ok(());
     };
     if refresh == Refresh::Clear {
@@ -327,13 +283,12 @@ where
         overwrite_every_cell(terminal.backend_mut(), &painted)?;
     }
     runtime.drawn();
-    let _ = update(model, Message::Drawn, now);
+    let _ = model.update(Message::Console(ConsoleMessage::Drawn), now);
     Ok(())
 }
 
-pub fn print_shell_summary(model: &Model, now: Duration) -> io::Result<()> {
-    let unused_projection = BootProjection::default();
-    let ScreenView::ShellSummary(summary) = view(model, &unused_projection, now) else {
+pub fn print_shell_summary(model: &BootWatch, now: Duration) -> io::Result<()> {
+    let ScreenView::ShellSummary(summary) = model.view(now) else {
         return Ok(());
     };
     let (columns, rows) = size()?;

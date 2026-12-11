@@ -1,7 +1,7 @@
 use std::{collections::HashMap, time::Duration};
 
 use super::{
-    ActiveState, Activity, BootProgress, BootState, DisplayHandoff, FailedUnit, FailureCause,
+    ActiveState, Activity, BootJobs, BootProgress, DisplayHandoff, FailedUnit, FailureCause,
     FailureExplanation, FailureKind, FinishedRun, FinishedStage, JobKind, JobResult, JobTracking,
     JournalLines, ManagerVocabulary, Outcome, PendingJob, PendingRun, Phase, Progress, Root,
     RunDeadline, RunEnding, RunOutcome, ShellJob, ShellReadiness, Tally, TransitionTime, UnitFacts,
@@ -44,7 +44,7 @@ impl UnitRecord {
     }
 }
 
-impl BootState {
+impl BootJobs {
     #[must_use]
     pub fn new(phase: Phase, vocabulary: &ManagerVocabulary) -> Self {
         let handoff = match phase {

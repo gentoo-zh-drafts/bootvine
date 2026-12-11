@@ -351,7 +351,7 @@ mod tests {
         process,
     };
 
-    use bootvine_screen::boot_model::{BootProgress, BootState};
+    use bootvine_screen::boot_model::{BootJobs, BootProgress};
     use tokio::{runtime::Builder, time::timeout};
 
     use super::*;
@@ -381,17 +381,17 @@ mod tests {
         }
     }
 
-    fn opened_feed(state: &mut BootState) -> BootFeed {
+    fn opened_feed(state: &mut BootJobs) -> BootFeed {
         let mut feed = BootFeed::new(DependencyTree::default(), Phase::Host);
         feed.opening_changes(|_| Vec::new(), Duration::from_millis(1))
             .into_iter()
-            .for_each(|change| state.apply(change));
+            .for_each(|change| state.update(change));
         feed
     }
 
     fn advance(
         feed: &mut BootFeed,
-        state: &mut BootState,
+        state: &mut BootJobs,
         next: StateSnapshot,
         at: Duration,
     ) -> Vec<BootChange> {
@@ -399,7 +399,7 @@ mod tests {
         changes
             .iter()
             .cloned()
-            .for_each(|change| state.apply(change));
+            .for_each(|change| state.update(change));
         changes
     }
 
@@ -425,7 +425,7 @@ mod tests {
 
     #[test]
     fn a_failed_service_is_recorded_as_a_failure() {
-        let mut state = BootState::new(Phase::Host, &openrc_vocabulary());
+        let mut state = BootJobs::new(Phase::Host, &openrc_vocabulary());
         let mut feed = opened_feed(&mut state);
         advance(
             &mut feed,
@@ -452,7 +452,7 @@ mod tests {
 
     #[test]
     fn the_boot_finishes_once_default_settles_and_reports_it_once() {
-        let mut state = BootState::new(Phase::Host, &openrc_vocabulary());
+        let mut state = BootJobs::new(Phase::Host, &openrc_vocabulary());
         let mut feed = opened_feed(&mut state);
         let settled = snapshot(
             "default",
@@ -472,7 +472,7 @@ mod tests {
 
     #[test]
     fn a_service_still_starting_holds_the_boot_open() {
-        let mut state = BootState::new(Phase::Host, &openrc_vocabulary());
+        let mut state = BootJobs::new(Phase::Host, &openrc_vocabulary());
         let mut feed = opened_feed(&mut state);
         let changes = advance(
             &mut feed,
