@@ -24,10 +24,10 @@ impl UnitRecord {
                     TransitionTime::Unreported => job.queued_at,
                 })
             }
-            ActiveState::Unknown
-            | ActiveState::Active
-            | ActiveState::Failed
-            | ActiveState::Inactive => PendingRun::Waiting,
+            ActiveState::Failed => PendingRun::FailedWhileQueued,
+            ActiveState::Unknown | ActiveState::Active | ActiveState::Inactive => {
+                PendingRun::Waiting
+            }
         }
     }
 
@@ -318,6 +318,7 @@ impl BootJobs {
                 Progress::Pending(job) => match record.pending_run(job) {
                     PendingRun::RunningSince(_) => tally.running += 1,
                     PendingRun::Waiting => tally.waiting += 1,
+                    PendingRun::FailedWhileQueued => {}
                 },
                 Progress::Finished(Outcome::Succeeded { .. } | Outcome::Abandoned) => {
                     tally.done += 1;

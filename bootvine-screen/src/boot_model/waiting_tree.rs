@@ -167,6 +167,7 @@ impl UnitRecord {
                     deadline: self.run_deadline(job, since),
                 },
                 PendingRun::Waiting => UnitStatus::Waiting,
+                PendingRun::FailedWhileQueued => UnitStatus::Failed(FailureKind::Broke),
             },
             Progress::Finished(Outcome::Failed(kind)) => UnitStatus::Failed(kind),
             Progress::Finished(_) | Progress::Untouched => UnitStatus::Done,
@@ -340,6 +341,7 @@ impl BootJobs {
                 Progress::Pending(job) => match record.pending_run(job) {
                     PendingRun::RunningSince(since) => SiblingRank::RunningSince(since),
                     PendingRun::Waiting => SiblingRank::Waiting,
+                    PendingRun::FailedWhileQueued => SiblingRank::Failed,
                 },
                 Progress::Finished(Outcome::Succeeded { at }) => {
                     SiblingRank::RunningSince(match record.activity.inactive_exit {

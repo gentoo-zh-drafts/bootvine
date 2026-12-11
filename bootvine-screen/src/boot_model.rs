@@ -159,6 +159,7 @@ pub struct Tally {
 enum PendingRun {
     RunningSince(Duration),
     Waiting,
+    FailedWhileQueued,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

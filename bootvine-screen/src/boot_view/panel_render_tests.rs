@@ -251,17 +251,23 @@ fn answered_password_prompt_shows_it_is_checking() {
         .map(Message::KeyPressed),
         PROMPT_SHOWN_AT,
     );
+    let sent = model.screen_text(PROMPT_SHOWN_AT, SCREEN);
+    assert!(
+        sent.iter().any(|line| line.contains("│  Checking…")),
+        "{}",
+        sent.join("\n")
+    );
     model.received(
-        [Message::Prompt(PromptMessage::AnswerDelivered(
+        [Message::Prompt(PromptMessage::AnswerUndelivered(
             PathBuf::from(REQUEST_FILE),
         ))],
         PROMPT_SHOWN_AT,
     );
-    let lines = model.screen_text(PROMPT_SHOWN_AT, SCREEN);
+    let undelivered = model.screen_text(PROMPT_SHOWN_AT, SCREEN);
     assert!(
-        lines.iter().any(|line| line.contains("│  Checking…")),
+        undelivered.iter().any(|line| line.contains("│  > _")),
         "{}",
-        lines.join("\n")
+        undelivered.join("\n")
     );
 }
 
@@ -665,7 +671,7 @@ fn a_collected_job_on_a_multi_device_mount_source_is_not_a_failure() {
 }
 
 #[test]
-fn a_unit_entering_the_failed_state_is_listed_once_even_when_its_job_times_out_later() {
+fn a_unit_failing_while_its_job_is_queued_is_drawn_and_counted_once_as_failed() {
     let mut state = nested_boot_sample();
     state.update_activity(
         "nm.service",
@@ -674,21 +680,38 @@ fn a_unit_entering_the_failed_state_is_listed_once_even_when_its_job_times_out_l
             ..Activity::default()
         },
     );
-    state.finish_job(4, JobResult::Timeout, Duration::from_secs(2));
     let mut model = BootWatch::from(state);
     let lines = model.screen_text(Duration::from_secs(3), SCREEN);
     let screen = lines.join("\n");
+    assert!(screen.contains("   │     └─ [×] nm"), "{screen}");
     let failures = lines
         .iter()
         .position(|line| line.starts_with("─ Failures "))
         .expect("failure panel");
     assert_eq!(lines[failures + 1], "× nm", "{screen}");
-    assert!(lines[failures + 2].starts_with("─ Timeline "), "{screen}");
+    assert_eq!(
+        model.footer_tally(Duration::from_secs(3), SCREEN),
+        "√ 0 done  1 running  5 waiting  × 1 failed",
+        "{screen}"
+    );
+    model
+        .boot_screen
+        .boot_jobs
+        .finish_job(4, JobResult::Timeout, Duration::from_secs(2));
+    let timed_out = model.screen_text(Duration::from_secs(3), SCREEN);
+    let failures = timed_out
+        .iter()
+        .position(|line| line.starts_with("─ Failures "))
+        .expect("failure panel");
+    assert!(
+        timed_out[failures + 2].starts_with("─ Timeline "),
+        "{}",
+        timed_out.join("\n")
+    );
     assert!(
         model
             .footer_tally(Duration::from_secs(3), SCREEN)
-            .ends_with("× 1 failed"),
-        "{screen}"
+            .ends_with("× 1 failed")
     );
 }
 

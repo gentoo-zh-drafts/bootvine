@@ -117,7 +117,9 @@ impl Component for Prompt {
             PromptMessage::Abandoned(file) => self.abandon(&file),
             PromptMessage::AnswerDelivered(file) => self.mark_answer(&file, AnswerState::Sent),
             PromptMessage::AnswerRejected(file) => self.mark_answer(&file, AnswerState::Rejected),
-            PromptMessage::AnswerUndelivered(_) => {}
+            PromptMessage::AnswerUndelivered(file) => {
+                self.mark_answer(&file, AnswerState::Typing);
+            }
         }
         PromptAction::Absorbed
     }
@@ -171,10 +173,13 @@ impl Prompt {
             return PromptAction::Absorbed;
         }
         match asked.passphrase_input.update(key, now) {
-            KeyEffect::Submitted(submitted) => PromptAction::Submitted {
-                request: asked.password_request.clone(),
-                passphrase: Passphrase(submitted),
-            },
+            KeyEffect::Submitted(submitted) => {
+                asked.answer_state = AnswerState::Sent;
+                PromptAction::Submitted {
+                    request: asked.password_request.clone(),
+                    passphrase: Passphrase(submitted),
+                }
+            }
             KeyEffect::Edited => PromptAction::Absorbed,
         }
     }
