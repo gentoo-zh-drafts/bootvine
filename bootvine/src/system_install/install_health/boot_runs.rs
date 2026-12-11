@@ -4,7 +4,8 @@ use bootvine_systemd_link::{
 };
 
 use super::{
-    INSTALL_GUIDE, InitrdSetup, REBUILD_INITRAMFS, RUNNING_VERSION, health_findings::HealthFinding,
+    InitrdSetup, RUNNING_VERSION,
+    health_findings::{HealthFinding, InitrdRun},
 };
 
 enum BootvineInBoot {
@@ -30,39 +31,27 @@ impl From<Vec<BootvineRun>> for BootvineInBoot {
 pub(super) fn initrd_run_finding(
     initrd_setup: InitrdSetup,
 ) -> Result<HealthFinding, JournalReadError> {
-    Ok(
+    Ok(HealthFinding::InitrdRun(
         match (
             BootvineInBoot::from(this_boot_bootvine_runs()?),
             initrd_setup,
         ) {
-            (BootvineInBoot::InInitrd(LoggedVersion::Logged(version)), _)
-                if version == RUNNING_VERSION =>
+            (BootvineInBoot::InInitrd(LoggedVersion::Logged(logged_version)), _)
+                if logged_version == RUNNING_VERSION =>
             {
-                HealthFinding::healthy(format!("this boot's initrd ran bootvine {version}"))
+                InitrdRun::RanRunningVersion
             }
-            (BootvineInBoot::InInitrd(LoggedVersion::Logged(version)), _) => {
-                HealthFinding::unhealthy(
-                    format!("this boot's initrd ran bootvine {version}, not {RUNNING_VERSION}"),
-                    REBUILD_INITRAMFS.to_owned(),
-                )
+            (BootvineInBoot::InInitrd(LoggedVersion::Logged(logged_version)), _) => {
+                InitrdRun::RanOtherVersion { logged_version }
             }
-            (BootvineInBoot::InInitrd(LoggedVersion::Unlogged), _) => HealthFinding::unhealthy(
-                format!("this boot's initrd ran a bootvine older than {RUNNING_VERSION}"),
-                REBUILD_INITRAMFS.to_owned(),
-            ),
-            (BootvineInBoot::AfterInitrdOnly, InitrdSetup::Prepared) => HealthFinding::unhealthy(
-                "bootvine is set up for the initramfs but did not run in this boot's initrd"
-                    .to_owned(),
-                REBUILD_INITRAMFS.to_owned(),
-            ),
-            (BootvineInBoot::AfterInitrdOnly, InitrdSetup::Unprepared) => HealthFinding::advice(
-                "bootvine ran only after the initrd in this boot".to_owned(),
-                format!("to show the boot from the initrd, see {INSTALL_GUIDE}"),
-            ),
-            (BootvineInBoot::NotRun, _) => HealthFinding::unhealthy(
-                "bootvine did not run during this boot".to_owned(),
-                "reboot, or read journalctl -b -u bootvine".to_owned(),
-            ),
+            (BootvineInBoot::InInitrd(LoggedVersion::Unlogged), _) => InitrdRun::RanUnloggedVersion,
+            (BootvineInBoot::AfterInitrdOnly, InitrdSetup::Prepared) => {
+                InitrdRun::PreparedButNotRun
+            }
+            (BootvineInBoot::AfterInitrdOnly, InitrdSetup::Unprepared) => {
+                InitrdRun::RanAfterInitrdOnly
+            }
+            (BootvineInBoot::NotRun, _) => InitrdRun::NotRun,
         },
-    )
+    ))
 }

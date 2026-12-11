@@ -6,7 +6,7 @@ use std::{
     process,
 };
 
-use super::{ISSUE_TRACKER, REBUILD_INITRAMFS, health_findings::HealthFinding};
+use super::health_findings::{HealthFinding, InitramfsConsole};
 use crate::system_install::{
     install_error::{InstallError, InstallProgram},
     install_files::run_program,
@@ -87,9 +87,8 @@ fn console_units_in(unit_directory: &Path) -> io::Result<BTreeSet<String>> {
 fn console_finding_for(unpacked_initramfs: &Path) -> io::Result<HealthFinding> {
     let packed_unit = match fs::read_to_string(unpacked_initramfs.join(BOOT_UNIT_IN_INITRAMFS)) {
         Err(error) if error.kind() == ErrorKind::NotFound => {
-            return Ok(HealthFinding::advice(
-                "the initramfs has no bootvine".to_owned(),
-                REBUILD_INITRAMFS.to_owned(),
+            return Ok(HealthFinding::InitramfsConsole(
+                InitramfsConsole::WithoutBootvine,
             ));
         }
         read => read?,
@@ -105,17 +104,14 @@ fn console_finding_for(unpacked_initramfs: &Path) -> io::Result<HealthFinding> {
         .filter(|console_unit| !ordered_units.contains(console_unit))
         .collect();
     if blocked_units.is_empty() {
-        return Ok(HealthFinding::healthy(
-            "every unit in the initramfs that reads the console runs before bootvine".to_owned(),
+        return Ok(HealthFinding::InitramfsConsole(
+            InitramfsConsole::ConsoleUnitsOrdered,
         ));
     }
-    let blocked_unit_names: Vec<_> = blocked_units.into_iter().collect();
-    Ok(HealthFinding::unhealthy(
-        format!(
-            "the initramfs has units that would wait for the console bootvine holds: {}",
-            blocked_unit_names.join(", ")
-        ),
-        format!("{REBUILD_INITRAMFS}; if they remain, report them at {ISSUE_TRACKER}"),
+    Ok(HealthFinding::InitramfsConsole(
+        InitramfsConsole::ConsoleUnitsBlocked {
+            blocked_units: blocked_units.into_iter().collect(),
+        },
     ))
 }
 

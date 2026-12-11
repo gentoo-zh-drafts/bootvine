@@ -6,15 +6,19 @@ use std::{
     path::PathBuf,
 };
 
-use super::{InitrdHookCheck, InitrdSetup, health_findings::HealthFinding, read_file};
+use super::{
+    InitrdHookCheck, InitrdSetup,
+    health_findings::{HealthFinding, InitramfsHook},
+    read_file,
+};
 use crate::system_install::install_error::InstallError;
 
-const MKINITCPIO_CONFIG: &str = "/etc/mkinitcpio.conf";
+pub(super) const MKINITCPIO_CONFIG: &str = "/etc/mkinitcpio.conf";
 const MKINITCPIO_CONFIG_DIRECTORY: &str = "/etc/mkinitcpio.conf.d";
-const SYSTEMD_HOOK: &str = "systemd";
-const BOOTVINE_HOOK: &str = "sd-bootvine";
+pub(super) const SYSTEMD_HOOK: &str = "systemd";
+pub(super) const BOOTVINE_HOOK: &str = "sd-bootvine";
 
-enum HookPlacement {
+pub(super) enum HookPlacement {
     AfterSystemd,
     BeforeSystemd,
     WithoutSystemd,
@@ -107,43 +111,13 @@ pub(super) fn mkinitcpio_hook_check() -> Result<InitrdHookCheck, InstallError> {
 
 impl From<HookPlacement> for InitrdHookCheck {
     fn from(placement: HookPlacement) -> Self {
-        match placement {
-            HookPlacement::AfterSystemd => InitrdHookCheck {
-                finding: HealthFinding::healthy(format!(
-                    "HOOKS has {BOOTVINE_HOOK} after {SYSTEMD_HOOK}"
-                )),
-                initrd_setup: InitrdSetup::Prepared,
-            },
-            HookPlacement::Absent => InitrdHookCheck {
-                finding: HealthFinding::advice(
-                    format!("HOOKS has no {BOOTVINE_HOOK}, so the initrd is not shown"),
-                    format!(
-                        "add {BOOTVINE_HOOK} after {SYSTEMD_HOOK} in HOOKS in \
-                         {MKINITCPIO_CONFIG}, then run mkinitcpio -P"
-                    ),
-                ),
-                initrd_setup: InitrdSetup::Unprepared,
-            },
-            HookPlacement::BeforeSystemd => InitrdHookCheck {
-                finding: HealthFinding::unhealthy(
-                    format!("HOOKS has {BOOTVINE_HOOK} before {SYSTEMD_HOOK}"),
-                    format!(
-                        "move {BOOTVINE_HOOK} after {SYSTEMD_HOOK} in HOOKS, then run mkinitcpio \
-                         -P"
-                    ),
-                ),
-                initrd_setup: InitrdSetup::Prepared,
-            },
-            HookPlacement::WithoutSystemd => InitrdHookCheck {
-                finding: HealthFinding::unhealthy(
-                    format!("HOOKS has {BOOTVINE_HOOK} but no {SYSTEMD_HOOK} hook"),
-                    format!(
-                        "bootvine needs a systemd initramfs: use the {SYSTEMD_HOOK} hook, or \
-                         remove {BOOTVINE_HOOK}"
-                    ),
-                ),
-                initrd_setup: InitrdSetup::Unprepared,
-            },
+        let initrd_setup = match placement {
+            HookPlacement::AfterSystemd | HookPlacement::BeforeSystemd => InitrdSetup::Prepared,
+            HookPlacement::Absent | HookPlacement::WithoutSystemd => InitrdSetup::Unprepared,
+        };
+        Self {
+            finding: HealthFinding::InitramfsHook(InitramfsHook::MkinitcpioHooks(placement)),
+            initrd_setup,
         }
     }
 }

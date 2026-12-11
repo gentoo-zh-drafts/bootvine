@@ -20,7 +20,9 @@ use rustix::process::geteuid;
 
 pub use self::health_findings::OverallHealth;
 use self::{
-    health_findings::HealthFinding,
+    health_findings::{
+        ConfigFileHealth, FilePresence, HealthFinding, InitramfsHook, OpenrcInstallation,
+    },
     initramfs_console::initramfs_console_finding,
     installed_units::{enabled_unit_finding, installed_unit_finding},
     mkinitcpio_hooks::mkinitcpio_hook_check,
@@ -149,32 +151,23 @@ fn read_file(path: &Path) -> Result<String, InstallError> {
 
 fn config_finding() -> HealthFinding {
     match read_config_with_theme(Path::new(CONFIG_PATH)) {
-        Ok(_) => HealthFinding::healthy(format!("{CONFIG_PATH} is valid")),
+        Ok(_) => HealthFinding::ConfigFile(ConfigFileHealth::Valid),
         Err(ConfigError::Unreadable(error)) if error.kind() == ErrorKind::NotFound => {
-            HealthFinding::healthy(format!("no {CONFIG_PATH}, using the defaults"))
+            HealthFinding::ConfigFile(ConfigFileHealth::Missing)
         }
-        Err(error) => HealthFinding::unhealthy(
-            format!("{CONFIG_PATH}: {error}"),
-            "fix the file; `bootvine defaults` prints every key with its default".to_owned(),
-        ),
+        Err(config_error) => HealthFinding::ConfigFile(ConfigFileHealth::Invalid { config_error }),
     }
 }
 
 fn initrd_hook_check(initramfs_tool: InitramfsTool) -> Result<InitrdHookCheck, InstallError> {
-    let command = initramfs_tool.command();
     match (hook_files(initramfs_tool), initramfs_tool) {
         (HookFiles::Missing, _) => Ok(InitrdHookCheck {
-            finding: HealthFinding::advice(
-                format!(
-                    "{command} is installed without bootvine's hook, so the initrd is not shown"
-                ),
-                format!("add the hook as described in {INSTALL_GUIDE}"),
-            ),
+            finding: HealthFinding::InitramfsHook(InitramfsHook::HookFilesMissing(initramfs_tool)),
             initrd_setup: InitrdSetup::Unprepared,
         }),
         (HookFiles::Installed, InitramfsTool::Mkinitcpio) => mkinitcpio_hook_check(),
         (HookFiles::Installed, InitramfsTool::Dracut) => Ok(InitrdHookCheck {
-            finding: HealthFinding::healthy(format!("{command} has bootvine's module")),
+            finding: HealthFinding::InitramfsHook(InitramfsHook::DracutModuleInstalled),
             initrd_setup: InitrdSetup::Prepared,
         }),
     }
@@ -207,11 +200,9 @@ fn systemd_findings() -> Result<Vec<HealthFinding>, HealthError> {
     let initrd_run_finding = boot_runs::initrd_run_finding(initrd_setup)?;
     #[cfg(not(feature = "systemd"))]
     let initrd_run_finding = match initrd_setup {
-        InitrdSetup::Prepared | InitrdSetup::Unprepared => HealthFinding::advice(
-            "this bootvine was built without systemd support, so it cannot read the journal"
-                .to_owned(),
-            "build it with the systemd feature".to_owned(),
-        ),
+        InitrdSetup::Prepared | InitrdSetup::Unprepared => {
+            HealthFinding::InitrdRun(health_findings::InitrdRun::JournalUnsupported)
+        }
     };
     let console_findings = match tool_availability("lsinitrd") {
         ToolAvailability::OnPath => vec![initramfs_console_finding()?],
@@ -228,27 +219,23 @@ fn systemd_findings() -> Result<Vec<HealthFinding>, HealthError> {
 }
 
 fn openrc_findings() -> Vec<HealthFinding> {
-    let script_finding = if Path::new(OPENRC_SCRIPT.name).is_file() {
-        HealthFinding::healthy(format!("{} is installed", OPENRC_SCRIPT.name))
-    } else {
-        HealthFinding::unhealthy(
-            format!("{} is not installed", OPENRC_SCRIPT.name),
-            format!("install bootvine as described in {INSTALL_GUIDE}"),
-        )
-    };
+    let script_finding = HealthFinding::OpenrcInstallation(OpenrcInstallation::Script(
+        if Path::new(OPENRC_SCRIPT.name).is_file() {
+            FilePresence::Present
+        } else {
+            FilePresence::Absent
+        },
+    ));
     let runlevel_link: PathBuf = Path::new("/etc/runlevels")
         .join(OPENRC_RUNLEVEL)
         .join(OPENRC_SERVICE);
-    let runlevel_finding = if runlevel_link.exists() {
-        HealthFinding::healthy(format!(
-            "{OPENRC_SERVICE} is in the {OPENRC_RUNLEVEL} runlevel"
-        ))
-    } else {
-        HealthFinding::unhealthy(
-            format!("{OPENRC_SERVICE} is not in the {OPENRC_RUNLEVEL} runlevel"),
-            format!("rc-update add {OPENRC_SERVICE} {OPENRC_RUNLEVEL}"),
-        )
-    };
+    let runlevel_finding = HealthFinding::OpenrcInstallation(OpenrcInstallation::Runlevel(
+        if runlevel_link.exists() {
+            FilePresence::Present
+        } else {
+            FilePresence::Absent
+        },
+    ));
     vec![script_finding, runlevel_finding, config_finding()]
 }
 

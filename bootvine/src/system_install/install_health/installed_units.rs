@@ -4,8 +4,10 @@ use std::{
 };
 
 use super::{
-    INSTALL_GUIDE, RUNNING_VERSION, health_findings::HealthFinding, printed_text, read_file,
-    systemctl_output,
+    health_findings::{
+        HealthFinding, UnitEnabledFinding, UnitEnablement, UnitFileFinding, UnitFileState,
+    },
+    printed_text, read_file, systemctl_output,
 };
 use crate::system_install::{
     install_error::{InstallError, InstallProgram},
@@ -17,16 +19,13 @@ enum UnitFragment {
     NotInstalled,
 }
 
-enum UnitEnablement {
-    Enabled,
-    NotEnabled,
-}
-
-impl From<&str> for UnitEnablement {
-    fn from(enablement_state: &str) -> Self {
-        match enablement_state {
-            "enabled" | "enabled-runtime" | "linked" | "linked-runtime" => Self::Enabled,
-            _ => Self::NotEnabled,
+impl From<String> for UnitEnablement {
+    fn from(reported_state: String) -> Self {
+        match reported_state.as_str() {
+            "enabled" | "enabled-runtime" | "linked" | "linked-runtime" => {
+                Self::Enabled { reported_state }
+            }
+            _ => Self::NotEnabled { reported_state },
         }
     }
 }
@@ -65,39 +64,27 @@ fn expected_unit_contents(unit: &PackagedUnit, fragment_path: &Path) -> String {
 }
 
 pub(super) fn installed_unit_finding(unit: &PackagedUnit) -> Result<HealthFinding, InstallError> {
-    let UnitFragment::Installed(fragment_path) = unit_fragment(unit.name)? else {
-        return Ok(HealthFinding::unhealthy(
-            format!("{} is not installed", unit.name),
-            format!("install bootvine as described in {INSTALL_GUIDE}"),
-        ));
+    let unit_file = match unit_fragment(unit.name)? {
+        UnitFragment::NotInstalled => UnitFileState::NotInstalled,
+        UnitFragment::Installed(fragment_path)
+            if read_file(&fragment_path)? == expected_unit_contents(unit, &fragment_path) =>
+        {
+            UnitFileState::MatchingRunningVersion
+        }
+        UnitFragment::Installed(fragment_path) => UnitFileState::Differing { fragment_path },
     };
-    if read_file(&fragment_path)? == expected_unit_contents(unit, &fragment_path) {
-        return Ok(HealthFinding::healthy(format!(
-            "{} matches bootvine {RUNNING_VERSION}",
-            unit.name
-        )));
-    }
-    Ok(HealthFinding::unhealthy(
-        format!(
-            "{} differs from the {} of bootvine {RUNNING_VERSION}",
-            fragment_path.display(),
-            unit.name
-        ),
-        "reinstall the units with `bootvine install` or by updating the package, then run \
-         `systemctl daemon-reload`"
-            .to_owned(),
-    ))
+    Ok(HealthFinding::UnitFile(UnitFileFinding {
+        unit_name: unit.name,
+        unit_file,
+    }))
 }
 
 pub(super) fn enabled_unit_finding(unit: &PackagedUnit) -> Result<HealthFinding, InstallError> {
-    let enablement_state = printed_text(systemctl_output(&["is-enabled", unit.name])?);
-    let statement = format!("{} is {enablement_state}", unit.name);
-    Ok(match UnitEnablement::from(enablement_state.as_str()) {
-        UnitEnablement::Enabled => HealthFinding::healthy(statement),
-        UnitEnablement::NotEnabled => {
-            HealthFinding::unhealthy(statement, format!("systemctl enable {}", unit.name))
-        }
-    })
+    let reported_state = printed_text(systemctl_output(&["is-enabled", unit.name])?);
+    Ok(HealthFinding::UnitEnabled(UnitEnabledFinding {
+        unit_name: unit.name,
+        enablement: UnitEnablement::from(reported_state),
+    }))
 }
 
 #[cfg(test)]
