@@ -1,0 +1,13 @@
+id: init-system-outside-main
+valid:
+  - "fn run<Manager: ServiceManager>(service_manager: Manager) {}"
+  - "#[cfg(feature = \"fontconfig\")]\nmod fontconfig_library;"
+  - "#[arg(help = \"Restore systemd's status output\")]\nfn restore() {}"
+  - "const UNIT: &str = \"systemd\";"
+invalid:
+  - "use bootvine_systemd::SystemdLink;"
+  - "use bootvine_openrc::OpenrcLink;"
+  - "fn boot_progress() { bootvine_systemd::SystemdLink.boot_progress(); }"
+  - "#[cfg(feature = \"systemd\")]\nfn systemd_only() {}"
+  - "#[cfg(all(feature = \"openrc\", not(feature = \"systemd\")))]\ntype Selected = Link;"
+  - "#[cfg_attr(feature = \"openrc\", must_use)]\nfn picked() -> Link { Link }"

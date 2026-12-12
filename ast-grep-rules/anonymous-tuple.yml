@@ -7,24 +7,25 @@ files:
   - "*/src/**/*.rs"
 rule:
   any:
-    - kind: function_item
-      has:
-        field: return_type
-        any:
-          - kind: tuple_type
-          - has:
-              kind: tuple_type
-              stopBy: end
+    - kind: tuple_type
       not:
         inside:
-          kind: impl_item
-          has:
-            field: trait
-            any:
-              - kind: type_identifier
-              - kind: generic_type
-              - kind: scoped_type_identifier
+          kind: tuple_type
           stopBy: end
+      inside:
+        kind: function_item
+        field: return_type
+        stopBy: end
+        not:
+          inside:
+            kind: impl_item
+            has:
+              field: trait
+              any:
+                - kind: type_identifier
+                - kind: generic_type
+                - kind: scoped_type_identifier
+            stopBy: end
     - kind: closure_expression
       has:
         field: body

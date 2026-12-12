@@ -1,5 +1,6 @@
 id: ad-hoc-constructor
 valid:
+  - "fn width(size_of: usize) -> usize { size_of }"
   - "impl From<Reading> for State { fn from(reading: Reading) -> Self { Self } }"
   - "fn offset_rows(rows: u16) -> u16 { rows }"
 invalid:

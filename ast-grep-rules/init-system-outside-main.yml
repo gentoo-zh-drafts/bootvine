@@ -1,0 +1,19 @@
+id: init-system-outside-main
+language: rust
+severity: error
+message: Only bootvine's main.rs names an init system.
+note: The rest of bootvine is generic over the ServiceManager trait from bootvine-service-manager. Take a Manager type parameter or value instead of naming bootvine_systemd or bootvine_openrc, or testing their features.
+files:
+  - bootvine/src/**/*.rs
+ignores:
+  - bootvine/src/main.rs
+rule:
+  any:
+    - pattern: bootvine_systemd
+    - pattern: bootvine_openrc
+    - any:
+        - pattern: '"systemd"'
+        - pattern: '"openrc"'
+      inside:
+        kind: attribute_item
+        stopBy: end

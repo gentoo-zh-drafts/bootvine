@@ -7,9 +7,19 @@ files:
   - "*/src/**/*.rs"
 rule:
   any:
-    - kind: type_identifier
-      regex: ^Either$
-    - kind: identifier
-      regex: ^Either$
-    - kind: field_identifier
-      regex: ^(left|right)_(stream|future)$
+    - pattern: Either
+    - pattern:
+        context: "type Merged = Either;"
+        selector: type_identifier
+    - pattern:
+        context: "source.left_stream()"
+        selector: field_identifier
+    - pattern:
+        context: "source.right_stream()"
+        selector: field_identifier
+    - pattern:
+        context: "source.left_future()"
+        selector: field_identifier
+    - pattern:
+        context: "source.right_future()"
+        selector: field_identifier

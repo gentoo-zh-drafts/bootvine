@@ -6,10 +6,11 @@ note: "Implement Component::update or Viewed::view on the model or component tha
 files:
   - "*/src/**/*.rs"
 rule:
-  kind: function_item
-  has:
+  kind: identifier
+  regex: ^(update|view)(_.+)?$
+  inside:
+    kind: function_item
     field: name
-    regex: ^(update|view)(_.+)?$
   not:
     inside:
       kind: impl_item

@@ -1,5 +1,6 @@
 id: free-update-view
 valid:
+  - "fn render(update: Update) -> Frame { Frame }"
   - "impl Component for Prompt { fn update(&mut self, message: PromptMessage, now: Duration) -> PromptAction { PromptAction::Absorbed } }"
 invalid:
   - "fn update(model: &mut Prompt, message: PromptMessage) -> PromptAction { PromptAction::Absorbed }"

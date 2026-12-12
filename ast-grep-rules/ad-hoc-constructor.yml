@@ -8,10 +8,11 @@ files:
 ignores:
   - "**/*_tests.rs"
 rule:
-  kind: function_item
-  has:
+  kind: identifier
+  regex: (^|_)of(_|$)
+  inside:
+    kind: function_item
     field: name
-    regex: (^|_)of(_|$)
   not:
     inside:
       kind: mod_item

@@ -10,5 +10,12 @@ rule:
   pattern: $COUNT * $UNIT
 constraints:
   UNIT:
-    kind: identifier
-    regex: ^(MS|MILLIS|MILLISECONDS?|SECONDS?|SECS?)$
+    any:
+      - pattern: MS
+      - pattern: MILLIS
+      - pattern: MILLISECOND
+      - pattern: MILLISECONDS
+      - pattern: SEC
+      - pattern: SECS
+      - pattern: SECOND
+      - pattern: SECONDS

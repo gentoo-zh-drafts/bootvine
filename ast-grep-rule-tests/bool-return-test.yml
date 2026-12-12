@@ -1,5 +1,6 @@
 id: bool-return
 valid:
+  - "fn radio(enabled: bool) -> RadioPower { RadioPower::On }"
   - "fn link_state(modem: &Modem) -> LinkState { modem.state }"
   - "impl FontCoverage { fn contains(&self, symbol: char) -> bool { true } }"
   - "impl WriteHalf for Writer { fn can_resume_writes(&self) -> bool { true } }"

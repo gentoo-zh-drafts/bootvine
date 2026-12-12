@@ -5,3 +5,4 @@ valid:
 invalid:
   - "fn settle() -> Duration { 250 * MS }"
   - "fn backstop() -> Duration { 3 * SECOND }"
+  - "fn poll_every() -> Duration { 5 * SECS }"
