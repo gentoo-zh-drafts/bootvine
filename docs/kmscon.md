@@ -113,6 +113,21 @@ stage 2 and shutdown, so you configure kmscon in one place.
 
    Or set `services.kmscon.config.xkb-layout` directly.
 
+4. If kmscon comes from git after 10.1.2, with the rewritten configuration in
+   `kmscon.toml`, tell the module so:
+
+   ```nix
+   services.bootvine.kmscon.configFormat = "toml";
+   ```
+
+   That kmscon ignores `--configdir` and `--no-reset-env`, still reports
+   version 10.1.2, and resets the environment bootvine reads its font from,
+   so bootvine draws Nerd Font glyphs the font may lack. With `toml` the
+   module writes a `kmscon.toml` instead, translating `font-name`,
+   `font-size`, `font-engine`, `palette`, `hwaccel`, `drm` and the `xkb-*`
+   keys, and warns about the other keys in `services.kmscon.config`. Releases
+   after 10.1.2 get `toml` by default.
+
 The module adds what kmscon needs in the initrd by itself: kmscon and its
 libraries, the `evdev` module for the keyboard, the two font files, xkb's
 layouts and fontconfig. It sets `COLORTERM=truecolor` so bootvine draws with its

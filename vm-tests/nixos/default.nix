@@ -78,6 +78,14 @@ let
       enableOCR = true;
     }
     {
+      flow = "unlock-volume";
+      machineName = "kmscon-upstream-luks-volume";
+      flowScript = "kmscon-luks-volume";
+      group = "desktop";
+      recording = "kept";
+      enableOCR = true;
+    }
+    {
       flow = "fail-unlock";
       machineName = "required-luks-volume";
       group = "quick";
@@ -244,21 +252,32 @@ in
   }) flowPairs;
 
   checksFor =
-    { pkgs, scriptedDemos }:
+    {
+      pkgs,
+      scriptedDemos,
+      kmsconUpstream,
+    }:
     let
       flowCheck = import ./flow-check.nix { inherit lib pkgs; };
       checkMachines = machines // {
         kmscon = import ./machines/kmscon.nix { inherit scriptedDemos; };
+        kmscon-upstream-luks-volume = {
+          imports = [
+            machines.kmscon-luks-volume
+            (import ./machines/kmscon-upstream-luks-volume.nix { inherit kmsconUpstream; })
+          ];
+        };
       };
       checkFor =
         pair:
         let
-          flowPath = ./flows/${pair.flow}/${pair.machineName};
+          flowPath = ./flows/${pair.flow}/${pair.flowScript or pair.machineName};
           flowModule = flowPath + ".nix";
         in
         flowCheck (
           removeAttrs pair [
             "group"
+            "flowScript"
             "machineName"
             "publishedRecording"
           ]

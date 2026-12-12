@@ -173,6 +173,22 @@ def assert_kmscon_loaded_font(face_family):
         )
 
 
+def terminal_font_probes():
+    return machine.succeed(
+        f"journalctl -b -o verbose {BOOTVINE_ENTRIES} "
+        "--grep 'reading which glyphs the terminal font covers' || true"
+    )
+
+
+def assert_terminal_font_probed(font_name):
+    retry(lambda _: "FONT=" in terminal_font_probes(), timeout_seconds=30)
+    probes = terminal_font_probes()
+    print(probes)
+    assert f"FONT={font_name}" in probes, (
+        f"bootvine did not read the glyphs of {font_name}; kmscon may have reset its environment"
+    )
+
+
 def bootvine_watched(phase):
     return "watching the boot" in machine.succeed(f"journalctl -b -u bootvine 'PHASE={phase}' -o cat")
 

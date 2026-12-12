@@ -1,4 +1,9 @@
-{ self, lib, ... }:
+{
+  self,
+  inputs,
+  lib,
+  ...
+}:
 let
   sampleMachines = import ../vm-tests/nixos {
     inherit lib;
@@ -21,6 +26,10 @@ in
       ...
     }:
     {
+      packages.kmscon-upstream = pkgs.callPackage ../nix/kmscon-upstream.nix {
+        kmsconUpstreamSource = inputs.kmscon-upstream;
+      };
+
       packages.sample-unit-files = pkgs.callPackage ../vm-tests/nixos/features/sample-unit-files.nix {
         inherit (sampleMachines) sampleUnits;
       };
@@ -42,6 +51,7 @@ in
         sampleMachines.checksFor {
           inherit pkgs;
           scriptedDemos = config.packages.scripted-demos;
+          kmsconUpstream = config.packages.kmscon-upstream;
         }
       );
     };

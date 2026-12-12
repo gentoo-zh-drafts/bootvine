@@ -20,6 +20,10 @@
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    kmscon-upstream = {
+      url = "github:kmscon/kmscon";
+      flake = false;
+    };
   };
 
   outputs =

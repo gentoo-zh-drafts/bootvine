@@ -16,6 +16,7 @@ machine.wait_for_text("Slow hardware probe")
 machine.screenshot("kmscon-initrd")
 assert_kmscon_loaded_font("JetBrainsMono NFM")
 assert_nerd_font_glyphs()
+assert_terminal_font_probed("JetBrainsMono Nerd Font Mono")
 release_unit("initrd-hardware-probe")
 machine.switch_root()
 

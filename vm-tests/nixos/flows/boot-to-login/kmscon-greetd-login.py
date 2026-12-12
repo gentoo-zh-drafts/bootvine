@@ -9,6 +9,7 @@ def journal_seconds(message):
 machine.start()
 retry(lambda _: main_process_name("bootvine") == "kmscon", timeout_seconds=60)
 assert_no_status_output_on("tty1")
+assert_terminal_font_probed("JetBrainsMono Nerd Font Mono")
 release_unit("initrd-hardware-probe")
 machine.switch_root()
 

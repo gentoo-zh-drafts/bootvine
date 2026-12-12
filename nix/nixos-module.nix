@@ -76,16 +76,98 @@ let
       else
         "${setting}=${toString value}";
   };
+  kmsconFlatSettings =
+    kmsconXkbSettings
+    // lib.filterAttrs (_: value: value != null) systemKmscon.config
+    // {
+      hwaccel = false;
+      libseat = false;
+    };
   kmsconConfigDirectory = pkgs.linkFarm "bootvine-kmscon-config" {
-    "kmscon.conf" = kmsconConfigFormat.generate "kmscon.conf" (
-      kmsconXkbSettings
-      // lib.filterAttrs (_: value: value != null) systemKmscon.config
-      // {
-        hwaccel = false;
-        libseat = false;
-      }
-    );
+    "kmscon.conf" = kmsconConfigFormat.generate "kmscon.conf" kmsconFlatSettings;
   };
+  kmsconTomlPaths = {
+    font-name = [
+      "font"
+      "name"
+    ];
+    font-size = [
+      "font"
+      "size"
+    ];
+    font-engine = [
+      "font"
+      "engine"
+    ];
+    palette = [
+      "palette"
+      "name"
+    ];
+    xkb-layout = [
+      "keyboard"
+      "layout"
+    ];
+    xkb-model = [
+      "keyboard"
+      "model"
+    ];
+    xkb-variant = [
+      "keyboard"
+      "variant"
+    ];
+    xkb-options = [
+      "keyboard"
+      "options"
+    ];
+    hwaccel = [
+      "video"
+      "hwaccel"
+    ];
+    drm = [
+      "video"
+      "drm"
+    ];
+    libseat = [ "libseat" ];
+  };
+  kmsconUnmappedSettings = lib.attrNames (
+    lib.removeAttrs kmsconFlatSettings (lib.attrNames kmsconTomlPaths)
+  );
+  kmsconTomlSettings =
+    lib.foldl' lib.recursiveUpdate
+      {
+        terminal.reset-env = false;
+        mouse.enabled = false;
+      }
+      (
+        lib.mapAttrsToList (setting: value: lib.setAttrByPath kmsconTomlPaths.${setting} value) (
+          lib.intersectAttrs kmsconTomlPaths kmsconFlatSettings
+        )
+      );
+  kmsconTomlFile = settingsFormat.generate "bootvine-kmscon.toml" kmsconTomlSettings;
+  kmsconLaunchArguments = {
+    conf = [
+      "--configdir=${kmsconConfigDirectory}"
+      "--vt=12"
+      "--switchvt"
+      "--oneshot"
+      "--no-issue"
+      "--no-reset-env"
+      "--no-mouse"
+    ];
+    toml = [
+      "--config=${kmsconTomlFile}"
+      "--vt=12"
+      "--switchvt"
+      "--oneshot"
+      "--no-issue"
+    ];
+  };
+  kmsconConfigSource =
+    {
+      conf = kmsconConfigDirectory;
+      toml = kmsconTomlFile;
+    }
+    .${kmsconCfg.configFormat};
   fontFileCopyingPackage =
     if canRunPackage then cfg.package else pkgs.buildPackages.callPackage ./package.nix { };
   kmsconFontFiles =
@@ -123,13 +205,9 @@ let
         (utils.escapeSystemdExecArgs (
           [
             (lib.getExe systemKmscon.package)
-            "--configdir=${kmsconConfigDirectory}"
-            "--vt=12"
-            "--switchvt"
-            "--oneshot"
-            "--no-issue"
-            "--no-reset-env"
-            "--no-mouse"
+          ]
+          ++ kmsconLaunchArguments.${kmsconCfg.configFormat}
+          ++ [
             "--login"
             "--"
             (lib.getExe cfg.package)
@@ -249,6 +327,28 @@ in
         initrd, along with kmscon and its libraries.
       '';
     };
+
+    kmscon.configFormat = lib.mkOption {
+      type = lib.types.enum [
+        "conf"
+        "toml"
+      ];
+      default = if lib.versionOlder "10.1.2" systemKmscon.package.version then "toml" else "conf";
+      defaultText = lib.literalExpression ''
+        if lib.versionOlder "10.1.2" config.services.kmscon.package.version then "toml" else "conf"
+      '';
+      description = ''
+        How bootvine configures kmscon. `conf` writes a {file}`kmscon.conf`
+        and passes `--configdir`, `--no-reset-env` and `--no-mouse`, for kmscon
+        10.1.2 and older. `toml` writes a {file}`kmscon.toml` and passes
+        `--config`, for kmscon with the rewritten configuration, which ignores
+        the old options and would reset bootvine's environment. Builds of
+        kmscon from git after 10.1.2 still report version 10.1.2 and need
+        `toml` set explicitly. The `services.kmscon.config` keys `font-name`,
+        `font-size`, `font-engine`, `palette`, `hwaccel`, `drm` and `xkb-*`
+        are translated to the TOML tables.
+      '';
+    };
   };
 
   config = lib.mkIf cfg.enable (
@@ -282,6 +382,10 @@ in
           }
         ];
 
+        warnings =
+          lib.optional (kmsconCfg.configFormat == "toml" && kmsconUnmappedSettings != [ ])
+            "services.bootvine.kmscon.configFormat = \"toml\" has no kmscon.toml setting for services.kmscon.config keys ${lib.concatStringsSep ", " kmsconUnmappedSettings}; bootvine's kmscon ignores them.";
+
         systemd.services = {
           bootvine = kmsconBootService stageTwoSystemctl;
           bootvine-shutdown = kmsconService [ "--shutdown" ];
@@ -292,7 +396,7 @@ in
         boot.initrd.systemd = {
           storePaths = [
             systemKmscon.package
-            kmsconConfigDirectory
+            kmsconConfigSource
             kmsconFontsConf
             kmsconFontFiles
             (lib.getLib pkgs.fontconfig)
