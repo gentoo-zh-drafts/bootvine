@@ -9,7 +9,7 @@ use ratatui_core::{
 use crate::{
     boot_model::{
         BootJobs, JobResult, Phase, Scope,
-        boot_origin::{BootOrigin, BootedGeneration, GenerationVariant, OriginDetail},
+        boot_origin::{BootOrigin, BootedGeneration, GenerationVariant, SystemName},
     },
     boot_test_fixtures::{queued_boot, running, waiting},
     boot_view::console_palette::{ConsoleLook, ConsolePalette},
@@ -147,7 +147,9 @@ pub(super) fn classic_unicode_glyphs() -> Glyphs {
 pub(super) fn ryzen_origin() -> BootOrigin {
     BootOrigin {
         host: "ryzen".to_owned(),
-        system: OriginDetail::Known("NixOS 26.11".to_owned()),
+        system: SystemName::NixOs {
+            version: "26.11".to_owned(),
+        },
         generation: BootedGeneration::Known {
             number: 2771,
             variant: GenerationVariant::Base,

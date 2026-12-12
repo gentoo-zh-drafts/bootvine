@@ -8,14 +8,19 @@ const NIXOS_SYSTEM: &str = "nixos-system-";
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BootOrigin {
     pub host: String,
-    pub system: OriginDetail,
+    pub system: SystemName,
     pub generation: BootedGeneration,
     pub kernel: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum OriginDetail {
-    Known(String),
+pub enum SystemName {
+    NixOs {
+        version: String,
+    },
+    OsRelease {
+        pretty_name: String,
+    },
     #[default]
     Unknown,
 }
@@ -54,11 +59,15 @@ impl BootOrigin {
     #[must_use]
     pub fn parts(&self) -> Vec<OriginPart> {
         let system = match &self.system {
-            OriginDetail::Known(system) => vec![OriginPart {
+            SystemName::NixOs { version } => vec![OriginPart {
                 role: OriginRole::System,
-                text: system.clone(),
+                text: format!("NixOS {version}"),
             }],
-            OriginDetail::Unknown => Vec::new(),
+            SystemName::OsRelease { pretty_name } => vec![OriginPart {
+                role: OriginRole::System,
+                text: pretty_name.clone(),
+            }],
+            SystemName::Unknown => Vec::new(),
         };
         let generation = match &self.generation {
             BootedGeneration::Known {
@@ -203,7 +212,9 @@ mod tests {
         ];
         let origin = BootOrigin {
             host: "ryzen".to_owned(),
-            system: OriginDetail::Known("NixOS 26.11".to_owned()),
+            system: SystemName::NixOs {
+                version: "26.11".to_owned(),
+            },
             generation: booted_generation(Path::new(system), &system_links),
             kernel: "Linux 7.2.9".to_owned(),
         };
@@ -231,7 +242,9 @@ mod tests {
     fn unknown_parts_are_left_out() {
         let origin = BootOrigin {
             host: "ryzen".to_owned(),
-            system: OriginDetail::Known("NixOS 26.11".to_owned()),
+            system: SystemName::NixOs {
+                version: "26.11".to_owned(),
+            },
             generation: BootedGeneration::Unknown,
             kernel: "Linux 7.2.9".to_owned(),
         };

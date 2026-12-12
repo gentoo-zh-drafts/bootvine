@@ -6,7 +6,7 @@ use std::{
 };
 
 use bootvine_screen::boot_model::boot_origin::{
-    BootOrigin, BootedGeneration, GenerationVariant, OriginDetail, SystemLink, booted_generation,
+    BootOrigin, BootedGeneration, GenerationVariant, SystemLink, SystemName, booted_generation,
     init_system, nixos_version, pretty_name,
 };
 use rustix::system::uname;
@@ -29,7 +29,9 @@ pub fn read_boot_origin() -> BootOrigin {
     let system_path = init_system(&command_line);
     let system = system_path
         .and_then(|path| nixos_version(path, &host))
-        .map(|version| format!("NixOS {version}"))
+        .map(|version| SystemName::NixOs {
+            version: version.to_owned(),
+        })
         .or_else(|| {
             OS_RELEASES
                 .iter()
@@ -38,7 +40,9 @@ pub fn read_boot_origin() -> BootOrigin {
                     contents => Some(contents.expect("os-release is readable")),
                 })
                 .and_then(|release| pretty_name(&release))
-        });
+                .map(|pretty_name| SystemName::OsRelease { pretty_name })
+        })
+        .unwrap_or(SystemName::Unknown);
     let generation = system_path.map_or(BootedGeneration::Unknown, |path| {
         booted_generation(Path::new(path), &system_links())
     });
@@ -51,7 +55,7 @@ pub fn read_boot_origin() -> BootOrigin {
                 .expect("the kernel release is UTF-8")
         ),
         host,
-        system: system.map_or(OriginDetail::Unknown, OriginDetail::Known),
+        system,
         generation,
     }
 }

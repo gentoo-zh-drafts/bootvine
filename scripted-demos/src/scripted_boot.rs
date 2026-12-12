@@ -19,7 +19,7 @@ use bootvine_screen::{
         ActiveState, Activity, BootChange, BootJobs, FailureCause, JobKind, JobResult,
         JournalExcerpt, Phase, Scope, TimeLimit, TransitionTime, UnitDescription, UnitFacts,
         UnitTimeouts,
-        boot_origin::{BootOrigin, BootedGeneration, GenerationVariant, OriginDetail},
+        boot_origin::{BootOrigin, BootedGeneration, GenerationVariant, SystemName},
     },
     boot_view::console_palette::{ConsoleLook, ConsolePalette},
     screen_components::{
@@ -554,7 +554,9 @@ fn perform_demo_command(
 fn demo_origin() -> BootOrigin {
     BootOrigin {
         host: "demo".to_owned(),
-        system: OriginDetail::Known("NixOS 26.11.20261007.39ad350".to_owned()),
+        system: SystemName::NixOs {
+            version: "26.11.20261007.39ad350".to_owned(),
+        },
         generation: BootedGeneration::Known {
             number: 42,
             variant: GenerationVariant::Base,
