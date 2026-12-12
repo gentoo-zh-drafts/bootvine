@@ -104,6 +104,7 @@ impl BootOrigin {
 pub fn init_system(command_line: &str) -> Option<&str> {
     command_line
         .split_whitespace()
+        .rev()
         .find_map(|argument| argument.strip_prefix("init="))
         .and_then(|init| init.strip_suffix("/init"))
 }
@@ -163,6 +164,17 @@ mod tests {
             Some("26.11.20261007.39ad350")
         );
         assert_eq!(nixos_version(system, "other-host"), None);
+    }
+
+    #[test]
+    fn the_last_init_on_the_command_line_is_the_booted_one() {
+        let command_line = format!(
+            "{COMMAND_LINE} init=/nix/store/k2b8-nixos-system-ryzen-26.11.20261007.39ad350/init"
+        );
+        assert_eq!(
+            init_system(&command_line),
+            Some("/nix/store/k2b8-nixos-system-ryzen-26.11.20261007.39ad350")
+        );
     }
 
     #[test]
