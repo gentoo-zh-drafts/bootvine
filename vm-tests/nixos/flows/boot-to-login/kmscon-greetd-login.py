@@ -8,6 +8,7 @@ def journal_seconds(message):
 
 machine.start()
 retry(lambda _: main_process_name("bootvine") == "kmscon", timeout_seconds=60)
+assert_no_status_output_on("tty1")
 release_unit("initrd-hardware-probe")
 machine.switch_root()
 
@@ -28,3 +29,14 @@ assert 'base08 = "#ff0000"' in config_text, config_text
 assert "nothing took the console" not in journal, "bootvine waited in vain for the display manager"
 assert bootvine_gone_at - handed_over_at < HANDOVER_LIMIT_SECONDS, "the hand-over took too long"
 assert foreground_terminal() == "tty1", f"the greeter is not in front: {foreground_terminal()}"
+
+machine.succeed("systemctl poweroff --no-block")
+wait_for_unit_state("sample-database", "deactivating", timeout_seconds=60)
+retry(lambda _: main_process_name("bootvine-shutdown") == "kmscon", timeout_seconds=60)
+retry(lambda _: foreground_terminal() == f"tty{BOOTVINE_TERMINAL}", timeout_seconds=30)
+retry(
+    lambda _: "watching the boot" in machine.succeed("journalctl -b -o cat -u bootvine-shutdown"),
+    timeout_seconds=30,
+)
+release_unit("sample-database")
+machine.wait_for_shutdown()

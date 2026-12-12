@@ -1,17 +1,24 @@
 use std::{
     env::{self, VarError},
-    fs, io,
+    fs::{self, OpenOptions},
+    io,
+    os::{fd::AsFd, unix::fs::OpenOptionsExt},
 };
 
+use bootvine_screen::boot_model::{RootRequest, RunRequest, Scope};
 use bootvine_service_manager::{
     console_session_error::ConsoleSessionError, service_manager::ServiceManager,
 };
 use clap::ValueEnum;
+use futures::{StreamExt, TryStreamExt, future::ready, stream::select};
+use rustix::{fs::OFlags, io::Errno, stdio::stdin};
 use tokio::runtime::{Builder, Runtime};
 
 use crate::console_session::{
-    console_takeover::{KERNEL_PRINTK, bring_own_terminal_forward, console_level},
-    resume_console::RESUME_CONSOLE_DIRECTORY,
+    console_takeover::{KERNEL_PRINTK, StdinTerminal, VIRTUAL_TERMINAL_PREFIX, console_level},
+    resume_console::{BOOTVINE_TERMINAL_NUMBER, RESUME_CONSOLE_DIRECTORY},
+    stream_sources::foreground_terminal_switches,
+    virtual_console_ioctls::{activate_virtual_console, active_virtual_console},
 };
 
 const SAVED_KERNEL_CONSOLE_LEVEL: &str = "/run/bootvine/kernel-console-level";
@@ -43,13 +50,65 @@ pub fn console_runtime() -> Result<Runtime, ConsoleSessionError> {
         .build()?)
 }
 
+enum ForegroundEvent {
+    TerminalActivated(u16),
+    JobsChanged,
+}
+
+fn console_errno(errno: Errno) -> ConsoleSessionError {
+    ConsoleSessionError::from(io::Error::from(errno))
+}
+
 pub fn take_shutdown_console<Manager: ServiceManager>(
     service_manager: &Manager,
 ) -> Result<(), Manager::ManagerError> {
     save_console_state()?;
-    bring_own_terminal_forward()
-        .map_err(|errno| ConsoleSessionError::from(io::Error::from(errno)))?;
-    console_runtime()?.block_on(service_manager.silence_status_output())
+    console_runtime()?.block_on(async {
+        service_manager.silence_status_output().await?;
+        let own = match StdinTerminal::try_from(stdin()).map_err(console_errno)? {
+            StdinTerminal::VirtualConsole(own) => own,
+            StdinTerminal::NotATerminal => BOOTVINE_TERMINAL_NUMBER,
+            StdinTerminal::OtherTerminal => return Ok(()),
+        };
+        let own_terminal = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(OFlags::NOCTTY.bits().cast_signed())
+            .open(format!("{VIRTUAL_TERMINAL_PREFIX}{own}"))
+            .map_err(ConsoleSessionError::from)?;
+        let Some(terminal_switches) =
+            foreground_terminal_switches().map_err(ConsoleSessionError::from)?
+        else {
+            return Ok(());
+        };
+        let phase = service_manager.starting_phase(Scope::System, RunRequest::Shutdown);
+        let job_changes = service_manager
+            .boot_changes(phase, Scope::System, RootRequest::ManagerDefault)
+            .map(|changed| changed.map(|_| ForegroundEvent::JobsChanged));
+        let activations = terminal_switches.map(|switched| {
+            switched
+                .map(ForegroundEvent::TerminalActivated)
+                .map_err(|error| Manager::ManagerError::from(ConsoleSessionError::from(error)))
+        });
+        if active_virtual_console(own_terminal.as_fd()).map_err(console_errno)? == own {
+            return Ok(());
+        }
+        activate_virtual_console(own_terminal.as_fd(), own).map_err(console_errno)?;
+        select(activations, job_changes)
+            .try_take_while(|foreground_event| {
+                ready(Ok(!matches!(
+                    foreground_event,
+                    ForegroundEvent::TerminalActivated(active) if *active == own
+                )))
+            })
+            .try_for_each(|_| {
+                ready(
+                    activate_virtual_console(own_terminal.as_fd(), own)
+                        .map_err(|errno| console_errno(errno).into()),
+                )
+            })
+            .await
+    })
 }
 
 fn restore_kernel_console_level(

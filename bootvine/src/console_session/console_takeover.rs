@@ -16,7 +16,7 @@ use crate::console_session::virtual_console_ioctls::{
     activate_virtual_console, active_virtual_console, console_unicode_pairs,
 };
 
-const VIRTUAL_TERMINAL_PREFIX: &str = "/dev/tty";
+pub(super) const VIRTUAL_TERMINAL_PREFIX: &str = "/dev/tty";
 pub(crate) const KERNEL_PRINTK: &str = "/proc/sys/kernel/printk";
 const ALERTS_ONLY: &str = "1";
 const HIGHEST_LOW_GLYPH: u16 = 255;
@@ -194,20 +194,21 @@ pub(super) enum HeldTerminal {
 
 impl ForegroundVt {
     fn take(own: u16) -> Result<Self, Errno> {
-        let previous = active_virtual_console()?;
+        let previous = active_virtual_console(stdin())?;
         if previous != own {
-            activate_virtual_console(own)?;
+            activate_virtual_console(stdin(), own)?;
         }
         Ok(Self { own, previous })
     }
 
     pub(super) fn insist(&self) -> OwnTerminalPlacement {
-        if active_virtual_console().expect("bootvine's own virtual console answers VT_GETSTATE")
+        if active_virtual_console(stdin())
+            .expect("bootvine's own virtual console answers VT_GETSTATE")
             == self.own
         {
             return OwnTerminalPlacement::InFront;
         }
-        activate_virtual_console(self.own)
+        activate_virtual_console(stdin(), self.own)
             .expect("bootvine switched to its own virtual console before");
         OwnTerminalPlacement::Behind
     }
@@ -253,18 +254,8 @@ impl HeldTerminal {
 
 impl Drop for ForegroundVt {
     fn drop(&mut self) {
-        if let Err(error) = activate_virtual_console(self.previous) {
+        if let Err(error) = activate_virtual_console(stdin(), self.previous) {
             warn!(error = %error, vt = self.previous, "could not switch back to the previous virtual console");
         }
     }
-}
-
-pub(crate) fn bring_own_terminal_forward() -> Result<(), Errno> {
-    let StdinTerminal::VirtualConsole(own) = StdinTerminal::try_from(stdin())? else {
-        return Ok(());
-    };
-    if active_virtual_console()? != own {
-        activate_virtual_console(own)?;
-    }
-    Ok(())
 }

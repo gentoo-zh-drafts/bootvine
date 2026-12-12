@@ -84,7 +84,9 @@ At boot, bootvine ignores an invalid file and uses the defaults.
 
 To change how the 16 console colours look, set the `vt.default_red`,
 `vt.default_grn` and `vt.default_blu` kernel parameters. To keep the kernel
-messages from before bootvine starts to errors, boot with `quiet`.
+messages and systemd's status lines from before bootvine starts to errors,
+boot with `quiet`, or with `systemd.show_status=auto` for the status lines
+alone.
 
 To draw bootvine in stage 2 with a TrueType font and, with a Nerd Font,
 icons, see [Richer look with kmscon](../kmscon.md#on-other-distributions).

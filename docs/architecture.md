@@ -282,9 +282,9 @@ short:
 
 - it is not ordered after the display manager, so it starts with the first
   stop jobs instead of after the display manager has stopped;
-- its `ExecStartPre=bootvine take-shutdown-console` switches to `tty12` and
-  silences systemd's status output again, for a boot whose viewer was quit or
-  failed and restored it.
+- its `ExecStartPre=bootvine take-shutdown-console` silences systemd's status
+  output again, for a boot whose viewer was quit or failed and restored it,
+  and brings `tty12` to the front, as described below.
 
 If the display manager switches terminals while it stops, it is no longer
 running, so bootvine takes the console back.
@@ -296,6 +296,20 @@ sets the terminal back to `VT_AUTO`, which drops the queued switch without
 changing `/sys/class/tty/tty0/active`. bootvine therefore counts its console
 as switching until that attribute names `tty12`, and asks again after each
 batch of boot changes; the stop job of the torn-down session is one of them.
+
+logind drops the switch when the request reaches it after it has removed the
+session in front: it logs `Received VT_PROCESS signal without a registered
+session, restoring VT` and sets the terminal back to `VT_AUTO`. kmscon asks for
+its terminal only once and starts its program only once it has the terminal,
+so the viewer inside it could never ask again. `take-shutdown-console`
+therefore does not return until `tty12` is in front. Under kmscon the unit's
+standard input is `/dev/null`, so it opens `/dev/tty12` itself. It follows the same
+two event sources as the viewer: switches reported by
+`/sys/class/tty/tty0/active`, and the batches of job changes, after each of
+which it asks again. No timer is involved. Once `systemd-logind.service` has
+stopped, nothing holds a terminal in `VT_PROCESS` mode, so the first request
+after that stop job switches at once. kmscon then starts on a terminal that
+is already in front.
 
 ### Emergency and rescue shells
 

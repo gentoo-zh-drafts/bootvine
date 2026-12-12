@@ -274,6 +274,12 @@ bootvine silences the kernel console while it runs, but kernel messages from
 before it starts still reach the screen. To keep those to errors, lower the
 console log level: the install page of your system shows how.
 
+The same holds for systemd's status lines: from the start of the initrd until
+bootvine runs, systemd prints a line for every unit. With
+`systemd.show_status=auto` on the kernel command line, systemd prints only
+failed and slow units before bootvine takes over. `quiet` implies it, and the
+NixOS module sets it.
+
 ## Running it by hand
 
 The units run bootvine with its defaults. Run by hand, it takes these options:

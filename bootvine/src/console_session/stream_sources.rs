@@ -107,7 +107,7 @@ pub fn console_overwrite_inputs(watch: Rc<ConsoleContentWatch>) -> impl Stream<I
     })
 }
 
-pub fn terminal_switch_inputs() -> io::Result<Option<impl Stream<Item = io::Result<Message>>>> {
+pub fn foreground_terminal_switches() -> io::Result<Option<impl Stream<Item = io::Result<u16>>>> {
     let watched = match watched_foreground_terminal() {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             info!("the kernel has no virtual consoles, not following console switches");
@@ -123,11 +123,15 @@ pub fn terminal_switch_inputs() -> io::Result<Option<impl Stream<Item = io::Resu
         }
         .await;
         Some((
-            attribute
-                .map(|attribute| Message::TerminalActivated(active_console_number(&attribute))),
+            attribute.map(|attribute| active_console_number(&attribute)),
             watched,
         ))
     })))
+}
+
+pub fn terminal_switch_inputs() -> io::Result<Option<impl Stream<Item = io::Result<Message>>>> {
+    Ok(foreground_terminal_switches()?
+        .map(|switches| switches.map(|switched| switched.map(Message::TerminalActivated))))
 }
 
 fn directory_changes(directory: &str) -> io::Result<impl Stream<Item = io::Result<()>>> {

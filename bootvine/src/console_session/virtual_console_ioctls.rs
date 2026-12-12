@@ -1,4 +1,4 @@
-use std::ptr;
+use std::{os::fd::BorrowedFd, ptr};
 
 use rustix::{
     io::Errno,
@@ -86,8 +86,8 @@ pub(super) fn console_unicode_pairs() -> Result<Vec<UnicodePair>, Errno> {
     unsafe_code,
     reason = "the virtual console ioctls have no safe binding in rustix"
 )]
-pub(super) fn active_virtual_console() -> Result<u16, Errno> {
-    let state: VtState = unsafe { ioctl(stdin(), Getter::<VT_GETSTATE, VtState>::new()) }?;
+pub(super) fn active_virtual_console(terminal: BorrowedFd<'_>) -> Result<u16, Errno> {
+    let state: VtState = unsafe { ioctl(terminal, Getter::<VT_GETSTATE, VtState>::new()) }?;
     Ok(state.active)
 }
 
@@ -95,10 +95,10 @@ pub(super) fn active_virtual_console() -> Result<u16, Errno> {
     unsafe_code,
     reason = "the virtual console ioctls have no safe binding in rustix"
 )]
-pub(super) fn activate_virtual_console(number: u16) -> Result<(), Errno> {
+pub(super) fn activate_virtual_console(terminal: BorrowedFd<'_>, number: u16) -> Result<(), Errno> {
     unsafe {
         ioctl(
-            stdin(),
+            terminal,
             IntegerSetter::<VT_ACTIVATE>::new_usize(usize::from(number)),
         )
     }

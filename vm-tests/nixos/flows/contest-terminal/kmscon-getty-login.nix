@@ -1,0 +1,3 @@
+{
+  imports = [ ./getty-login.nix ];
+}

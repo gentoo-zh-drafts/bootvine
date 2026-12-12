@@ -190,14 +190,23 @@ def wipe_terminal(terminal_name):
     machine.succeed(f"printf '\\033c' > /dev/{terminal_name}")
 
 
-SHUTDOWN_STATUS_MARKERS = ["Stopping ", "Stopped ", "[  OK  ]", "Deactivated ", "Unmount"]
+STATUS_OUTPUT_MARKERS = [
+    "Starting ",
+    "Finished ",
+    "Reached target",
+    "Stopping ",
+    "Stopped ",
+    "[  OK  ]",
+    "Deactivated ",
+    "Unmount",
+]
 
 
-def assert_no_shutdown_status_on(terminal_name):
+def assert_no_status_output_on(terminal_name):
     leaked_text = terminal_text(terminal_name)
-    leaked_markers = [marker for marker in SHUTDOWN_STATUS_MARKERS if marker in leaked_text]
+    leaked_markers = [marker for marker in STATUS_OUTPUT_MARKERS if marker in leaked_text]
     assert not leaked_markers, (
-        f"systemd printed shutdown status {leaked_markers} on {terminal_name} before bootvine took the console:\n"
+        f"systemd printed status {leaked_markers} on {terminal_name} before bootvine took the console:\n"
         f"{leaked_text}"
     )
 

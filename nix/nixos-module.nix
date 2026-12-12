@@ -259,6 +259,8 @@ in
           etc."bootvine.toml" = lib.mkIf hasSettings { source = configFile; };
         };
 
+        boot.kernelParams = [ "systemd.show_status=auto" ];
+
         systemd = {
           packages = [ cfg.package ];
           services.bootvine.wantedBy = [ "sysinit.target" ];

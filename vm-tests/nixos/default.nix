@@ -120,6 +120,12 @@ let
       group = "quick";
     }
     {
+      flow = "contest-terminal";
+      machineName = "kmscon-getty-login";
+      group = "desktop";
+      enableOCR = true;
+    }
+    {
       flow = "switch-greeter-early";
       machineName = "getty-login";
       group = "quick";

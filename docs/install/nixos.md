@@ -105,6 +105,10 @@ kernel messages from before bootvine starts to errors, set:
 boot.consoleLogLevel = 3;
 ```
 
+The module adds `systemd.show_status=auto` to the kernel command line, so
+systemd prints only failed and slow units before bootvine takes over. A later
+`systemd.show_status=` in `boot.kernelParams` overrides it.
+
 To set the console font, see [Console font](../configuration.md#console-font):
 
 ```nix

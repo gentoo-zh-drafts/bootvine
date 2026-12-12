@@ -7,7 +7,10 @@
     late-sensor-probe = "start";
     sample-database = "stop";
   };
-  boot.kernelParams = lib.mkAfter [ "console=tty0" ];
+  boot.kernelParams = lib.mkAfter [
+    "systemd.show_status=yes"
+    "console=tty0"
+  ];
   systemd = {
     settings.Manager.ShowStatus = lib.mkForce true;
     services.late-sensor-probe = {
