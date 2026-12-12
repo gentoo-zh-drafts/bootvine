@@ -187,8 +187,7 @@ question floats over a dimmed tree:
 
 - typing shows one mark per character;
 - `Enter` sends it, and the popup says it is checking;
-- a wrong passphrase brings the prompt back with "Wrong passphrase, try
-  again";
+- after a wrong passphrase, the unit asks again and the popup opens empty;
 - once unlocked, the popup closes and the boot carries on.
 
 If another password agent, such as Plymouth's, was already asking when

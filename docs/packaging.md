@@ -13,8 +13,8 @@ bootvine install --destdir "$pkgdir" --no-enable --initrd mkinitcpio
 bootvine install --destdir "$pkgdir" --no-enable --initrd dracut
 ```
 
-For an OpenRC package, build with `--no-default-features --features openrc` and
-pass `--service-manager openrc`.
+For an OpenRC package, build with `--no-default-features --features openrc`;
+`bootvine install` then installs the OpenRC script.
 
 Leave enabling the units to the user, or to the distribution's presets:
 `bootvine.service` is wanted by `sysinit.target`, `bootvine-shutdown.service`

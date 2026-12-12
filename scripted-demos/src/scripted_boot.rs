@@ -2,7 +2,7 @@ use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
     env,
-    future::{Future, Ready, pending},
+    future::{Ready, pending},
     iter::once,
     mem,
     path::PathBuf,
@@ -11,9 +11,7 @@ use std::{
 };
 
 use bootvine::console_session::{
-    monotonic_clock::monotonic_now,
-    run_error::RunError,
-    screen_loop::{Performed, ScreenInputs, ScreenRuntime, run_screen},
+    screen_loop::{Performed, ScreenInputs, run_screen},
     stream_sources::{FRAME_INTERVAL, key_inputs},
 };
 use bootvine_screen::{
@@ -27,7 +25,7 @@ use bootvine_screen::{
     screen_components::{
         boot_screen::BootScreen,
         console_claim::{ConsoleClaim, Foreground, MarkerPresence, OwnConsole},
-        handover::{Handover, HandoverMessage},
+        handover::Handover,
         password_request::{
             PasswordRequest, PromptAsker, PromptDeadline, RequestHint, TypingDisplay,
         },
@@ -36,8 +34,11 @@ use bootvine_screen::{
     },
     screen_settings::{color_scheme::ColorSettings, config_file::Timing, font_glyphs::Glyphs},
 };
-use bootvine_systemd_link::{systemd_unit_facts, systemd_vocabulary};
-use futures::{Stream, StreamExt, stream};
+use bootvine_service_manager::{
+    console_session_error::ConsoleSessionError, monotonic_clock::monotonic_now,
+};
+use bootvine_systemd::{systemd_unit_facts, systemd_vocabulary};
+use futures::{StreamExt, stream};
 use ratatui::DefaultTerminal;
 use tokio::{runtime::Builder, time::interval};
 
@@ -234,6 +235,7 @@ struct Script {
     started: HashMap<&'static str, Duration>,
     finished: HashSet<&'static str>,
     passphrase_check: PassphraseCheck,
+    passphrase_attempt: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -241,12 +243,6 @@ enum PassphraseCheck {
     NotSubmitted,
     Accepted { checked_at: Duration },
     Rejected { checked_at: Duration },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum AnswerVerdict {
-    Rejected,
-    NotRejected,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -287,6 +283,7 @@ impl Script {
             started: HashMap::new(),
             finished: HashSet::new(),
             passphrase_check: PassphraseCheck::NotSubmitted,
+            passphrase_attempt: 1,
         }
     }
 
@@ -322,14 +319,12 @@ impl Script {
             })
     }
 
-    fn answer_verdict(&self, now: Duration) -> AnswerVerdict {
-        match self.passphrase_check {
-            PassphraseCheck::Rejected { checked_at } if now >= checked_at => {
-                AnswerVerdict::Rejected
-            }
-            PassphraseCheck::NotSubmitted
-            | PassphraseCheck::Accepted { .. }
-            | PassphraseCheck::Rejected { .. } => AnswerVerdict::NotRejected,
+    fn ask_again_after_rejection(&mut self, now: Duration) {
+        if let PassphraseCheck::Rejected { checked_at } = self.passphrase_check
+            && now >= checked_at
+        {
+            self.passphrase_check = PassphraseCheck::NotSubmitted;
+            self.passphrase_attempt += 1;
         }
     }
 
@@ -338,7 +333,10 @@ impl Script {
             return ListedPrompt::Nothing;
         };
         ListedPrompt::Asking(PasswordRequest {
-            file: PathBuf::from(asking.step.unit),
+            file: PathBuf::from(format!(
+                "{}.attempt-{}",
+                asking.step.unit, self.passphrase_attempt
+            )),
             message: asking.message.to_owned(),
             socket: PathBuf::new(),
             typing_display: TypingDisplay::Masked,
@@ -398,6 +396,7 @@ impl Script {
     }
 
     fn advance(&mut self, now: Duration) -> Vec<BootChange> {
+        self.ask_again_after_rejection(now);
         let starting: HashSet<&'static str> = self
             .jobs
             .iter()
@@ -453,19 +452,12 @@ struct DemoBoot {
     next_stage: &'static [Step],
     settled: SettledState,
     listed: ListedPrompt,
-    rejection_report: RejectionReport,
 }
 
 #[derive(Clone, Copy)]
 enum SettledState {
     Running,
     SettledAt(Duration),
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum RejectionReport {
-    Pending,
-    Reported,
 }
 
 impl DemoBoot {
@@ -496,19 +488,6 @@ impl DemoBoot {
                 ListedPrompt::Nothing => Vec::new(),
             })]
         };
-        let rejection = match (
-            self.script.answer_verdict(now),
-            self.rejection_report,
-            &self.listed,
-        ) {
-            (AnswerVerdict::Rejected, RejectionReport::Pending, ListedPrompt::Asking(request)) => {
-                self.rejection_report = RejectionReport::Reported;
-                vec![Message::Prompt(PromptMessage::AnswerRejected(
-                    request.file.clone(),
-                ))]
-            }
-            _ => Vec::new(),
-        };
         let boot_changes = if changes.is_empty() {
             Vec::new()
         } else {
@@ -517,7 +496,6 @@ impl DemoBoot {
         boot_changes
             .into_iter()
             .chain(listing)
-            .chain(rejection)
             .chain(self.ending(now))
             .collect()
     }
@@ -534,7 +512,7 @@ impl DemoBoot {
                     .checked_sub(settled_at)
                     .expect("frame times only move forward");
                 if shown_for >= FINAL_FRAME {
-                    vec![Message::Handover(HandoverMessage::BootSourceEnded)]
+                    vec![Message::Terminated]
                 } else {
                     Vec::new()
                 }
@@ -543,74 +521,34 @@ impl DemoBoot {
     }
 }
 
-struct DemoRuntime {
-    boot: Rc<RefCell<DemoBoot>>,
-    epoch: Duration,
-}
-
 fn demo_now(epoch: Duration) -> Duration {
     monotonic_now()
         .checked_sub(epoch)
         .expect("the demo clock starts before its first frame")
 }
 
-impl ScreenRuntime for DemoRuntime {
-    fn perform(
-        &mut self,
-        command: Command,
-    ) -> Performed<impl Future<Output = Result<Vec<Message>, RunError>> + use<>> {
-        Performed::<Ready<_>>::Now(match command {
-            Command::SendAnswer { file, answer } => {
-                let mut boot = self.boot.borrow_mut();
-                boot.script
-                    .answer(answer.passphrase.expose(), demo_now(self.epoch));
-                boot.rejection_report = RejectionReport::Pending;
-                vec![Message::Prompt(PromptMessage::AnswerDelivered(file))]
-            }
-            Command::ReadOrigin => vec![Message::OriginRead(demo_origin())],
-            Command::TakeForeground
-            | Command::ActivateOwnTerminal
-            | Command::QuietKernel
-            | Command::InspectConsole
-            | Command::AskShellStarting
-            | Command::AskDisplayManagerState
-            | Command::StayInFront
-            | Command::StepAside => Vec::new(),
-        })
-    }
-
-    fn inputs(
-        &self,
-    ) -> Result<
-        ScreenInputs<
-            impl Stream<Item = Result<Vec<Message>, RunError>> + use<>,
-            impl Stream<Item = Message> + use<>,
-        >,
-        RunError,
-    > {
-        let epoch = self.epoch;
-        let boot = Rc::clone(&self.boot);
-        let mut ticks = interval(FRAME_INTERVAL);
-        let boot_messages =
-            stream::poll_fn(move |context| ticks.poll_tick(context).map(|_| Some(())))
-                .flat_map(move |()| stream::iter(boot.borrow_mut().advance(demo_now(epoch))));
-        Ok(ScreenInputs {
-            batches: key_inputs()?.map(|batch| batch.map_err(RunError::from)),
-            messages: boot_messages,
-        })
-    }
-
-    fn abandonment(
-        &self,
-        _deadline: PromptDeadline,
-        _asker: PromptAsker,
-    ) -> impl Future<Output = Result<(), RunError>> + use<> {
-        pending()
-    }
-
-    fn now(&self) -> Duration {
-        demo_now(self.epoch)
-    }
+fn perform_demo_command(
+    boot: &RefCell<DemoBoot>,
+    epoch: Duration,
+    command: Command,
+) -> Performed<Ready<Result<Vec<Message>, ConsoleSessionError>>> {
+    Performed::Now(match command {
+        Command::SendAnswer { file, answer } => {
+            boot.borrow_mut()
+                .script
+                .answer(answer.passphrase.expose(), demo_now(epoch));
+            vec![Message::Prompt(PromptMessage::AnswerDelivered(file))]
+        }
+        Command::ReadOrigin => vec![Message::OriginRead(demo_origin())],
+        Command::TakeForeground
+        | Command::ActivateOwnTerminal
+        | Command::QuietKernel
+        | Command::InspectConsole
+        | Command::AskShellStarting
+        | Command::AskDisplayManagerState
+        | Command::StayInFront
+        | Command::StepAside => Vec::new(),
+    })
 }
 
 fn demo_origin() -> BootOrigin {
@@ -660,7 +598,7 @@ impl DemoFont {
 async fn play_scenario(
     terminal: &mut DefaultTerminal,
     scenario: &Scenario,
-) -> Result<(), RunError> {
+) -> Result<(), ConsoleSessionError> {
     let script = Script::begin(scenario.steps, 1);
     let mut boot = BootJobs::new(scenario.phase, &systemd_vocabulary());
     script
@@ -688,21 +626,38 @@ async fn play_scenario(
         ),
         handover_state: Handover::Watching,
     };
-    let mut runtime = DemoRuntime {
-        boot: Rc::new(RefCell::new(DemoBoot {
-            script,
-            describe: scenario.describe,
-            next_stage: scenario.after_switch_root,
-            settled: SettledState::Running,
-            listed: ListedPrompt::Nothing,
-            rejection_report: RejectionReport::Pending,
-        })),
-        epoch: monotonic_now(),
+    let boot = Rc::new(RefCell::new(DemoBoot {
+        script,
+        describe: scenario.describe,
+        next_stage: scenario.after_switch_root,
+        settled: SettledState::Running,
+        listed: ListedPrompt::Nothing,
+    }));
+    let epoch = monotonic_now();
+    let advancing_boot = Rc::clone(&boot);
+    let mut ticks = interval(FRAME_INTERVAL);
+    let boot_messages = stream::poll_fn(move |context| ticks.poll_tick(context).map(|_| Some(())))
+        .flat_map(move |()| stream::iter(advancing_boot.borrow_mut().advance(demo_now(epoch))));
+    let inputs = ScreenInputs {
+        batches: key_inputs()?.map(|batch| batch.map_err(ConsoleSessionError::from)),
+        messages: boot_messages,
     };
-    run_screen(&mut model, &mut runtime, terminal).await
+    run_screen(
+        &mut model,
+        inputs,
+        |command| perform_demo_command(&boot, epoch, command),
+        |_, _| pending::<Result<(), ConsoleSessionError>>(),
+        || demo_now(epoch),
+        || {},
+        terminal,
+    )
+    .await
 }
 
-pub fn play(terminal: &mut DefaultTerminal, scenario: &Scenario) -> Result<(), RunError> {
+pub fn play(
+    terminal: &mut DefaultTerminal,
+    scenario: &Scenario,
+) -> Result<(), ConsoleSessionError> {
     Builder::new_current_thread()
         .enable_io()
         .enable_time()
@@ -729,28 +684,28 @@ mod tests {
     }
 
     #[test]
-    fn a_wrong_answer_is_checked_then_called_out() {
+    fn a_wrong_answer_is_checked_then_asked_again() {
         let mut script = asking_demo();
-        let ListedPrompt::Asking(asked) = script.asked_request() else {
+        let ListedPrompt::Asking(first_request) = script.asked_request() else {
             panic!("the demo asks for its passphrase");
         };
         assert!(
-            matches!(&asked.hint, RequestHint::Shown(hint) if hint.contains(DEMO_PASSPHRASE)),
+            matches!(&first_request.hint, RequestHint::Shown(hint) if hint.contains(DEMO_PASSPHRASE)),
             "the hint names the demo passphrase"
         );
-        assert_eq!(
-            script.answer_verdict(Duration::ZERO),
-            AnswerVerdict::NotRejected
-        );
         script.answer("wrong", Duration::ZERO);
+        script.advance(KEY_DERIVATION / 2);
         assert_eq!(
-            script.answer_verdict(KEY_DERIVATION / 2),
-            AnswerVerdict::NotRejected
+            script.asked_request(),
+            ListedPrompt::Asking(first_request.clone()),
+            "the request stays while the key is checked"
         );
-        assert_eq!(
-            script.answer_verdict(KEY_DERIVATION),
-            AnswerVerdict::Rejected
-        );
+        script.advance(KEY_DERIVATION);
+        let ListedPrompt::Asking(second_request) = script.asked_request() else {
+            panic!("the demo asks again after a wrong passphrase");
+        };
+        assert_ne!(second_request.file, first_request.file);
+        assert_eq!(script.progress(), ScriptProgress::Running);
     }
 
     #[test]

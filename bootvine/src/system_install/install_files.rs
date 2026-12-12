@@ -9,20 +9,13 @@ use std::{
     process::Command,
 };
 
-#[cfg(feature = "openrc")]
-use bootvine_openrc_link::OpenrcLink;
-use bootvine_screen::{
+use bootvine_service_manager::{
     init_system_install::{InitramfsGenerator, InitramfsSupport, PackagedFile},
+    install_error::InstallError,
     service_manager::ServiceManager,
 };
-#[cfg(feature = "systemd")]
-use bootvine_systemd_link::SystemdLink;
 use clap::{Args, ValueEnum};
 use rustix::process::geteuid;
-
-#[cfg(all(feature = "systemd", feature = "openrc"))]
-use crate::console_session::service_manager::OPENRC_RUNLEVEL_FILE;
-use crate::system_install::install_error::InstallError;
 
 #[derive(Args)]
 pub struct InstallTarget {
@@ -37,29 +30,6 @@ pub struct InstallTarget {
         help = "Stage the files under this directory instead of /; skips sudo and systemctl"
     )]
     destdir: Option<PathBuf>,
-    #[arg(
-        long,
-        value_enum,
-        default_value_t = ManagerChoice::Detect,
-        help = "Service manager to install for"
-    )]
-    service_manager: ManagerChoice,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub enum ManagerChoice {
-    Detect,
-    #[cfg(feature = "systemd")]
-    Systemd,
-    #[cfg(feature = "openrc")]
-    Openrc,
-}
-
-pub(super) enum InstalledManager {
-    #[cfg(feature = "systemd")]
-    Systemd(SystemdLink),
-    #[cfg(feature = "openrc")]
-    Openrc(OpenrcLink),
 }
 
 #[derive(Args)]
@@ -114,21 +84,6 @@ enum InstallPrivilege {
     Sufficient,
 }
 
-pub(super) fn running_manager() -> InstalledManager {
-    #[cfg(all(feature = "systemd", feature = "openrc"))]
-    if Path::new(OPENRC_RUNLEVEL_FILE).is_file() {
-        return InstalledManager::Openrc(OpenrcLink::default());
-    }
-    #[cfg(feature = "systemd")]
-    {
-        InstalledManager::Systemd(SystemdLink)
-    }
-    #[cfg(not(feature = "systemd"))]
-    {
-        InstalledManager::Openrc(OpenrcLink::default())
-    }
-}
-
 struct InstalledFile {
     destination: PathBuf,
     contents: Vec<u8>,
@@ -170,16 +125,6 @@ impl InstallTarget {
         match self.root() {
             InstallRoot::LiveSystem if !geteuid().is_root() => InstallPrivilege::NeedsSudo,
             InstallRoot::LiveSystem | InstallRoot::Staged(_) => InstallPrivilege::Sufficient,
-        }
-    }
-
-    fn installed_manager(&self) -> InstalledManager {
-        match self.service_manager {
-            #[cfg(feature = "openrc")]
-            ManagerChoice::Openrc => InstalledManager::Openrc(OpenrcLink::default()),
-            #[cfg(feature = "systemd")]
-            ManagerChoice::Systemd => InstalledManager::Systemd(SystemdLink),
-            ManagerChoice::Detect => running_manager(),
         }
     }
 
@@ -325,31 +270,19 @@ fn rerun_with_sudo() -> Result<(), InstallError> {
     }
 }
 
-pub fn install_files(options: &InstallOptions) -> Result<(), InstallError> {
-    match options.target.installed_manager() {
-        #[cfg(feature = "systemd")]
-        InstalledManager::Systemd(service_manager) => install_with(&service_manager, options),
-        #[cfg(feature = "openrc")]
-        InstalledManager::Openrc(service_manager) => install_with(&service_manager, options),
-    }
-}
-
-fn install_with<Manager: ServiceManager>(
+pub fn install_files<Manager: ServiceManager>(
     service_manager: &Manager,
     options: &InstallOptions,
-) -> Result<(), InstallError>
-where
-    InstallError: From<Manager::InstallError>,
-{
+) -> Result<(), Manager::InstallError> {
     let target = &options.target;
     let hook_generators = Vec::<InitramfsGenerator>::from(options.initrd);
     if !hook_generators.is_empty()
         && service_manager.initramfs_support() == InitramfsSupport::Unsupported
     {
-        return Err(InstallError::InitramfsUnsupported);
+        return Err(InstallError::InitramfsUnsupported.into());
     }
     if target.privilege() == InstallPrivilege::NeedsSudo {
-        return rerun_with_sudo();
+        return Ok(rerun_with_sudo()?);
     }
     let packaged_files = service_manager
         .packaged_files(Path::new(&target.prefix), &target.binary_path())
@@ -378,25 +311,13 @@ where
     Ok(())
 }
 
-pub fn uninstall_files(options: &UninstallOptions) -> Result<(), InstallError> {
-    match options.target.installed_manager() {
-        #[cfg(feature = "systemd")]
-        InstalledManager::Systemd(service_manager) => uninstall_with(&service_manager, options),
-        #[cfg(feature = "openrc")]
-        InstalledManager::Openrc(service_manager) => uninstall_with(&service_manager, options),
-    }
-}
-
-fn uninstall_with<Manager: ServiceManager>(
+pub fn uninstall_files<Manager: ServiceManager>(
     service_manager: &Manager,
     options: &UninstallOptions,
-) -> Result<(), InstallError>
-where
-    InstallError: From<Manager::InstallError>,
-{
+) -> Result<(), Manager::InstallError> {
     let target = &options.target;
     if target.privilege() == InstallPrivilege::NeedsSudo {
-        return rerun_with_sudo();
+        return Ok(rerun_with_sudo()?);
     }
     let removed_hooks: Vec<InitramfsGenerator> = InitramfsGenerator::ALL
         .into_iter()

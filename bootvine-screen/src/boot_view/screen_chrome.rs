@@ -51,7 +51,6 @@ enum PartPosition {
     Leading,
     Following,
 }
-const REJECTED_PASSPHRASE: &str = "Wrong passphrase, try again";
 
 pub(super) enum TotalTime {
     Shown(Duration),
@@ -289,7 +288,7 @@ impl PasswordPopup<'_> {
             AnswerState::Sent => {
                 Line::from(format!("Checking{}", self.glyphs.ellipsis).fg(self.colors.checking))
             }
-            AnswerState::Typing | AnswerState::Rejected => Line::from(vec![
+            AnswerState::Typing => Line::from(vec![
                 "> ".fg(self.colors.frame),
                 format!("{}_", self.asking.input).fg(self.colors.message),
             ]),
@@ -302,16 +301,9 @@ impl PasswordPopup<'_> {
             RequestHint::Shown(hint) => vec![Line::from(hint.as_str().fg(self.colors.hint))],
             RequestHint::Hidden => Vec::new(),
         };
-        let rejection = match self.asking.answer {
-            AnswerState::Rejected => vec![Line::from(
-                REJECTED_PASSPHRASE.fg(self.colors.rejected).bold(),
-            )],
-            AnswerState::Typing | AnswerState::Sent => Vec::new(),
-        };
         let lines: Vec<Line> = once(message)
             .chain(hint)
             .chain(once(Line::default()))
-            .chain(rejection)
             .chain(once(self.input()))
             .collect();
         Paragraph::new(lines).wrap(Wrap { trim: false }).block(

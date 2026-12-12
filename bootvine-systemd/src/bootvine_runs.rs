@@ -1,11 +1,11 @@
 use std::str::{self, Utf8Error};
 
 use bootvine_screen::boot_model::{Phase, UnknownPhaseLabel};
+use bootvine_service_manager::STARTING_MESSAGE;
 use sdjournal::{EntryRef, Journal};
 
 use crate::journal_tail::{JournalReadError, current_boot_id};
 
-pub const STARTING_MESSAGE: &str = "starting bootvine";
 pub(crate) const WATCHING_MESSAGE: &str = "watching the boot";
 
 #[derive(Clone, Debug, PartialEq, Eq)]

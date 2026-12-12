@@ -38,7 +38,7 @@ initramfs; [Richer look with kmscon](https://codeberg.org/wvhulle/bootvine/src/b
 ## Requirements
 
 - systemd ≥ 246 as PID 1, or [OpenRC](https://github.com/OpenRC/openrc)
-  (built with `--features openrc`)
+  (built with `--no-default-features --features openrc`)
 - a virtual terminal
 - a systemd initrd, to show the boot from the initrd as well as stage 2
 

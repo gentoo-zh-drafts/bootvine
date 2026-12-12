@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use bootvine::console_session::run_error::RunError;
 use bootvine_screen::boot_model::Phase;
+use bootvine_service_manager::console_session_error::ConsoleSessionError;
 use scripted_demos::scripted_boot::{Scenario, ScriptedFailure, Step, failing, play, step};
 
 const INITRD: &[Step] = &[
@@ -181,7 +181,7 @@ fn description(unit: &str) -> Option<&'static str> {
     Some(description)
 }
 
-fn main() -> Result<(), RunError> {
+fn main() -> Result<(), ConsoleSessionError> {
     ratatui::run(|terminal| {
         play(
             terminal,

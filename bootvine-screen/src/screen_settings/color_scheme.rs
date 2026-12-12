@@ -129,7 +129,6 @@ role_colors!(
     message,
     hint,
     checking,
-    rejected,
     backdrop,
 });
 
@@ -319,7 +318,6 @@ impl Default for PasswordColors<SemanticColor> {
             message: Emphasis,
             hint: Dim,
             checking: Muted,
-            rejected: Failed,
             backdrop: Line,
         }
     }

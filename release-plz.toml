@@ -24,7 +24,7 @@ git_tag_name = "v{{ version }}"
 git_release_name = "v{{ version }}"
 
 [[package]]
-name = "bootvine-openrc-link"
+name = "bootvine-openrc"
 changelog_update = false
 git_release_enable = false
 git_tag_enable = false
@@ -36,7 +36,13 @@ git_release_enable = false
 git_tag_enable = false
 
 [[package]]
-name = "bootvine-systemd-link"
+name = "bootvine-service-manager"
+changelog_update = false
+git_release_enable = false
+git_tag_enable = false
+
+[[package]]
+name = "bootvine-systemd"
 changelog_update = false
 git_release_enable = false
 git_tag_enable = false

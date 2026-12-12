@@ -9,11 +9,13 @@ use bootvine_screen::{
         BootChange, BootProgress, ConsolePrompt, ManagerVocabulary, Phase, RootRequest, RunRequest,
         Scope,
     },
-    init_system_install::{InitramfsGenerator, InitramfsSupport, PackagedFile},
     screen_components::{
         handover::{DisplayManager, ShellStart, StatusRelease},
         password_request::{PasswordAnswer, PasswordRequest, PromptAsker, PromptDeadline},
     },
+};
+use bootvine_service_manager::{
+    init_system_install::{HealthVerdict, InitramfsGenerator, InitramfsSupport, PackagedFile},
     service_manager::ServiceManager,
 };
 use futures::{Stream, StreamExt, TryStreamExt, stream};
@@ -97,6 +99,10 @@ impl ServiceManager for OpenrcLink {
         _running_version: &'static str,
     ) -> Result<Vec<OpenrcHealthFinding>, OpenrcInstallError> {
         Ok(openrc_install::health_findings())
+    }
+
+    fn health_verdict(finding: &OpenrcHealthFinding) -> HealthVerdict {
+        finding.verdict()
     }
 
     fn vocabulary(&self) -> ManagerVocabulary {

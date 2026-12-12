@@ -14,7 +14,10 @@ use std::{
     string::FromUtf8Error,
 };
 
-use bootvine_screen::init_system_install::{InitramfsGenerator, PackagedFile};
+use bootvine_service_manager::{
+    init_system_install::{InitramfsGenerator, PackagedFile},
+    install_error::InstallError,
+};
 
 pub use self::health_findings::SystemdHealthFinding;
 use self::{
@@ -101,6 +104,8 @@ pub enum SystemdInstallError {
     },
     #[error("reading this boot's journal: {0}")]
     Journal(#[from] JournalReadError),
+    #[error(transparent)]
+    InstallStep(#[from] InstallError),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

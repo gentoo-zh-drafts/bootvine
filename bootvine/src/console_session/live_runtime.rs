@@ -1,4 +1,4 @@
-use std::{future::Future, path::PathBuf, rc::Rc, time::Duration};
+use std::{future::Future, path::PathBuf, rc::Rc};
 
 use bootvine_screen::{
     boot_model::{BootJobs, ConsolePrompt, Phase, RootRequest, Scope},
@@ -7,15 +7,18 @@ use bootvine_screen::{
         boot_screen::BootScreen,
         console_claim::{ConsoleClaim, ConsoleMessage, Foreground, ForegroundOutcome, OwnConsole},
         handover::Handover,
-        password_request::{PasswordAnswer, PromptAsker, PromptDeadline},
+        password_request::PasswordAnswer,
         prompt::{Prompt, PromptMessage},
         screen_application::{BootWatch, Command, Message},
     },
     screen_settings::{color_scheme::ColorSettings, config_file::Timing},
+};
+use bootvine_service_manager::{
+    console_session_error::ConsoleSessionError, monotonic_clock::monotonic_now,
     service_manager::ServiceManager,
 };
 use futures::{
-    FutureExt, Stream, StreamExt,
+    Stream, StreamExt,
     stream::{self, select},
 };
 use rustix::stdio::stdin;
@@ -23,16 +26,16 @@ use tracing::{info, warn};
 
 use crate::console_session::{
     console_takeover::{HeldTerminal, KernelConsole, StdinTerminal, console_look, keep_raw_mode},
-    monotonic_clock::monotonic_now,
     origin_reading::read_boot_origin,
     resume_console::{BOOTVINE_TERMINAL_NUMBER, resume_marker_presence},
-    run_error::RunError,
-    screen_loop::{Performed, ScreenInputs, ScreenRuntime},
+    screen_loop::{Performed, ScreenInputs},
     stream_sources::{
         ConsoleContentWatch, console_overwrite_inputs, key_inputs, resume_marker_inputs,
         terminal_switch_inputs, termination_inputs,
     },
-    terminal_font_coverage::{probe_hosted_terminal_glyphs, probe_hosted_terminal_palette},
+    terminal_font_coverage::{
+        TerminalFontError, probe_hosted_terminal_glyphs, probe_hosted_terminal_palette,
+    },
 };
 
 enum ConsoleContents {
@@ -58,12 +61,34 @@ pub struct StartedScreen<Manager: ServiceManager> {
     pub model: BootWatch,
 }
 
+type ManagerMessages<Manager> = Result<Vec<Message>, <Manager as ServiceManager>::ManagerError>;
+
+#[cfg_attr(not(feature = "fontconfig"), must_use)]
+pub fn hosted_console_look() -> Result<ConsoleLook, TerminalFontError> {
+    let stdin_terminal = StdinTerminal::try_from(stdin())
+        .expect("naming the terminal on stdin fails only when there is none");
+    Ok(match stdin_terminal {
+        #[cfg(feature = "fontconfig")]
+        StdinTerminal::OtherTerminal => ConsoleLook {
+            glyph_table: Rc::new(probe_hosted_terminal_glyphs()?),
+            console_palette: probe_hosted_terminal_palette(),
+        },
+        #[cfg(not(feature = "fontconfig"))]
+        StdinTerminal::OtherTerminal => ConsoleLook {
+            glyph_table: Rc::new(probe_hosted_terminal_glyphs()),
+            console_palette: probe_hosted_terminal_palette(),
+        },
+        StdinTerminal::VirtualConsole(_) | StdinTerminal::NotATerminal => ConsoleLook::default(),
+    })
+}
+
 pub struct LiveSettings {
     pub scope: Scope,
     pub phase: Phase,
     pub target: RootRequest,
     pub colors: ColorSettings,
     pub timing: Timing,
+    pub hosted_look: ConsoleLook,
 }
 
 pub struct LiveRuntime<Manager: ServiceManager> {
@@ -100,10 +125,7 @@ enum ManagerRequest {
 async fn ask_manager<Manager: ServiceManager>(
     service_manager: Manager,
     request: ManagerRequest,
-) -> Result<Vec<Message>, RunError>
-where
-    Manager::ManagerError: Into<RunError>,
-{
+) -> ManagerMessages<Manager> {
     Ok(vec![match request {
         ManagerRequest::AnswerPassword { file, answer } => {
             match service_manager.answer_password(answer).await {
@@ -118,34 +140,25 @@ where
             }
         }
         ManagerRequest::ShellStart => {
-            Message::ShellQueryAnswered(service_manager.shell_start().await.map_err(Into::into)?)
+            Message::ShellQueryAnswered(service_manager.shell_start().await?)
         }
-        ManagerRequest::DisplayManager => Message::DisplayManagerAnswered(
-            service_manager
-                .display_manager()
-                .await
-                .map_err(Into::into)?,
-        ),
+        ManagerRequest::DisplayManager => {
+            Message::DisplayManagerAnswered(service_manager.display_manager().await?)
+        }
     }])
 }
 
-impl<Manager: ServiceManager> LiveRuntime<Manager>
-where
-    Manager::ManagerError: Into<RunError>,
-{
+impl<Manager: ServiceManager> LiveRuntime<Manager> {
     pub fn start(
         service_manager: Manager,
         settings: LiveSettings,
-    ) -> Result<StartedScreen<Manager>, RunError> {
+    ) -> Result<StartedScreen<Manager>, Manager::ManagerError> {
         let stdin_terminal = StdinTerminal::try_from(stdin())
             .expect("naming the terminal on stdin fails only when there is none");
         let (kernel, held_terminal) = match settings.scope {
             Scope::System
                 if matches!(stdin_terminal, StdinTerminal::VirtualConsole(_))
-                    && service_manager
-                        .console_prompt()
-                        .map_err(Into::<RunError>::into)?
-                        == ConsolePrompt::Showing =>
+                    && service_manager.console_prompt()? == ConsolePrompt::Showing =>
             {
                 info!("a password prompt is already showing, staying behind it");
                 (KernelConsole::quiet(), HeldTerminal::StayingBehind)
@@ -153,21 +166,7 @@ where
             Scope::System => (KernelConsole::quiet(), HeldTerminal::take(stdin_terminal)),
             Scope::User => (KernelConsole::LeftAsIs, HeldTerminal::take(stdin_terminal)),
         };
-        let hosted_look = match stdin_terminal {
-            #[cfg(feature = "fontconfig")]
-            StdinTerminal::OtherTerminal => ConsoleLook {
-                glyph_table: Rc::new(probe_hosted_terminal_glyphs()?),
-                console_palette: probe_hosted_terminal_palette(),
-            },
-            #[cfg(not(feature = "fontconfig"))]
-            StdinTerminal::OtherTerminal => ConsoleLook {
-                glyph_table: Rc::new(probe_hosted_terminal_glyphs()),
-                console_palette: probe_hosted_terminal_palette(),
-            },
-            StdinTerminal::VirtualConsole(_) | StdinTerminal::NotATerminal => {
-                ConsoleLook::default()
-            }
-        };
+        let hosted_look = settings.hosted_look;
         let own_console = match (stdin_terminal, settings.scope) {
             (StdinTerminal::VirtualConsole(number), _) => OwnConsole::Virtual(number),
             (StdinTerminal::OtherTerminal, Scope::System) => {
@@ -226,14 +225,11 @@ impl<Manager: ServiceManager> Drop for LiveRuntime<Manager> {
     }
 }
 
-impl<Manager: ServiceManager> ScreenRuntime for LiveRuntime<Manager>
-where
-    Manager::ManagerError: Into<RunError>,
-{
-    fn perform(
+impl<Manager: ServiceManager> LiveRuntime<Manager> {
+    pub fn perform(
         &mut self,
         command: Command,
-    ) -> Performed<impl Future<Output = Result<Vec<Message>, RunError>> + use<Manager>> {
+    ) -> Performed<impl Future<Output = ManagerMessages<Manager>> + use<Manager>> {
         let ask = |request| ask_manager(self.service_manager.clone(), request);
         match command {
             Command::TakeForeground => {
@@ -284,34 +280,29 @@ where
         }
     }
 
-    fn inputs(
+    pub fn inputs(
         &self,
     ) -> Result<
         ScreenInputs<
-            impl Stream<Item = Result<Vec<Message>, RunError>> + use<Manager>,
+            impl Stream<Item = ManagerMessages<Manager>> + use<Manager>,
             impl Stream<Item = Message> + use<Manager>,
         >,
-        RunError,
+        ConsoleSessionError,
     > {
         let boot_batches = self
             .service_manager
             .boot_changes(self.phase, self.scope, self.target.clone())
-            .map(|batch| {
-                batch
-                    .map(|changes| vec![Message::Boot(changes)])
-                    .map_err(Into::into)
-            });
-        let key_batches = key_inputs()?.map(|batch| batch.map_err(RunError::from));
+            .map(|batch| batch.map(|changes| vec![Message::Boot(changes)]));
+        let key_batches = key_inputs()?
+            .map(|batch| batch.map_err(|error| ConsoleSessionError::from(error).into()));
         let system_batches = match self.scope {
             Scope::System => Some(select(
-                self.service_manager.password_requests().map(|listed| {
-                    Ok(vec![Message::PasswordRequestsListed(
-                        listed.map_err(Into::into)?,
-                    )])
-                }),
+                self.service_manager
+                    .password_requests()
+                    .map(|listed| Ok(vec![Message::PasswordRequestsListed(listed?)])),
                 self.service_manager.console_prompts().map(|prompt| {
                     Ok(vec![Message::Console(ConsoleMessage::PromptChanged(
-                        prompt.map_err(Into::into)?,
+                        prompt?,
                     ))])
                 }),
             )),
@@ -329,7 +320,11 @@ where
             stream::iter(terminal_switch_inputs()?).flatten(),
             stream::iter(resume_markers).flatten(),
         )
-        .map(|console_input| Ok(vec![console_input?]));
+        .map(|console_input| {
+            console_input
+                .map(|message| vec![message])
+                .map_err(|error| ConsoleSessionError::from(error).into())
+        });
         Ok(ScreenInputs {
             batches: select(
                 select(boot_batches, key_batches),
@@ -342,23 +337,15 @@ where
         })
     }
 
-    fn abandonment(
-        &self,
-        deadline: PromptDeadline,
-        asker: PromptAsker,
-    ) -> impl Future<Output = Result<(), RunError>> + use<Manager> {
-        self.service_manager
-            .password_abandoned(deadline, asker)
-            .map(|abandoned| abandoned.map_err(Into::into))
-    }
-
-    fn now(&self) -> Duration {
-        monotonic_now()
-    }
-
-    fn drawn(&mut self) {
-        if let ConsoleContents::Watched(watch) = &self.console_contents {
-            watch.forget_own_writes();
+    pub fn own_writes_forgetter(&self) -> impl FnMut() + use<Manager> {
+        let watched_contents = match &self.console_contents {
+            ConsoleContents::Watched(watch) => ConsoleContents::Watched(Rc::clone(watch)),
+            ConsoleContents::Unwatched => ConsoleContents::Unwatched,
+        };
+        move || {
+            if let ConsoleContents::Watched(watch) = &watched_contents {
+                watch.forget_own_writes();
+            }
         }
     }
 }

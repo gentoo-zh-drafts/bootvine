@@ -1,10 +1,16 @@
+#[cfg(not(feature = "fontconfig"))]
+use std::convert::Infallible;
 use std::env;
 
+#[cfg(feature = "fontconfig")]
+pub use fontconfig_probe::{
+    GlyphProbeError, GlyphProbeError as TerminalFontError, probe_hosted_terminal_glyphs,
+};
+#[cfg(not(feature = "fontconfig"))]
+pub type TerminalFontError = Infallible;
 use bootvine_screen::{
     boot_view::console_palette::ConsolePalette, screen_settings::font_glyphs::Glyphs,
 };
-#[cfg(feature = "fontconfig")]
-pub use fontconfig_probe::{GlyphProbeError, probe_hosted_terminal_glyphs};
 use tracing::info;
 
 const TERMINAL_FONT_VARIABLE: &str = "BOOTVINE_TERMINAL_FONT";

@@ -1,5 +1,5 @@
 [workspace]
-members = ["bootvine", "bootvine-openrc-link", "bootvine-screen", "bootvine-systemd-link", "scripted-demos"]
+members = ["bootvine", "bootvine-openrc", "bootvine-screen", "bootvine-service-manager", "bootvine-systemd", "scripted-demos"]
 resolver = "3"
 
 [workspace.lints.rust]

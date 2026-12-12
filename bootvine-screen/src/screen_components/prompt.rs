@@ -43,7 +43,6 @@ impl fmt::Debug for Passphrase {
 pub enum AnswerState {
     Typing,
     Sent,
-    Rejected,
 }
 
 pub struct AskedRequest {
@@ -65,7 +64,6 @@ pub enum PromptMessage {
     Abandoned(PathBuf),
     AnswerDelivered(PathBuf),
     AnswerUndelivered(PathBuf),
-    AnswerRejected(PathBuf),
 }
 
 pub enum PromptAction {
@@ -116,7 +114,6 @@ impl Component for Prompt {
             }
             PromptMessage::Abandoned(file) => self.abandon(&file),
             PromptMessage::AnswerDelivered(file) => self.mark_answer(&file, AnswerState::Sent),
-            PromptMessage::AnswerRejected(file) => self.mark_answer(&file, AnswerState::Rejected),
             PromptMessage::AnswerUndelivered(file) => {
                 self.mark_answer(&file, AnswerState::Typing);
             }

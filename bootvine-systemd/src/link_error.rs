@@ -3,6 +3,7 @@ use std::{
     io::{self, ErrorKind},
 };
 
+use bootvine_service_manager::console_session_error::ConsoleSessionError;
 use rustix::io::Errno;
 use tokio::time::error::Elapsed;
 use zbus::DBusError;
@@ -36,11 +37,19 @@ pub(crate) enum LinkFailure {
     PasswordAgent(#[from] PasswordAgentError),
     #[error("listening for SIGTERM: {0}")]
     TerminationSignal(io::Error),
+    #[error(transparent)]
+    ConsoleSession(#[from] ConsoleSessionError),
 }
 
 #[derive(Debug, thiserror::Error)]
 #[error(transparent)]
 pub struct LinkError(#[from] LinkFailure);
+
+impl From<ConsoleSessionError> for LinkError {
+    fn from(console_session_error: ConsoleSessionError) -> Self {
+        Self(LinkFailure::from(console_session_error))
+    }
+}
 
 impl From<zbus::Error> for LinkFailure {
     fn from(error: zbus::Error) -> Self {

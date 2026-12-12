@@ -36,7 +36,7 @@ steps:
     environment: *nix_config
     commands:
       - nix develop --quiet .#ci --command nu tasks/nix-built-paths.nu import-exported-paths
-      - nix build --quiet --print-build-logs .#checks.x86_64-linux.lint-clippy
+      - nix build --quiet --print-build-logs .#checks.x86_64-linux.lint-clippy .#checks.x86_64-linux.lint-clippy-openrc
 
   - name: upload-builds-to-cachix
     image: nixos/nix:latest

@@ -46,26 +46,24 @@ pub enum HealthVerdict {
     Unhealthy,
 }
 
-pub trait HealthAssessment {
-    fn verdict(&self) -> HealthVerdict;
-    fn write_statement(&self, formatter: &mut Formatter<'_>) -> fmt::Result;
-    fn write_remedy(&self, formatter: &mut Formatter<'_>) -> fmt::Result;
-
-    fn write_report(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        let verdict = self.verdict();
-        let mark = match verdict {
-            HealthVerdict::Healthy => "✓",
-            HealthVerdict::Advice => "•",
-            HealthVerdict::Unhealthy => "✗",
-        };
-        write!(formatter, "{mark} ")?;
-        self.write_statement(formatter)?;
-        match verdict {
-            HealthVerdict::Healthy => Ok(()),
-            HealthVerdict::Advice | HealthVerdict::Unhealthy => {
-                write!(formatter, "\n    → ")?;
-                self.write_remedy(formatter)
-            }
+pub fn write_health_report<'formatter>(
+    formatter: &mut Formatter<'formatter>,
+    verdict: HealthVerdict,
+    write_statement: impl FnOnce(&mut Formatter<'formatter>) -> fmt::Result,
+    write_remedy: impl FnOnce(&mut Formatter<'formatter>) -> fmt::Result,
+) -> fmt::Result {
+    let mark = match verdict {
+        HealthVerdict::Healthy => "✓",
+        HealthVerdict::Advice => "•",
+        HealthVerdict::Unhealthy => "✗",
+    };
+    write!(formatter, "{mark} ")?;
+    write_statement(formatter)?;
+    match verdict {
+        HealthVerdict::Healthy => Ok(()),
+        HealthVerdict::Advice | HealthVerdict::Unhealthy => {
+            write!(formatter, "\n    → ")?;
+            write_remedy(formatter)
         }
     }
 }

@@ -9,11 +9,13 @@ use bootvine_screen::{
         ActiveState, BootChange, BootProgress, ConsolePrompt, JobKind, ManagerVocabulary, Phase,
         RootRequest, RunRequest, Scope,
     },
-    init_system_install::{InitramfsGenerator, InitramfsSupport, PackagedFile},
     screen_components::{
         handover::{DisplayManager, ShellStart, StatusRelease},
         password_request::{PasswordAnswer, PasswordRequest, PromptAsker, PromptDeadline},
     },
+};
+use bootvine_service_manager::{
+    init_system_install::{HealthVerdict, InitramfsGenerator, InitramfsSupport, PackagedFile},
     service_manager::ServiceManager,
 };
 use futures::{FutureExt, Stream, StreamExt, stream};
@@ -111,6 +113,10 @@ impl ServiceManager for SystemdLink {
         running_version: &'static str,
     ) -> Result<Vec<SystemdHealthFinding>, SystemdInstallError> {
         systemd_install::health_findings(running_version)
+    }
+
+    fn health_verdict(finding: &SystemdHealthFinding) -> HealthVerdict {
+        finding.verdict()
     }
 
     fn vocabulary(&self) -> ManagerVocabulary {

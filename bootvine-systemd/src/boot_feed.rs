@@ -11,6 +11,7 @@ use bootvine_screen::boot_model::{
     ActiveState, Activity, BootChange, BootProgress, FailureCause, JobKind, JobResult,
     JournalExcerpt, Phase, RootRequest, Scope, UnitDescription, UnitFacts, UnitTimeouts,
 };
+use bootvine_service_manager::monotonic_clock::monotonic_now;
 use futures::{FutureExt, Stream, StreamExt, future::select, stream, stream::FuturesUnordered};
 use rustix::io::Errno;
 use tokio::{
@@ -26,7 +27,6 @@ use crate::{
     failure_reason::FailureReason,
     journal_tail::settled_unit_messages,
     link_error::{LinkError, LinkFailure},
-    monotonic_clock::monotonic_now,
     switch_root::Sysroot,
     systemd_bus::{
         BusConnection, FetchedUnit, JobListing, Signal, SignalBatch, StatusOutput, UnitLookup,

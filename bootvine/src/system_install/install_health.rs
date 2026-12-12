@@ -1,36 +1,23 @@
 use std::{
     env,
     fmt::{self, Display, Formatter},
-    io::{self, ErrorKind},
+    io::ErrorKind,
     os::unix::process::CommandExt,
     path::Path,
     process::Command,
 };
 
-use bootvine_screen::{
-    init_system_install::{HealthAssessment, HealthVerdict},
+use bootvine_service_manager::{
+    init_system_install::{HealthVerdict, write_health_report},
+    install_error::InstallError,
     service_manager::ServiceManager,
 };
 use rustix::process::geteuid;
 
-use crate::{
-    config_reading::{ConfigError, read_config_with_theme},
-    system_install::{
-        install_error::InstallError,
-        install_files::{InstalledManager, running_manager},
-    },
-};
+use crate::config_reading::{ConfigError, read_config_with_theme};
 
 const CONFIG_PATH: &str = "/etc/bootvine.toml";
 const RUNNING_VERSION: &str = env!("CARGO_PKG_VERSION");
-
-#[derive(Debug, thiserror::Error)]
-pub enum HealthError {
-    #[error(transparent)]
-    Install(#[from] InstallError),
-    #[error("cannot rerun as root with sudo: {0}")]
-    Elevation(io::Error),
-}
 
 pub enum OverallHealth {
     Healthy,
@@ -43,7 +30,7 @@ enum ConfigFileHealth {
     Invalid { config_error: ConfigError },
 }
 
-impl HealthAssessment for ConfigFileHealth {
+impl ConfigFileHealth {
     fn verdict(&self) -> HealthVerdict {
         match self {
             Self::Valid | Self::Missing => HealthVerdict::Healthy,
@@ -59,7 +46,7 @@ impl HealthAssessment for ConfigFileHealth {
         }
     }
 
-    fn write_remedy(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+    fn write_remedy(formatter: &mut Formatter<'_>) -> fmt::Result {
         write!(
             formatter,
             "fix the file; `bootvine defaults` prints every key with its default"
@@ -69,7 +56,12 @@ impl HealthAssessment for ConfigFileHealth {
 
 impl Display for ConfigFileHealth {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        self.write_report(formatter)
+        write_health_report(
+            formatter,
+            self.verdict(),
+            |formatter| self.write_statement(formatter),
+            Self::write_remedy,
+        )
     }
 }
 
@@ -83,8 +75,8 @@ fn config_file_health() -> ConfigFileHealth {
     }
 }
 
-fn rerun_as_root() -> HealthError {
-    HealthError::Elevation(match env::current_exe() {
+fn rerun_as_root() -> InstallError {
+    InstallError::SudoSpawn(match env::current_exe() {
         Ok(running_binary) => Command::new("sudo")
             .arg(running_binary)
             .args(env::args_os().skip(1))
@@ -93,15 +85,13 @@ fn rerun_as_root() -> HealthError {
     })
 }
 
-fn health_with<Manager: ServiceManager>(
+pub fn report_health<Manager: ServiceManager>(
     service_manager: &Manager,
-) -> Result<OverallHealth, HealthError>
-where
-    InstallError: From<Manager::InstallError>,
-{
-    let manager_findings = service_manager
-        .health_findings(RUNNING_VERSION)
-        .map_err(InstallError::from)?;
+) -> Result<OverallHealth, Manager::InstallError> {
+    if !geteuid().is_root() {
+        return Err(rerun_as_root().into());
+    }
+    let manager_findings = service_manager.health_findings(RUNNING_VERSION)?;
     let config_health = config_file_health();
     manager_findings
         .iter()
@@ -109,7 +99,7 @@ where
     println!("{config_health}");
     let unhealthy = manager_findings
         .iter()
-        .map(HealthAssessment::verdict)
+        .map(Manager::health_verdict)
         .chain([config_health.verdict()])
         .any(|verdict| verdict == HealthVerdict::Unhealthy);
     Ok(if unhealthy {
@@ -117,16 +107,4 @@ where
     } else {
         OverallHealth::Healthy
     })
-}
-
-pub fn report_health() -> Result<OverallHealth, HealthError> {
-    if !geteuid().is_root() {
-        return Err(rerun_as_root());
-    }
-    match running_manager() {
-        #[cfg(feature = "systemd")]
-        InstalledManager::Systemd(service_manager) => health_with(&service_manager),
-        #[cfg(feature = "openrc")]
-        InstalledManager::Openrc(service_manager) => health_with(&service_manager),
-    }
 }

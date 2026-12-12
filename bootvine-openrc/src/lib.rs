@@ -2,7 +2,6 @@
 
 mod boot_feed;
 mod dependency_tree;
-mod monotonic_clock;
 mod openrc_error;
 mod openrc_install;
 mod openrc_link;

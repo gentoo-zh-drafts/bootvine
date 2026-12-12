@@ -6,7 +6,8 @@
 | --- | --- |
 | `bootvine/` | the published crate: the `bootvine` binary and the unit and initramfs files it installs |
 | `bootvine-screen/` | the screen as data and pure functions |
-| `bootvine-systemd-link/`, `bootvine-openrc-link/` | the systemd and OpenRC sides |
+| `bootvine-service-manager/` | the `ServiceManager` trait the init crates implement, with the types and errors it shares |
+| `bootvine-systemd/`, `bootvine-openrc/` | the systemd and OpenRC sides |
 | `scripted-demos/` | the scripted demos and the VHS tapes that record them |
 | `vm-tests/` | the VM checks: `nixos/` with sample machines, the flows that run on them and shared features and helpers, and `distributions/` for other distributions |
 | `tasks/` | repository tasks as Nushell scripts, run from the dev shell with `nu tasks/<file>.nu <task>` |
@@ -20,13 +21,15 @@ Work inside the dev shell (`direnv allow` once, with
 [jj](https://github.com/jj-vcs/jj), not the `git` CLI.
 
 `cargo build` and `cargo test` act on every crate. `bootvine` builds for
-systemd by default; add `--features openrc` for both, or
-`--no-default-features --features openrc` for OpenRC alone.
+systemd by default, or for OpenRC with `--no-default-features --features openrc`.
+The service manager is chosen at compile time, so the two features exclude each
+other; lint both builds before committing.
 
 ## Before committing
 
 ```sh
 cargo clippy --workspace --all-targets
+cargo clippy -p bootvine --all-targets --no-default-features --features openrc
 ast-grep scan --error
 cargo fmt --all
 nu tasks/release-tasks.nu check-commit-messages origin/main..HEAD
@@ -98,8 +101,8 @@ clash with [QEMU](https://www.qemu.org).
 ### Checks on other distributions
 
 The checks in `vm-tests/distributions/` boot a distribution image in QEMU and
-read a report from the serial console. They use `bootvine-static`, since those images
-have no Nix store. To update one, change the release and hash of the image at
+read a report from the serial console. They use `bootvine-static-systemd` or
+`bootvine-static-openrc`, since those images have no Nix store. To update one, change the release and hash of the image at
 the top of its `check.nix`; `nix build` prints the new hash after a mismatch.
 
 ## Repository tasks

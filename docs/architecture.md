@@ -441,16 +441,17 @@ messages. An error in a stream ends the loop, which returns it.
 A command's result comes back as a message, such as `AskShellStarting`
 answered by `ShellQueryAnswered`.
 
-### Four crates
+### Five crates
 
 | Crate | Holds | Depends on |
 | --- | --- | --- |
-| `bootvine-screen` | the components and their views: `Component`, `Viewed`, `BootWatch`, `Message`, `Command`, `Subscription`; settings parsing; the `ServiceManager` trait | ratatui's core and widgets, serde, petgraph, `futures-core` and other pure libraries |
-| `bootvine-systemd-link` | `SystemdLink`: the job feed over the private socket, journal lines, the password agent, status output and the systemd vocabulary | `bootvine-screen`, zbus, sdjournal, tokio, rustix |
-| `bootvine-openrc-link` | `OpenrcLink`: service state from `/run/openrc`, the dependency cache and the OpenRC vocabulary | `bootvine-screen`, inotify, rustix |
-| `bootvine` | the live runtime, the console (virtual terminal, `/dev/vcs12`, printk, font, resume console), the screen loop, install and `main` | the screen crate and whichever link crates its features enable |
+| `bootvine-screen` | the components and their views: `Component`, `Viewed`, `BootWatch`, `Message`, `Command`, `Subscription`; settings parsing | ratatui's core and widgets, serde, petgraph, `futures-core` and other pure libraries |
+| `bootvine-service-manager` | the `ServiceManager` trait, the install and health types it uses, `ConsoleSessionError`, `InstallError` and the monotonic clock | `bootvine-screen`, `futures-core`, rustix |
+| `bootvine-systemd` | `SystemdLink`: the job feed over the private socket, journal lines, the password agent, status output and the systemd vocabulary | `bootvine-service-manager`, `bootvine-screen`, zbus, sdjournal, tokio, rustix |
+| `bootvine-openrc` | `OpenrcLink`: service state from `/run/openrc`, the dependency cache and the OpenRC vocabulary | `bootvine-service-manager`, `bootvine-screen`, inotify, rustix |
+| `bootvine` | the live runtime, the console (virtual terminal, `/dev/vcs12`, printk, font, resume console), the screen loop, install and the command line, all generic over `ServiceManager`; `main` picks the implementation | the screen and trait crates, and the one init crate its `systemd` or `openrc` feature enables |
 
-Each link crate exports its link struct, its error type and its vocabulary;
+Each init crate exports its link struct, its error type and its vocabulary;
 everything else is private, and `#![deny(unreachable_pub)]` keeps it so.
 
 The compiler keeps this shape:
@@ -472,8 +473,12 @@ The compiler keeps this shape:
 
 ### Service managers
 
-One trait, `ServiceManager` in `bootvine-screen`, is everything the runtime
-asks of an init system. Each link crate implements it directly:
+One trait, `ServiceManager` in `bootvine-service-manager`, is everything the
+runtime asks of an init system. Each init crate implements it directly, and
+`bootvine`'s `main` is the only place that names one: the `systemd` and
+`openrc` features exclude each other. An init crate's error types absorb the
+shared `ConsoleSessionError` and `InstallError` through `From`, so the generic
+code in `bootvine` returns `Manager::ManagerError` or `Manager::InstallError`:
 
 - **Streams** for what flows in: boot changes, password requests, console
   prompts by other programs.

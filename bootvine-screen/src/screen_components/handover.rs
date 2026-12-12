@@ -31,7 +31,6 @@ pub enum Handover {
 #[derive(Debug)]
 pub enum HandoverMessage {
     DeadlinePassed,
-    BootSourceEnded,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,10 +57,6 @@ impl Component for Handover {
 
     fn update(&mut self, message: HandoverMessage, now: Duration) -> Vec<Command> {
         match message {
-            HandoverMessage::BootSourceEnded => {
-                *self = Self::Ended(WatchEnding::BootCompleted);
-                Vec::new()
-            }
             HandoverMessage::DeadlinePassed => self.deadline_passed(now),
         }
     }

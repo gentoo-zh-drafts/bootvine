@@ -15,6 +15,7 @@ use bootvine_screen::{
         PasswordAnswer, PasswordRequest, PromptAsker, PromptDeadline, RequestHint, TypingDisplay,
     },
 };
+use bootvine_service_manager::monotonic_clock::monotonic_now;
 use futures::{
     Stream, StreamExt, TryStreamExt,
     future::{ready, select},
@@ -33,7 +34,6 @@ use zeroize::Zeroizing;
 
 use crate::{
     descriptor_streams::{DirectoryWatch, directory_changes},
-    monotonic_clock::monotonic_now,
     stable_descriptor_registration::register_descriptor,
 };
 

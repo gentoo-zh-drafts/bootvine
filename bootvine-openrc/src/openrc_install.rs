@@ -5,8 +5,9 @@ use std::{
     process::{Command, ExitStatus},
 };
 
-use bootvine_screen::init_system_install::{
-    HealthAssessment, HealthVerdict, INSTALL_GUIDE, PackagedFile,
+use bootvine_service_manager::{
+    init_system_install::{HealthVerdict, INSTALL_GUIDE, PackagedFile, write_health_report},
+    install_error::InstallError,
 };
 
 pub(crate) const PACKAGED_BINARY_PATH: &str = "/usr/bin/bootvine";
@@ -22,6 +23,8 @@ pub enum OpenrcInstallError {
     Spawn(io::Error),
     #[error("rc-update failed: {0}")]
     Failed(ExitStatus),
+    #[error(transparent)]
+    InstallStep(#[from] InstallError),
 }
 
 pub enum FilePresence {
@@ -86,8 +89,8 @@ pub(crate) fn health_findings() -> Vec<OpenrcHealthFinding> {
     ]
 }
 
-impl HealthAssessment for OpenrcHealthFinding {
-    fn verdict(&self) -> HealthVerdict {
+impl OpenrcHealthFinding {
+    pub(crate) fn verdict(&self) -> HealthVerdict {
         match self {
             Self::Script(FilePresence::Present) | Self::Runlevel(FilePresence::Present) => {
                 HealthVerdict::Healthy
@@ -132,6 +135,11 @@ impl HealthAssessment for OpenrcHealthFinding {
 
 impl fmt::Display for OpenrcHealthFinding {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        self.write_report(formatter)
+        write_health_report(
+            formatter,
+            self.verdict(),
+            |formatter| self.write_statement(formatter),
+            |formatter| self.write_remedy(formatter),
+        )
     }
 }

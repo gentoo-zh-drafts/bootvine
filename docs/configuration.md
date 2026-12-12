@@ -80,7 +80,6 @@ frame = "highlight"
 message = "emphasis"
 hint = "dim"
 checking = "muted"
-rejected = "failed"
 backdrop = "line"
 
 [palette]

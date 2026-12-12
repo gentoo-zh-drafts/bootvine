@@ -130,9 +130,10 @@ dependencies = [
 name = "bootvine"
 version = "0.4.0"
 dependencies = [
- "bootvine-openrc-link",
+ "bootvine-openrc",
  "bootvine-screen",
- "bootvine-systemd-link",
+ "bootvine-service-manager",
+ "bootvine-systemd",
  "clap",
  "crossterm 0.29.0",
  "dlib",
@@ -152,10 +153,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "bootvine-openrc-link"
+name = "bootvine-openrc"
 version = "0.3.0"
 dependencies = [
  "bootvine-screen",
+ "bootvine-service-manager",
  "futures",
  "inotify",
  "rustix 1.1.5",
@@ -184,10 +186,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "bootvine-systemd-link"
+name = "bootvine-service-manager"
+version = "0.4.0"
+dependencies = [
+ "bootvine-screen",
+ "futures-core",
+ "rustix 1.1.5",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "bootvine-systemd"
 version = "0.3.0"
 dependencies = [
  "bootvine-screen",
+ "bootvine-service-manager",
  "futures",
  "rust-ini",
  "rustix 1.1.5",
@@ -1740,7 +1753,8 @@ version = "0.1.0"
 dependencies = [
  "bootvine",
  "bootvine-screen",
- "bootvine-systemd-link",
+ "bootvine-service-manager",
+ "bootvine-systemd",
  "futures",
  "ratatui",
  "tokio",

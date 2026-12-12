@@ -17,6 +17,7 @@ use bootvine_screen::screen_components::{
     prompt::PromptMessage,
     screen_application::{BootWatch, Command, Message, ScreenView, Subscription},
 };
+use bootvine_service_manager::console_session_error::ConsoleSessionError;
 use crossterm::{
     cursor::{MoveTo, Show},
     execute,
@@ -33,7 +34,7 @@ use ratatui::{
 };
 use tokio::time::sleep;
 
-use crate::console_session::{run_error::RunError, stream_sources::FRAME_INTERVAL};
+use crate::console_session::stream_sources::FRAME_INTERVAL;
 
 const INPUT_BATCH: usize = 64;
 const ROWS_LEFT_FOR_SHELL: u16 = 8;
@@ -46,29 +47,6 @@ pub enum Performed<Finishing> {
 pub struct ScreenInputs<Batches, Messages> {
     pub batches: Batches,
     pub messages: Messages,
-}
-
-pub trait ScreenRuntime {
-    fn perform(
-        &mut self,
-        command: Command,
-    ) -> Performed<impl Future<Output = Result<Vec<Message>, RunError>> + use<Self>>;
-    fn inputs(
-        &self,
-    ) -> Result<
-        ScreenInputs<
-            impl Stream<Item = Result<Vec<Message>, RunError>> + use<Self>,
-            impl Stream<Item = Message> + use<Self>,
-        >,
-        RunError,
-    >;
-    fn abandonment(
-        &self,
-        deadline: PromptDeadline,
-        asker: PromptAsker,
-    ) -> impl Future<Output = Result<(), RunError>> + use<Self>;
-    fn now(&self) -> Duration;
-    fn drawn(&mut self) {}
 }
 
 #[derive(PartialEq, Eq)]
@@ -153,10 +131,10 @@ enum WatchContinuation {
     Ended,
 }
 
-fn deliver_messages<Runtime: ScreenRuntime, Finishing>(
+fn deliver_messages<Finishing>(
     model: &mut BootWatch,
-    runtime: &mut Runtime,
-    perform: &impl Fn(&mut Runtime, Command) -> Performed<Finishing>,
+    perform: &mut impl FnMut(Command) -> Performed<Finishing>,
+    clock: &impl Fn() -> Duration,
     pending_commands: &FuturesUnordered<Finishing>,
     messages: Vec<Message>,
 ) -> WatchContinuation {
@@ -167,9 +145,9 @@ fn deliver_messages<Runtime: ScreenRuntime, Finishing>(
         .into_iter()
         .try_fold(Vec::new(), |mut follow_ups, message| {
             model
-                .update(message, runtime.now())
+                .update(message, clock())
                 .into_iter()
-                .for_each(|command| match perform(runtime, command) {
+                .for_each(|command| match perform(command) {
                     Performed::Now(answers) => follow_ups.extend(answers),
                     Performed::Later(finishing) => pending_commands.push(finishing),
                 });
@@ -183,20 +161,30 @@ fn deliver_messages<Runtime: ScreenRuntime, Finishing>(
     match followed_up {
         ControlFlow::Break(()) => WatchContinuation::Ended,
         ControlFlow::Continue(follow_ups) => {
-            deliver_messages(model, runtime, perform, pending_commands, follow_ups)
+            deliver_messages(model, perform, clock, pending_commands, follow_ups)
         }
     }
 }
 
-pub async fn run_screen<Runtime: ScreenRuntime, Console: Backend>(
+pub async fn run_screen<Failure, Finishing, Abandoning, Console: Backend>(
     model: &mut BootWatch,
-    runtime: &mut Runtime,
+    inputs: ScreenInputs<
+        impl Stream<Item = Result<Vec<Message>, Failure>>,
+        impl Stream<Item = Message>,
+    >,
+    mut perform: impl FnMut(Command) -> Performed<Finishing>,
+    abandonment: impl Fn(PromptDeadline, PromptAsker) -> Abandoning,
+    clock: impl Fn() -> Duration,
+    mut drawn: impl FnMut(),
     terminal: &mut Terminal<Console>,
-) -> Result<(), RunError>
+) -> Result<(), Failure>
 where
-    RunError: From<Console::Error>,
+    Failure: From<ConsoleSessionError>,
+    Finishing: Future<Output = Result<Vec<Message>, Failure>>,
+    Abandoning: Future<Output = Result<(), Failure>>,
+    ConsoleSessionError: From<Console::Error>,
 {
-    let ScreenInputs { batches, messages } = runtime.inputs()?;
+    let ScreenInputs { batches, messages } = inputs;
     let mut batches = pin!(batches.fuse());
     let mut messages = pin!(messages.fuse());
     let mut pending_commands = FuturesUnordered::new();
@@ -212,13 +200,13 @@ where
                 deadline, asker, ..
             } = &watched_request
             {
-                abandonments.push(runtime.abandonment(*deadline, *asker));
+                abandonments.push(abandonment(*deadline, *asker));
             }
         }
-        let mut wakeup = pin!(next_wakeup(&wanted, runtime.now()));
-        let arrived = poll_fn(|context| -> Poll<Result<Vec<Message>, RunError>> {
+        let mut wakeup = pin!(next_wakeup(&wanted, clock()));
+        let arrived = poll_fn(|context| -> Poll<Result<Vec<Message>, Failure>> {
             let mut arrived = Vec::new();
-            let mut deliver = |batch: Result<Vec<Message>, RunError>| -> Result<(), RunError> {
+            let mut deliver = |batch: Result<Vec<Message>, Failure>| -> Result<(), Failure> {
                 arrived.extend(batch?);
                 Ok(())
             };
@@ -226,7 +214,7 @@ where
                 ready_items(&mut pending_commands, context).try_for_each(&mut deliver);
             let delivered = commands_delivered
                 .and_then(|()| ready_items(&mut batches, context).try_for_each(&mut deliver));
-            let abandoned: Result<Vec<()>, RunError> =
+            let abandoned: Result<Vec<()>, Failure> =
                 ready_items(&mut abandonments, context).collect();
             let abandoned = match delivered.and(abandoned) {
                 Err(error) => return Poll::Ready(Err(error)),
@@ -248,31 +236,26 @@ where
             }
         })
         .await?;
-        let continuation = deliver_messages(
-            model,
-            runtime,
-            &Runtime::perform,
-            &pending_commands,
-            arrived,
-        );
+        let continuation =
+            deliver_messages(model, &mut perform, &clock, &pending_commands, arrived);
         match continuation {
             WatchContinuation::Continues => {
-                draw_screen(model, runtime, terminal)?;
+                draw_screen(model, clock(), &mut drawn, terminal)?;
             }
             WatchContinuation::Ended => return Ok(()),
         }
     }
 }
 
-fn draw_screen<Runtime: ScreenRuntime, Console: Backend>(
+fn draw_screen<Console: Backend>(
     model: &mut BootWatch,
-    runtime: &mut Runtime,
+    now: Duration,
+    drawn: &mut impl FnMut(),
     terminal: &mut Terminal<Console>,
-) -> Result<(), RunError>
+) -> Result<(), ConsoleSessionError>
 where
-    RunError: From<Console::Error>,
+    ConsoleSessionError: From<Console::Error>,
 {
-    let now = runtime.now();
     let refresh = model.console_claim.pending_refresh;
     let palette = model.console_claim.console_look.console_palette;
     let ScreenView::Boot(boot_view) = model.view(now) else {
@@ -286,7 +269,7 @@ where
         let painted = completed.buffer.clone();
         overwrite_every_cell(terminal.backend_mut(), &painted)?;
     }
-    runtime.drawn();
+    drawn();
     let _ = model.update(Message::Console(ConsoleMessage::Drawn), now);
     Ok(())
 }

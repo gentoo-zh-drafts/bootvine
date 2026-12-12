@@ -14,5 +14,13 @@
           cargoClippyExtraArgs = "--workspace --all-targets -- --deny warnings";
         }
       );
+      checks.lint-clippy-openrc = craneLib.cargoClippy (
+        craneSourceArgs
+        // {
+          pname = "bootvine-openrc";
+          cargoArtifacts = config.packages.bootvine-dependencies;
+          cargoClippyExtraArgs = "-p bootvine --all-targets --no-default-features --features openrc -- --deny warnings";
+        }
+      );
     };
 }

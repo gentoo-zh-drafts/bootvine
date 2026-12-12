@@ -6,24 +6,28 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use futures_core::Stream;
-
-use crate::{
+use bootvine_screen::{
     boot_model::{
         BootChange, BootProgress, ConsolePrompt, ManagerVocabulary, Phase, RootRequest, RunRequest,
         Scope,
     },
-    init_system_install::{HealthAssessment, InitramfsGenerator, InitramfsSupport, PackagedFile},
     screen_components::{
         handover::{DisplayManager, ShellStart, StatusRelease},
         password_request::{PasswordAnswer, PasswordRequest, PromptAsker, PromptDeadline},
     },
 };
+use futures_core::Stream;
+
+use crate::{
+    console_session_error::ConsoleSessionError,
+    init_system_install::{HealthVerdict, InitramfsGenerator, InitramfsSupport, PackagedFile},
+    install_error::InstallError,
+};
 
 pub trait ServiceManager: Clone + 'static {
-    type ManagerError: Error + 'static;
-    type InstallError: Error + 'static;
-    type HealthFinding: HealthAssessment + Display;
+    type ManagerError: Error + From<ConsoleSessionError> + 'static;
+    type InstallError: Error + From<InstallError> + 'static;
+    type HealthFinding: Display;
 
     fn packaged_files(&self, prefix: &Path, binary_path: &str) -> Vec<PackagedFile>;
 
@@ -43,6 +47,8 @@ pub trait ServiceManager: Clone + 'static {
         &self,
         running_version: &'static str,
     ) -> Result<Vec<Self::HealthFinding>, Self::InstallError>;
+
+    fn health_verdict(finding: &Self::HealthFinding) -> HealthVerdict;
 
     fn vocabulary(&self) -> ManagerVocabulary;
 

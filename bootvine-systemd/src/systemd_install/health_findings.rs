@@ -3,9 +3,9 @@ use std::{
     path::PathBuf,
 };
 
-use bootvine_screen::init_system_install::{
-    HealthAssessment, HealthVerdict, INSTALL_GUIDE, ISSUE_TRACKER, InitramfsGenerator,
-    REBUILD_INITRAMFS,
+use bootvine_service_manager::init_system_install::{
+    HealthVerdict, INSTALL_GUIDE, ISSUE_TRACKER, InitramfsGenerator, REBUILD_INITRAMFS,
+    write_health_report,
 };
 
 pub use super::mkinitcpio_hooks::HookPlacement;
@@ -67,7 +67,7 @@ pub enum SystemdHealthFinding {
     InitramfsConsole(InitramfsConsole),
 }
 
-impl HealthAssessment for InitramfsHook {
+impl InitramfsHook {
     fn verdict(&self) -> HealthVerdict {
         match self {
             Self::DracutModuleInstalled | Self::MkinitcpioHooks(HookPlacement::AfterSystemd) => {
@@ -133,7 +133,7 @@ impl HealthAssessment for InitramfsHook {
     }
 }
 
-impl HealthAssessment for UnitFileFinding {
+impl UnitFileFinding {
     fn verdict(&self) -> HealthVerdict {
         match self.unit_file {
             UnitFileState::MatchingRunningVersion => HealthVerdict::Healthy,
@@ -177,7 +177,7 @@ impl HealthAssessment for UnitFileFinding {
     }
 }
 
-impl HealthAssessment for UnitEnabledFinding {
+impl UnitEnabledFinding {
     fn verdict(&self) -> HealthVerdict {
         match self.enablement {
             UnitEnablement::Enabled { .. } => HealthVerdict::Healthy,
@@ -201,7 +201,7 @@ impl HealthAssessment for UnitEnabledFinding {
     }
 }
 
-impl HealthAssessment for InitrdRunFinding {
+impl InitrdRunFinding {
     fn verdict(&self) -> HealthVerdict {
         match &self.initrd_run {
             InitrdRun::RanRunningVersion => HealthVerdict::Healthy,
@@ -256,7 +256,7 @@ impl HealthAssessment for InitrdRunFinding {
     }
 }
 
-impl HealthAssessment for InitramfsConsole {
+impl InitramfsConsole {
     fn verdict(&self) -> HealthVerdict {
         match self {
             Self::ConsoleUnitsOrdered => HealthVerdict::Healthy,
@@ -293,33 +293,47 @@ impl HealthAssessment for InitramfsConsole {
 }
 
 impl SystemdHealthFinding {
-    fn assessed(&self) -> &dyn HealthAssessment {
+    #[must_use]
+    pub fn verdict(&self) -> HealthVerdict {
         match self {
-            Self::InitramfsHook(initramfs_hook) => initramfs_hook,
-            Self::UnitFile(unit_file) => unit_file,
-            Self::UnitEnabled(unit_enabled) => unit_enabled,
-            Self::InitrdRun(initrd_run) => initrd_run,
-            Self::InitramfsConsole(initramfs_console) => initramfs_console,
+            Self::InitramfsHook(initramfs_hook) => initramfs_hook.verdict(),
+            Self::UnitFile(unit_file) => unit_file.verdict(),
+            Self::UnitEnabled(unit_enabled) => unit_enabled.verdict(),
+            Self::InitrdRun(initrd_run) => initrd_run.verdict(),
+            Self::InitramfsConsole(initramfs_console) => initramfs_console.verdict(),
         }
-    }
-}
-
-impl HealthAssessment for SystemdHealthFinding {
-    fn verdict(&self) -> HealthVerdict {
-        self.assessed().verdict()
     }
 
     fn write_statement(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        self.assessed().write_statement(formatter)
+        match self {
+            Self::InitramfsHook(initramfs_hook) => initramfs_hook.write_statement(formatter),
+            Self::UnitFile(unit_file) => unit_file.write_statement(formatter),
+            Self::UnitEnabled(unit_enabled) => unit_enabled.write_statement(formatter),
+            Self::InitrdRun(initrd_run) => initrd_run.write_statement(formatter),
+            Self::InitramfsConsole(initramfs_console) => {
+                initramfs_console.write_statement(formatter)
+            }
+        }
     }
 
     fn write_remedy(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        self.assessed().write_remedy(formatter)
+        match self {
+            Self::InitramfsHook(initramfs_hook) => initramfs_hook.write_remedy(formatter),
+            Self::UnitFile(unit_file) => unit_file.write_remedy(formatter),
+            Self::UnitEnabled(unit_enabled) => unit_enabled.write_remedy(formatter),
+            Self::InitrdRun(initrd_run) => initrd_run.write_remedy(formatter),
+            Self::InitramfsConsole(initramfs_console) => initramfs_console.write_remedy(formatter),
+        }
     }
 }
 
 impl fmt::Display for SystemdHealthFinding {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        self.write_report(formatter)
+        write_health_report(
+            formatter,
+            self.verdict(),
+            |formatter| self.write_statement(formatter),
+            |formatter| self.write_remedy(formatter),
+        )
     }
 }
