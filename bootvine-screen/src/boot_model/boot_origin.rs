@@ -9,8 +9,7 @@ const NIXOS_SYSTEM: &str = "nixos-system-";
 pub struct BootOrigin {
     pub host: String,
     pub system: OriginDetail,
-    pub generation: OriginDetail,
-    pub specialisation: OriginDetail,
+    pub generation: BootedGeneration,
     pub kernel: String,
 }
 
@@ -22,10 +21,19 @@ pub enum OriginDetail {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum SpecialisationDetail {
-    Known(String),
+pub enum BootedGeneration {
+    Known {
+        number: u32,
+        variant: GenerationVariant,
+    },
     #[default]
     Unknown,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum GenerationVariant {
+    Specialisation(String),
+    Base,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,16 +60,22 @@ impl BootOrigin {
             }],
             OriginDetail::Unknown => Vec::new(),
         };
-        let specialisation = match &self.specialisation {
-            OriginDetail::Known(special) => format!(" ({special})"),
-            OriginDetail::Unknown => String::new(),
-        };
         let generation = match &self.generation {
-            OriginDetail::Known(generation) => vec![OriginPart {
+            BootedGeneration::Known {
+                number,
+                variant: GenerationVariant::Base,
+            } => vec![OriginPart {
                 role: OriginRole::Generation,
-                text: format!("generation {generation}{specialisation}"),
+                text: format!("generation {number}"),
             }],
-            OriginDetail::Unknown => Vec::new(),
+            BootedGeneration::Known {
+                number,
+                variant: GenerationVariant::Specialisation(specialisation_name),
+            } => vec![OriginPart {
+                role: OriginRole::Generation,
+                text: format!("generation {number} ({specialisation_name})"),
+            }],
+            BootedGeneration::Unknown => Vec::new(),
         };
         once(OriginPart {
             role: OriginRole::Host,
@@ -102,28 +116,24 @@ pub fn pretty_name(os_release: &str) -> Option<String> {
         .map(|value| value.trim_matches('"').to_owned())
 }
 
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
 pub struct SystemLink {
-    pub generation: String,
-    pub specialisation: SpecialisationDetail,
+    pub generation: u32,
+    pub variant: GenerationVariant,
     pub target: PathBuf,
 }
 
 #[must_use]
-pub fn booted_generation(system_path: &Path, links: &[SystemLink]) -> Option<String> {
-    links
+pub fn booted_generation(system_path: &Path, system_links: &[SystemLink]) -> BootedGeneration {
+    system_links
         .iter()
-        .find(|link| link.target == system_path)
-        .map(|link| link.generation.clone())
-}
-
-#[must_use]
-pub fn specialisation_of(system_path: &Path, links: &[SystemLink]) -> Option<String> {
-    links
-        .iter()
-        .find(|link| link.target == system_path)
-        .and_then(|link| match &link.specialisation {
-            SpecialisationDetail::Known(name) => Some(name.clone()),
-            SpecialisationDetail::Unknown => None,
+        .filter(|system_link| system_link.target == system_path)
+        .max()
+        .map_or(BootedGeneration::Unknown, |system_link| {
+            BootedGeneration::Known {
+                number: system_link.generation,
+                variant: system_link.variant.clone(),
+            }
         })
 }
 
@@ -149,23 +159,64 @@ mod tests {
     #[test]
     fn the_generation_is_the_profile_link_to_the_booted_system() {
         let system = init_system(COMMAND_LINE).expect("init system");
-        let links = [
+        let system_links = [
             SystemLink {
-                generation: "2770".to_owned(),
-                specialisation: SpecialisationDetail::Unknown,
+                generation: 2770,
+                variant: GenerationVariant::Base,
                 target: "/nix/store/x43q-nixos-system-ryzen-26.11".into(),
             },
             SystemLink {
-                generation: "2771".to_owned(),
-                specialisation: SpecialisationDetail::Unknown,
+                generation: 2771,
+                variant: GenerationVariant::Base,
                 target: system.into(),
             },
         ];
         assert_eq!(
-            booted_generation(Path::new(system), &links),
-            Some("2771".to_owned())
+            booted_generation(Path::new(system), &system_links),
+            BootedGeneration::Known {
+                number: 2771,
+                variant: GenerationVariant::Base,
+            }
         );
-        assert_eq!(booted_generation(Path::new(system), &links[..1]), None);
+        assert_eq!(
+            booted_generation(Path::new(system), &system_links[..1]),
+            BootedGeneration::Unknown
+        );
+    }
+
+    #[test]
+    fn a_booted_specialisation_shows_next_to_its_newest_generation() {
+        let system = init_system(COMMAND_LINE).expect("init system");
+        let specialisation_link = |generation| SystemLink {
+            generation,
+            variant: GenerationVariant::Specialisation("performance".to_owned()),
+            target: system.into(),
+        };
+        let system_links = [
+            specialisation_link(2770),
+            specialisation_link(2771),
+            SystemLink {
+                generation: 2771,
+                variant: GenerationVariant::Base,
+                target: "/nix/store/x43q-nixos-system-ryzen-26.11".into(),
+            },
+        ];
+        let origin = BootOrigin {
+            host: "ryzen".to_owned(),
+            system: OriginDetail::Known("NixOS 26.11".to_owned()),
+            generation: booted_generation(Path::new(system), &system_links),
+            kernel: "Linux 7.2.9".to_owned(),
+        };
+        let part_texts: Vec<String> = origin.parts().into_iter().map(|part| part.text).collect();
+        assert_eq!(
+            part_texts,
+            [
+                "ryzen",
+                "NixOS 26.11",
+                "generation 2771 (performance)",
+                "Linux 7.2.9"
+            ]
+        );
     }
 
     #[test]
@@ -181,8 +232,7 @@ mod tests {
         let origin = BootOrigin {
             host: "ryzen".to_owned(),
             system: OriginDetail::Known("NixOS 26.11".to_owned()),
-            generation: OriginDetail::Unknown,
-            specialisation: OriginDetail::Unknown,
+            generation: BootedGeneration::Unknown,
             kernel: "Linux 7.2.9".to_owned(),
         };
         let part_texts: Vec<String> = origin.parts().into_iter().map(|part| part.text).collect();

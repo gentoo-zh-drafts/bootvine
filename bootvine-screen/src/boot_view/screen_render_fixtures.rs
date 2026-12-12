@@ -9,7 +9,7 @@ use ratatui_core::{
 use crate::{
     boot_model::{
         BootJobs, JobResult, Phase, Scope,
-        boot_origin::{BootOrigin, OriginDetail},
+        boot_origin::{BootOrigin, BootedGeneration, GenerationVariant, OriginDetail},
     },
     boot_test_fixtures::{queued_boot, running, waiting},
     boot_view::console_palette::{ConsoleLook, ConsolePalette},
@@ -148,8 +148,10 @@ pub(super) fn ryzen_origin() -> BootOrigin {
     BootOrigin {
         host: "ryzen".to_owned(),
         system: OriginDetail::Known("NixOS 26.11".to_owned()),
-        generation: OriginDetail::Known("2771".to_owned()),
-        specialisation: OriginDetail::Unknown,
+        generation: BootedGeneration::Known {
+            number: 2771,
+            variant: GenerationVariant::Base,
+        },
         kernel: "Linux 7.2.9".to_owned(),
     }
 }

@@ -6,13 +6,14 @@ use std::{
 };
 
 use bootvine_screen::boot_model::boot_origin::{
-    BootOrigin, OriginDetail, SpecialisationDetail, SystemLink, booted_generation, init_system,
-    nixos_version, pretty_name, specialisation_of,
+    BootOrigin, BootedGeneration, GenerationVariant, OriginDetail, SystemLink, booted_generation,
+    init_system, nixos_version, pretty_name,
 };
 use rustix::system::uname;
 
 const KERNEL_COMMAND_LINE: &str = "/proc/cmdline";
 const SYSTEM_PROFILES: &str = "/nix/var/nix/profiles";
+const SPECIALISATION_DIRECTORY: &str = "specialisation";
 const OS_RELEASES: [&str; 2] = ["/etc/os-release", "/usr/lib/os-release"];
 
 #[must_use]
@@ -38,10 +39,9 @@ pub fn read_boot_origin() -> BootOrigin {
                 })
                 .and_then(|release| pretty_name(&release))
         });
-    let generation =
-        system_path.and_then(|path| booted_generation(Path::new(path), &system_links()));
-    let specialisation =
-        system_path.and_then(|path| specialisation_of(Path::new(path), &system_links()));
+    let generation = system_path.map_or(BootedGeneration::Unknown, |path| {
+        booted_generation(Path::new(path), &system_links())
+    });
     BootOrigin {
         kernel: format!(
             "Linux {}",
@@ -52,8 +52,7 @@ pub fn read_boot_origin() -> BootOrigin {
         ),
         host,
         system: system.map_or(OriginDetail::Unknown, OriginDetail::Known),
-        generation: generation.map_or(OriginDetail::Unknown, OriginDetail::Known),
-        specialisation: specialisation.map_or(OriginDetail::Unknown, OriginDetail::Known),
+        generation,
     }
 }
 
@@ -72,34 +71,43 @@ fn system_links() -> Vec<SystemLink> {
             let generation = name
                 .strip_prefix("system-")?
                 .strip_suffix("-link")?
-                .to_owned();
-            Some((entry, generation))
-        })
-        .flat_map(|(entry, generation)| {
-            let link = SystemLink {
-                generation: generation.clone(),
-                specialisation: SpecialisationDetail::Unknown,
+                .parse()
+                .expect("nix numbers its system generations");
+            Some(SystemLink {
+                generation,
+                variant: GenerationVariant::Base,
                 target: read_link(entry.path()).expect("system generation links are symlinks"),
-            };
-
-            let specialisation_dir = entry.path().join("specialisation");
-            let specialisations = read_dir(specialisation_dir)
-                .into_iter()
-                .flatten()
-                .map(|special| special.expect("specialisations are readable"))
-                .map(|special| SystemLink {
-                    generation: generation.clone(),
-                    specialisation: SpecialisationDetail::Known(
-                        special
-                            .file_name()
-                            .into_string()
-                            .expect("specialisation names are UTF-8"),
-                    ),
-                    target: read_link(special.path()).expect("specialisation links are symlinks"),
-                });
-
-            let links: Vec<SystemLink> = once(link).chain(specialisations).collect();
-            links
+            })
+        })
+        .flat_map(|base_link| {
+            let specialisation_entries =
+                match read_dir(base_link.target.join(SPECIALISATION_DIRECTORY)) {
+                    Err(error) if error.kind() == ErrorKind::NotFound => None,
+                    listed => {
+                        Some(listed.expect("the specialisations of a generation are listable"))
+                    }
+                };
+            let generation = base_link.generation;
+            let specialisation_links =
+                specialisation_entries
+                    .into_iter()
+                    .flatten()
+                    .map(move |specialisation_entry| {
+                        let specialisation_entry = specialisation_entry
+                            .expect("entries of the specialisations are readable");
+                        SystemLink {
+                            generation,
+                            variant: GenerationVariant::Specialisation(
+                                specialisation_entry
+                                    .file_name()
+                                    .into_string()
+                                    .expect("specialisation names are UTF-8"),
+                            ),
+                            target: read_link(specialisation_entry.path())
+                                .expect("specialisation links are symlinks"),
+                        }
+                    });
+            once(base_link).chain(specialisation_links)
         })
         .collect()
 }
