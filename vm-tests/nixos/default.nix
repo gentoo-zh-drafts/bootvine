@@ -177,6 +177,12 @@ let
       group = "quick";
       checkModules = heldBoot;
     }
+    {
+      flow = "boot-specialisation";
+      machineName = "getty-login";
+      group = "quick";
+      checkModules = heldBoot;
+    }
   ];
 
   flowDescriptions = {
@@ -198,6 +204,7 @@ let
     restart-machine = "soft-reboot and reboot the machine";
     resume-hibernation = "hibernate the machine and resume it";
     play-demo = "play the scripted demo in kmscon";
+    boot-specialisation = "show the generation and the specialisation that was booted";
   };
 
   checkNameOf = pair: "${pair.flow}-on-${pair.machineName}";
