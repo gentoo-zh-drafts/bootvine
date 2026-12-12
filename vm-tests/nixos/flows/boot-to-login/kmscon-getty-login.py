@@ -28,6 +28,7 @@ print(journal)
 assert "handing the console over" in journal, "never handed the console over"
 assert foreground_terminal() != f"tty{BOOTVINE_TERMINAL}", "kmscon kept the console without a display manager"
 machine.wait_until_tty_matches("1", "login: ")
+assert_start_after_boot_skipped("systemctl start sysinit.target")
 
 machine.succeed("systemctl poweroff --no-block")
 wait_for_unit_state("sample-database", "deactivating", timeout_seconds=60)

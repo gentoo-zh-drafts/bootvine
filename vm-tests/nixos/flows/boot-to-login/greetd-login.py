@@ -64,10 +64,7 @@ machine.wait_until_succeeds("pgrep -u sample-user bash", timeout=30)
 
 foreground = foreground_terminal()
 assert foreground != f"tty{BOOTVINE_TERMINAL}", "bootvine kept the console after handing it over"
-machine.succeed("systemctl restart bootvine")
-wait_for_unit_state("bootvine", "inactive", timeout_seconds=10)
-assert "boot already finished" in bootvine_journal(), "a restart after boot did not stand down"
-assert foreground_terminal() == foreground, "a restart after boot took the console"
+assert_start_after_boot_skipped("systemctl restart bootvine")
 
 terminal_before_shutdown = foreground_terminal()
 wipe_terminal(terminal_before_shutdown)

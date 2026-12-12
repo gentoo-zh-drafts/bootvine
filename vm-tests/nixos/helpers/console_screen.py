@@ -145,6 +145,19 @@ def bootvine_journal():
     return machine.succeed(f"journalctl -b -o cat {BOOTVINE_ENTRIES}")
 
 
+def assert_start_after_boot_skipped(start_command):
+    starts_before = bootvine_journal().count("starting bootvine")
+    foreground_before = foreground_terminal()
+    status_output_before = manager_show_status()
+    machine.succeed(start_command)
+    wait_for_unit_state("bootvine", "inactive", timeout_seconds=10)
+    machine.succeed("journalctl -b -o cat -u bootvine.service --grep \"Skipped due to 'exec-condition'\"")
+    assert bootvine_journal().count("starting bootvine") == starts_before, f"'{start_command}' after boot ran bootvine"
+    assert foreground_terminal() == foreground_before, f"'{start_command}' after boot took the console"
+    status_output_after = manager_show_status()
+    assert status_output_after == status_output_before, f"'{start_command}' after boot changed the status output to {status_output_after}"
+
+
 def kmscon_loaded_fonts():
     status, loaded_fonts = machine.execute("journalctl -b -o cat --grep 'font_freetype: Using'")
     return loaded_fonts if status == 0 else ""

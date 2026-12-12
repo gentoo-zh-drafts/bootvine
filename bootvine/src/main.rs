@@ -24,6 +24,8 @@ use bootvine::{
         install_health::{OverallHealth, report_health},
     },
 };
+#[cfg(feature = "systemd")]
+use bootvine_screen::{boot_model::BootProgress, service_manager::ServiceManager};
 use bootvine_screen::{
     boot_model::{RootRequest, RunRequest, Scope},
     screen_settings::{
@@ -32,10 +34,12 @@ use bootvine_screen::{
     },
 };
 #[cfg(feature = "systemd")]
-use bootvine_systemd_link::STARTING_MESSAGE;
+use bootvine_systemd_link::{STARTING_MESSAGE, SystemdLink};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use jiff::fmt::friendly::SpanParser;
 use ser_nix::Error as NixError;
+#[cfg(feature = "systemd")]
+use tokio::runtime::Builder;
 use toml::ser::Error as TomlError;
 use tracing::error;
 #[cfg(feature = "systemd")]
@@ -147,6 +151,12 @@ enum Command {
                  systemd-hibernate-resume.service"
     )]
     OpenResumeConsole,
+    #[cfg(feature = "systemd")]
+    #[command(
+        about = "Exit 0 while the boot is in progress and 1 once it has finished; run as \
+                 ExecCondition of bootvine.service"
+    )]
+    BootInProgress,
     #[command(about = "Undo open-resume-console when no hibernated image was restored")]
     CloseResumeConsole,
     #[command(
@@ -227,6 +237,15 @@ fn main() -> ExitCode {
             Ok(OverallHealth::Unhealthy) => ExitCode::FAILURE,
             Err(error) => report_outcome(Err(error)),
         },
+        #[cfg(feature = "systemd")]
+        Some(Command::BootInProgress) => match systemd_boot_progress() {
+            Ok(BootProgress::InProgress) => ExitCode::SUCCESS,
+            Ok(BootProgress::Finished) => ExitCode::FAILURE,
+            Err(error) => {
+                eprintln!("bootvine: {error}");
+                ExitCode::from(255)
+            }
+        },
         Some(Command::OpenResumeConsole) => report_outcome(open_resume_console()),
         Some(Command::CloseResumeConsole) => report_outcome(close_resume_console()),
         Some(Command::SaveConsoleState) => report_outcome(save_console_state()),
@@ -238,6 +257,15 @@ fn main() -> ExitCode {
         Some(Command::CopyFontFiles(options)) => report_outcome(copy_font_files(&options)),
         None => watch_boot(cli.watch),
     }
+}
+
+#[cfg(feature = "systemd")]
+fn systemd_boot_progress() -> Result<BootProgress, RunError> {
+    let runtime = Builder::new_current_thread()
+        .enable_io()
+        .enable_time()
+        .build()?;
+    Ok(runtime.block_on(SystemdLink.boot_progress())?)
 }
 
 fn report_outcome(outcome: Result<(), impl Display>) -> ExitCode {

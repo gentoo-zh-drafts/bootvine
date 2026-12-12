@@ -10,6 +10,7 @@ Conflicts=shutdown.target emergency.service rescue.service dracut-emergency.serv
 
 [Service]
 Type=simple
+ExecCondition=/usr/bin/bootvine boot-in-progress
 ExecStartPre=/usr/bin/bootvine save-console-state
 ExecStart=@/usr/bin/bootvine @bootvine
 ExecStopPost=/usr/bin/bootvine restore-console-state --status-output unless-clean-exit

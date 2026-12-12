@@ -260,7 +260,10 @@ and reconnects for up to a minute.
    switch to its own terminal, up to `wait-for-display-manager`.
 
 If it starts after the boot has already finished, it exits without touching
-the console.
+the console. Under systemd, the unit's
+`ExecCondition=bootvine boot-in-progress` skips it before that, so neither
+kmscon nor the console state steps run when something starts `sysinit.target`
+again, as NixOS's `switch-to-configuration` does.
 
 ### Shutdown
 

@@ -17,6 +17,7 @@ use crate::console_session::{
 const SAVED_KERNEL_CONSOLE_LEVEL: &str = "/run/bootvine/kernel-console-level";
 const SERVICE_RESULT_VARIABLE: &str = "SERVICE_RESULT";
 const CLEAN_SERVICE_RESULT: &str = "success";
+const CONDITION_SKIPPED_SERVICE_RESULT: &str = "exec-condition";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum StatusOutputRestore {
@@ -51,11 +52,15 @@ pub fn take_shutdown_console() -> Result<(), RunError> {
 }
 
 pub fn restore_console_state(status_output_restore: StatusOutputRestore) -> Result<(), RunError> {
+    let service_result = env::var(SERVICE_RESULT_VARIABLE);
+    if service_result.as_deref() == Ok(CONDITION_SKIPPED_SERVICE_RESULT) {
+        return Ok(());
+    }
     fs::write(
         KERNEL_PRINTK,
         fs::read_to_string(SAVED_KERNEL_CONSOLE_LEVEL)?,
     )?;
-    match (status_output_restore, env::var(SERVICE_RESULT_VARIABLE)) {
+    match (status_output_restore, service_result) {
         (StatusOutputRestore::UnlessCleanExit, Ok(service_result))
             if service_result == CLEAN_SERVICE_RESULT =>
         {
