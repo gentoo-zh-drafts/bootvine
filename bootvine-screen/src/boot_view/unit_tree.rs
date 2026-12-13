@@ -7,6 +7,7 @@ use ratatui_core::{
         Layout, Rect,
     },
     style::{Color, Style, Stylize},
+    symbols::line,
     text::{Line, Span},
     widgets::Widget,
 };
@@ -22,11 +23,26 @@ use crate::{
         BootTreeNode, FailureKind, RunDeadline, StageProgress, UnitDescription, UnitKind,
         UnitStatus, UnitSummary,
     },
-    screen_settings::{
-        color_scheme::TreeColors,
-        font_glyphs::{Glyphs, TreeConnectors, UnitMarkers},
-    },
+    screen_glyphs::{Glyphs, UnitMarkers},
+    screen_settings::color_scheme::TreeColors,
 };
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct TreeConnectors {
+    pub(super) branch: String,
+    pub(super) last_branch: String,
+    pub(super) passing_trunk: String,
+}
+
+impl From<&line::Set<'_>> for TreeConnectors {
+    fn from(line_set: &line::Set<'_>) -> Self {
+        Self {
+            branch: format!("{}{} ", line_set.vertical_right, line_set.horizontal),
+            last_branch: format!("{}{} ", line_set.bottom_left, line_set.horizontal),
+            passing_trunk: format!("{}  ", line_set.vertical),
+        }
+    }
+}
 
 const SPINNER_STEP: Duration = Duration::from_millis(100);
 const LABEL_SHARE: u16 = 3;

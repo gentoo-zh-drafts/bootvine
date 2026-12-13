@@ -251,17 +251,15 @@ bootvine draws with whatever font its terminal has, in one of two ways.
 
 **On the virtual terminal**, the default, the kernel draws bootvine's text
 with the console's bitmap font. bootvine reads which characters that font
-covers and uses plain fallbacks for the ones it is missing, for example `x`
-instead of `×`. A font with 512 glyphs takes the bit that selects the bright
-colours, so bootvine then uses only 8 colours. Pick a font with 256 glyphs, in
-a size that suits the screen, such as Terminus `ter-u32n` on a high-resolution
-screen:
-
-| Font | Falls back for |
-| --- | --- |
-| kernel default (8x16) | `×`, `…`, the stage marks, eighth-step bars |
-| `ter-u32n` | `×`, `…`, eighth-step bars |
-| `ter-132n` | `√`, the stage marks, the growing bar tip |
+covers and draws with the richest of four glyph sets the font covers
+completely: Nerd Font, Unicode, code page and ASCII. It never mixes symbols
+from two sets, so a font misses no glyph on the screen. The kernel's default
+8x16 font, Terminus `ter-u32n` and `Lat2-Terminus16` all get the code page
+set: `■` and `·` stage marks, `+` and `x` for done and failed, square bars
+and `├─ └─` tree lines. A font with 512 glyphs takes the bit that selects the
+bright colours, so bootvine then uses only 8 colours. Pick a font with 256
+glyphs, in a size that suits the screen, such as Terminus `ter-u32n` on a
+high-resolution screen.
 
 **Under kmscon**, an optional terminal, bootvine draws with an anti-aliased
 TrueType font, truecolor and, with a Nerd Font, icons. It is off by default;

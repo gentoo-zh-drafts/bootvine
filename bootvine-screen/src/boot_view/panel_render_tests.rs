@@ -24,10 +24,10 @@ use crate::{
         prompt::PromptMessage,
         screen_application::{BootWatch, Message},
     },
+    screen_glyphs::Glyphs,
     screen_settings::{
         base16_scheme::{Base16Scheme, Base16Slot},
         color_scheme::ColorSettings,
-        font_glyphs::Glyphs,
         semantic_palette::SemanticPalette,
     },
 };
@@ -104,10 +104,10 @@ fn tree_on_top_timeline_below() {
         lines[0], "ryzen │ NixOS 26.11 │ generation 2771 │ Linux 7.2.9",
         "{screen}"
     );
-    assert!(lines[1].starts_with("└─ Stage 2  12.4s"), "{screen}");
+    assert!(lines[1].starts_with("╰─ Stage 2  12.4s"), "{screen}");
     assert!(lines[1].ends_with("Running"), "{screen}");
     assert!(
-        lines[2].starts_with("   ├─ ◆ multi-user.target"),
+        lines[2].starts_with("   ├─ ● multi-user.target"),
         "{screen}"
     );
     assert!(
@@ -115,9 +115,9 @@ fn tree_on_top_timeline_below() {
         "{screen}"
     );
     assert!(lines[4].starts_with("   │  ├─ [|] docker"), "{screen}");
-    assert!(lines[5].starts_with("   │  └─ [ ] web"), "{screen}");
-    assert!(lines[6].starts_with("   ├─ ◇ graphical.target"), "{screen}");
-    assert!(lines[7].starts_with("   └─ [×] nvidia-powerd"), "{screen}");
+    assert!(lines[5].starts_with("   │  ╰─ [ ] web"), "{screen}");
+    assert!(lines[6].starts_with("   ├─ ○ graphical.target"), "{screen}");
+    assert!(lines[7].starts_with("   ╰─ [×] nvidia-powerd"), "{screen}");
     let timeline = lines
         .iter()
         .position(|line| line.contains(" Timeline "))
@@ -131,24 +131,23 @@ fn tree_on_top_timeline_below() {
         "{screen}"
     );
     assert!(lines[timeline + 3].starts_with("√ udev-settle"), "{screen}");
-    assert!(lines[timeline + 3].contains('■'), "{screen}");
+    assert!(lines[timeline + 3].contains('━'), "{screen}");
     assert!(
-        lines[timeline + 4].starts_with("► systemd-rfkill"),
+        lines[timeline + 4].starts_with("→ systemd-rfkill"),
         "{screen}"
     );
     assert!(
-        lines[timeline + 4].contains("·█")
-            && lines[timeline + 4].ends_with(['▏', '▎', '▍', '▌', '▋', '▊', '▉', '█']),
+        lines[timeline + 4].contains("─━") && lines[timeline + 4].ends_with(['╸', '━']),
         "{screen}"
     );
-    assert!(lines[timeline + 5].starts_with("► docker"), "{screen}");
+    assert!(lines[timeline + 5].starts_with("→ docker"), "{screen}");
     assert!(
         lines[timeline..].iter().all(|line| !line.contains(" web")),
         "{screen}"
     );
     assert!(!screen.contains("root switch"), "{screen}");
     assert!(
-        lines[23].starts_with("√ 2 done  2 running  3 waiting  × 1 failed"),
+        lines[23].starts_with("∑ → 2 running │ √ 2 done │ 3 waiting │ × 1 failed"),
         "{screen}"
     );
 }
@@ -186,7 +185,7 @@ fn password_prompt_floats_over_a_dimmed_view() {
     let screen = lines.join("\n");
     let title_row = lines
         .iter()
-        .position(|line| line.contains("┌ Password "))
+        .position(|line| line.contains("╭ Password "))
         .unwrap_or_else(|| panic!("{screen}"));
     assert!(lines[title_row].starts_with(' '), "{screen}");
     assert!(
@@ -196,7 +195,7 @@ fn password_prompt_floats_over_a_dimmed_view() {
     assert!(lines[title_row + 3].contains("│  > ***_"), "{screen}");
     assert!(lines[title_row + 4].contains("Enter unlock"), "{screen}");
     assert!(
-        lines[23].starts_with("√ 2 done  2 running  3 waiting  × 1 failed"),
+        lines[23].starts_with("∑ → 2 running │ √ 2 done │ 3 waiting │ × 1 failed"),
         "{screen}"
     );
     let colors = ColorSettings::default().resolved(ConsolePalette::Terminal);
@@ -208,7 +207,7 @@ fn password_prompt_floats_over_a_dimmed_view() {
     let corner = buffer
         .content
         .iter()
-        .find(|cell| cell.symbol() == "┌")
+        .find(|cell| cell.symbol() == "╭")
         .unwrap_or_else(|| panic!("{screen}"));
     assert_eq!(corner.fg, colors.password.frame, "{screen}");
 }
@@ -342,18 +341,18 @@ fn finished_stages_collapse_into_a_summary_rule() {
     let screen = lines.join("\n");
     assert!(lines[0].ends_with("17.3s"), "{screen}");
     assert!(
-        lines[1].starts_with("├─ Initrd   ■ done in 7.2s │ 1 unit"),
+        lines[1].starts_with("├─ Initrd   √ done in 7.2s │ 1 unit"),
         "{screen}"
     );
-    assert!(lines[2].starts_with("└─ Stage 2  10.1s"), "{screen}");
-    assert!(lines[3].starts_with("   └─ ◆ graphical.target"), "{screen}");
+    assert!(lines[2].starts_with("╰─ Stage 2  10.1s"), "{screen}");
+    assert!(lines[3].starts_with("   ╰─ ● graphical.target"), "{screen}");
     let timeline = lines
         .iter()
         .position(|line| line.contains(" Timeline "))
         .expect("timeline panel");
     let initrd_bar = &lines[timeline + 2];
     assert!(initrd_bar.starts_with("√ Initrd (1 unit)"), "{screen}");
-    assert!(initrd_bar.ends_with("■│"), "{screen}");
+    assert!(initrd_bar.ends_with("━│"), "{screen}");
 }
 
 #[test]
@@ -366,7 +365,7 @@ fn completion_without_a_display_manager_hands_back_the_console() {
     state.finish_job(1, JobResult::Done, Duration::from_secs(9));
     let lines = BootWatch::from(state).screen_text(Duration::from_millis(9500), SCREEN);
     assert!(
-        lines[1].starts_with("└─ ■ Boot finished in 9.5s │ handing over to the console"),
+        lines[1].starts_with("╰─ √ Boot finished in 9.5s │ handing over to the console"),
         "{}",
         lines.join("\n")
     );
@@ -396,7 +395,7 @@ fn completion_names_the_display_manager_that_started() {
     let lines = BootWatch::from(state).screen_text(Duration::from_millis(9500), SCREEN);
     assert!(
         lines[1]
-            .starts_with("└─ ■ Boot finished in 9.5s │ handing over to display-manager.service"),
+            .starts_with("╰─ √ Boot finished in 9.5s │ handing over to display-manager.service"),
         "{}",
         lines.join("\n")
     );
@@ -412,7 +411,7 @@ fn shutdown_in_progress_names_its_stage() {
     state.origin = Duration::from_secs(20);
     let lines = BootWatch::from(state).screen_text(Duration::from_millis(21_500), SCREEN);
     assert!(
-        lines[1].starts_with("└─ Shutdown 1.5s") && lines[1].ends_with("Running"),
+        lines[1].starts_with("╰─ Shutdown 1.5s") && lines[1].ends_with("Running"),
         "{}",
         lines.join("\n")
     );
@@ -427,7 +426,7 @@ fn shutdown_announces_the_handover_once_the_manager_exits() {
     };
     let lines = BootWatch::from(state).screen_text(Duration::from_secs(30), SCREEN);
     assert!(
-        lines[1].starts_with("└─ ■ Shutdown finished in 4.2s │ handing over to systemd-shutdown"),
+        lines[1].starts_with("╰─ √ Shutdown finished in 4.2s │ handing over to systemd-shutdown"),
         "{}",
         lines.join("\n")
     );
@@ -510,7 +509,7 @@ fn a_failure_whose_journal_cannot_be_read_says_so() {
     let screen = lines.join("\n");
     let failures = lines
         .iter()
-        .position(|line| line.starts_with("─ Failures "))
+        .position(|line| line.starts_with("╭─ Failures "))
         .expect("failure panel");
     assert!(
         lines[failures + 1].starts_with("× nvidia-powerd  exited with status 1"),
@@ -598,17 +597,17 @@ fn timed_out_and_dependency_failures_count_but_only_the_cause_is_listed() {
     let lines = model.screen_text(Duration::from_secs(3), SCREEN);
     let screen = lines.join("\n");
     assert!(
-        screen.contains("   │  └─ [×] nm-wait\n   │     └─ [×] nm"),
+        screen.contains("   │  ╰─ [×] nm-wait\n   │     ╰─ [×] nm"),
         "{screen}"
     );
     let failures = lines
         .iter()
-        .position(|line| line.starts_with("─ Failures "))
+        .position(|line| line.starts_with("╭─ Failures "))
         .expect("failure panel");
     assert_eq!(lines[failures + 1], "× nm", "{screen}");
     assert_eq!(
         model.footer_tally(Duration::from_secs(3), SCREEN),
-        "√ 0 done  1 running  4 waiting  × 2 failed",
+        "∑ → 1 running │ √ 0 done │ 4 waiting │ × 2 failed",
         "{screen}"
     );
 }
@@ -628,7 +627,7 @@ fn a_collected_job_on_a_multi_device_mount_source_is_not_a_failure() {
     let lines = model.screen_text(Duration::from_secs(3), SCREEN);
     assert_eq!(
         model.footer_tally(Duration::from_secs(3), SCREEN),
-        "√ 1 done  0 running  0 waiting  × 0 failed",
+        "∑ → 0 running │ √ 1 done │ 0 waiting │ × 0 failed",
         "{}",
         lines.join("\n")
     );
@@ -647,15 +646,15 @@ fn a_unit_failing_while_its_job_is_queued_is_drawn_and_counted_once_as_failed() 
     let mut model = BootWatch::from(state);
     let lines = model.screen_text(Duration::from_secs(3), SCREEN);
     let screen = lines.join("\n");
-    assert!(screen.contains("   │     └─ [×] nm"), "{screen}");
+    assert!(screen.contains("   │     ╰─ [×] nm"), "{screen}");
     let failures = lines
         .iter()
-        .position(|line| line.starts_with("─ Failures "))
+        .position(|line| line.starts_with("╭─ Failures "))
         .expect("failure panel");
     assert_eq!(lines[failures + 1], "× nm", "{screen}");
     assert_eq!(
         model.footer_tally(Duration::from_secs(3), SCREEN),
-        "√ 0 done  1 running  5 waiting  × 1 failed",
+        "∑ → 1 running │ √ 0 done │ 5 waiting │ × 1 failed",
         "{screen}"
     );
     model
@@ -665,10 +664,10 @@ fn a_unit_failing_while_its_job_is_queued_is_drawn_and_counted_once_as_failed() 
     let timed_out = model.screen_text(Duration::from_secs(3), SCREEN);
     let failures = timed_out
         .iter()
-        .position(|line| line.starts_with("─ Failures "))
+        .position(|line| line.starts_with("╭─ Failures "))
         .expect("failure panel");
     assert!(
-        timed_out[failures + 2].starts_with("─ Timeline "),
+        timed_out[failures + 2].starts_with("╭─ Timeline "),
         "{}",
         timed_out.join("\n")
     );
@@ -689,7 +688,7 @@ fn reconnecting_keeps_finished_units_and_the_boot_finishes_once_the_requeued_roo
     model.boot_screen.boot_jobs.forget_jobs();
     let reconnected = model.screen_text(Duration::from_secs(3), SCREEN);
     let screen = reconnected.join("\n");
-    assert!(reconnected[1].starts_with("└─ Stage 2  3.0s"), "{screen}");
+    assert!(reconnected[1].starts_with("╰─ Stage 2  3.0s"), "{screen}");
     assert!(
         reconnected
             .iter()
@@ -699,7 +698,7 @@ fn reconnecting_keeps_finished_units_and_the_boot_finishes_once_the_requeued_roo
     assert!(
         model
             .footer_tally(Duration::from_secs(3), SCREEN)
-            .starts_with("√ 1 done"),
+            .contains("√ 1 done"),
         "{screen}"
     );
     model.boot_screen.boot_jobs.queue_job(
@@ -714,7 +713,7 @@ fn reconnecting_keeps_finished_units_and_the_boot_finishes_once_the_requeued_roo
         .finish_job(20, JobResult::Done, Duration::from_secs(7));
     let finished = model.screen_text(Duration::from_millis(7500), SCREEN);
     assert!(
-        finished[1].starts_with("└─ ■ Boot finished in 7.5s │ handing over to the console"),
+        finished[1].starts_with("╰─ √ Boot finished in 7.5s │ handing over to the console"),
         "{}",
         finished.join("\n")
     );
@@ -732,11 +731,11 @@ fn a_display_manager_that_is_still_activating_does_not_finish_the_boot() {
     state.update_activity(HANDOFF_UNIT, activating(Duration::from_secs(6)));
     let lines = BootWatch::from(state).screen_text(Duration::from_secs(7), SCREEN);
     let screen = lines.join("\n");
-    assert!(lines[1].starts_with("└─ Stage 2  7.0s"), "{screen}");
+    assert!(lines[1].starts_with("╰─ Stage 2  7.0s"), "{screen}");
     assert!(
         lines
             .iter()
-            .any(|line| line.starts_with("   └─ [-] display-manager")),
+            .any(|line| line.starts_with("   ╰─ [-] display-manager")),
         "{screen}"
     );
 }
@@ -748,7 +747,7 @@ fn the_initrd_keeps_running_when_systemd_reports_the_boot_finished() {
     state.update(BootChange::BootFinished);
     let lines = BootWatch::from(state).screen_text(Duration::from_secs(3), SCREEN);
     assert!(
-        lines[1].starts_with("└─ Initrd   3.0s"),
+        lines[1].starts_with("╰─ Initrd   3.0s"),
         "{}",
         lines.join("\n")
     );
@@ -782,7 +781,7 @@ fn stopping_units_run_on_the_timeline_from_when_they_began_stopping() {
     );
     let stopping = model.screen_text(Duration::from_millis(2500), SCREEN);
     let screen = stopping.join("\n");
-    assert!(stopping[2].starts_with("   └─ [/] db"), "{screen}");
+    assert!(stopping[2].starts_with("   ╰─ [/] db"), "{screen}");
     assert!(stopping[2].ends_with("1.30s"), "{screen}");
     model
         .boot_screen

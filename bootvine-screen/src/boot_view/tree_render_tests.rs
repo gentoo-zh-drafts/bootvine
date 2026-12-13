@@ -31,12 +31,12 @@ fn failures_stay_in_the_stage_that_wanted_them() {
     let lines = BootWatch::from(state).screen_text(Duration::from_secs(5), SCREEN);
     let screen = lines.join("\n");
     assert!(lines[2].starts_with("   ├─ √ basic.target"), "{screen}");
-    assert!(lines[3].starts_with("   │  └─ [×] flaky"), "{screen}");
+    assert!(lines[3].starts_with("   │  ╰─ [×] flaky"), "{screen}");
     assert!(
-        lines[4].starts_with("   └─ ◆ multi-user.target"),
+        lines[4].starts_with("   ╰─ ● multi-user.target"),
         "{screen}"
     );
-    assert!(lines[5].starts_with("      └─ [ ] web"), "{screen}");
+    assert!(lines[5].starts_with("      ╰─ [ ] web"), "{screen}");
     assert!(!screen.contains("quick"), "{screen}");
 }
 
@@ -58,7 +58,7 @@ fn finished_units_linger_in_place_before_leaving() {
     let lingering = model.screen_text(Duration::from_secs(4), SCREEN);
     let screen = lingering.join("\n");
     assert!(lingering[3].starts_with("      ├─ [√] early"), "{screen}");
-    assert!(lingering[4].starts_with("      └─ [|] late"), "{screen}");
+    assert!(lingering[4].starts_with("      ╰─ [|] late"), "{screen}");
     let gone = model.screen_text(Duration::from_millis(5500), SCREEN);
     let tree: Vec<&String> = gone
         .iter()
@@ -169,15 +169,15 @@ fn chains_stay_unfolded_while_they_fit() {
     let lines = BootWatch::from(chain_boot()).screen_text(Duration::from_secs(5), SCREEN);
     let screen = lines.join("\n");
     assert!(
-        lines[3].starts_with("      └─ [ ] network-wait"),
+        lines[3].starts_with("      ╰─ [ ] network-wait"),
         "{screen}"
     );
     assert!(
-        lines[4].starts_with("         └─ network.target"),
+        lines[4].starts_with("         ╰─ network.target"),
         "{screen}"
     );
     assert!(
-        lines[7].starts_with("                  └─ [-] udev-settle"),
+        lines[7].starts_with("                  ╰─ [-] udev-settle"),
         "{screen}"
     );
 }
@@ -187,19 +187,19 @@ fn chains_fold_when_short_and_shorten_to_their_ends_when_narrow() {
     let short =
         BootWatch::from(chain_boot()).screen_text(Duration::from_secs(5), Size::new(110, 9));
     assert!(
-        short[3].starts_with("      └─ [ ] network-wait ─ network.target ─ network-manager ─ dbus"),
+        short[3].starts_with("      ╰─ [ ] network-wait ─ network.target ─ network-manager ─ dbus"),
         "{}",
         short.join("\n")
     );
     assert!(
-        short[4].starts_with("         └─ [-] udev-settle"),
+        short[4].starts_with("         ╰─ [-] udev-settle"),
         "{}",
         short.join("\n")
     );
     let narrow =
         BootWatch::from(chain_boot()).screen_text(Duration::from_secs(5), Size::new(46, 8));
     assert!(
-        narrow[3].starts_with("      └─ [ ] network-wait ─ … ─ dbus"),
+        narrow[3].starts_with("      ╰─ [ ] network-wait ─ … ─ dbus"),
         "{}",
         narrow.join("\n")
     );
@@ -284,13 +284,13 @@ fn waiting_units_nest_under_what_waits_on_them() {
     assert_eq!(
         BootWatch::from(nested_boot_sample()).tree_rows(Duration::from_secs(5), SCREEN),
         [
-            "   ├─ ◆ basic.target",
-            "   ├─ ◇ multi-user.target",
+            "   ├─ ● basic.target",
+            "   ├─ ○ multi-user.target",
             "   │  ├─ [-] docker",
-            "   │  │  └─ [ ] containerd",
-            "   │  └─ [ ] nm-wait",
-            "   │     └─ [-] nm",
-            "   └─ ◇ graphical.target",
+            "   │  │  ╰─ [ ] containerd",
+            "   │  ╰─ [ ] nm-wait",
+            "   │     ╰─ [-] nm",
+            "   ╰─ ○ graphical.target",
         ]
     );
 }
@@ -313,10 +313,10 @@ fn a_unit_sits_in_the_earliest_stage_that_waits_on_it() {
     assert_eq!(
         BootWatch::from(state).tree_rows(Duration::from_secs(5), SCREEN),
         [
-            "   ├─ ◆ basic.target",
-            "   │  └─ [-] dbus",
-            "   └─ ◇ multi-user.target",
-            "      └─ [ ] web",
+            "   ├─ ● basic.target",
+            "   │  ╰─ [-] dbus",
+            "   ╰─ ○ multi-user.target",
+            "      ╰─ [ ] web",
         ]
     );
 }
@@ -339,10 +339,10 @@ fn units_nest_under_the_deepest_waiting_unit() {
     assert_eq!(
         BootWatch::from(state).tree_rows(Duration::from_secs(5), SCREEN),
         [
-            "   └─ ◆ demo.target",
-            "      └─ [ ] report",
-            "         └─ [ ] web",
-            "            └─ [-] db",
+            "   ╰─ ● demo.target",
+            "      ╰─ [ ] report",
+            "         ╰─ [ ] web",
+            "            ╰─ [-] db",
         ]
     );
 }
@@ -364,10 +364,10 @@ fn stopping_units_wait_on_what_was_ordered_after_them() {
     assert_eq!(
         BootWatch::from(state).tree_rows(Duration::from_secs(5), SCREEN),
         [
-            "   ├─ ◆ shutdown.target",
-            "   ├─ ◇ poweroff.target",
-            "   └─ network.target",
-            "      └─ [-] web",
+            "   ├─ ● shutdown.target",
+            "   ├─ ○ poweroff.target",
+            "   ╰─ network.target",
+            "      ╰─ [-] web",
         ]
     );
 }
@@ -384,7 +384,7 @@ fn starting_units_wait_on_stops_ordered_either_way() {
     );
     assert_eq!(
         BootWatch::from(state).tree_rows(Duration::from_secs(5), SCREEN),
-        ["   └─ ◆ shutdown.target", "      └─ [-] db"]
+        ["   ╰─ ● shutdown.target", "      ╰─ [-] db"]
     );
 }
 
@@ -400,7 +400,7 @@ fn ordering_cycles_show_each_unit_once() {
     );
     assert_eq!(
         BootWatch::from(state).tree_rows(Duration::from_secs(5), SCREEN),
-        ["   └─ [ ] a", "      └─ [-] b"]
+        ["   ╰─ [ ] a", "      ╰─ [-] b"]
     );
 }
 
@@ -417,8 +417,8 @@ fn devices_show_their_description() {
     assert_eq!(
         BootWatch::from(state).tree_rows(Duration::from_secs(5), SCREEN),
         [
-            "   └─ ◆ local-fs.target",
-            "      └─ [-] Lexar SSD NM790 2TB"
+            "   ╰─ ● local-fs.target",
+            "      ╰─ [-] Lexar SSD NM790 2TB"
         ]
     );
 }
@@ -440,7 +440,7 @@ fn short_screens_keep_running_units_and_bring_back_waiting_ones_as_rows_allow() 
     let short_screen = Size::new(110, 7);
     assert_eq!(
         model.tree_rows(Duration::from_secs(5), short_screen),
-        ["   └─ ◆ root.target", "      └─ [-] b"]
+        ["   ╰─ ● root.target", "      ╰─ [-] b"]
     );
     assert_eq!(
         model.screen_text(Duration::from_secs(5), short_screen)[4],
@@ -448,16 +448,16 @@ fn short_screens_keep_running_units_and_bring_back_waiting_ones_as_rows_allow() 
     );
     assert_eq!(
         model.tree_rows(Duration::from_secs(5), Size::new(110, 8)),
-        ["   └─ ◆ root.target", "      ├─ [-] b", "      └─ [ ] a",]
+        ["   ╰─ ● root.target", "      ├─ [-] b", "      ╰─ [ ] a",]
     );
     assert_eq!(
         model.tree_rows(Duration::from_secs(5), Size::new(110, 9)),
         [
-            "   └─ ◆ root.target",
+            "   ╰─ ● root.target",
             "      ├─ [-] b",
-            "      └─ [ ] a",
-            "         └─ [ ] a1",
-            "            └─ [ ] a2",
+            "      ╰─ [ ] a",
+            "         ╰─ [ ] a1",
+            "            ╰─ [ ] a2",
         ]
     );
 }

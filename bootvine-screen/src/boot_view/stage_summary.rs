@@ -9,13 +9,13 @@ use ratatui_core::{
 };
 use ratatui_widgets::paragraph::Paragraph;
 
-use super::{ELAPSED, screen_spacing::ANNOTATION_COLUMN_WIDTH, unit_count};
+use super::{
+    ELAPSED, screen_spacing::ANNOTATION_COLUMN_WIDTH, unit_count, unit_tree::TreeConnectors,
+};
 use crate::{
     boot_model::{BootJobs, BootProgress, Root, RunEnding},
-    screen_settings::{
-        color_scheme::StageColors,
-        font_glyphs::{Glyphs, TreeConnectors},
-    },
+    screen_glyphs::Glyphs,
+    screen_settings::color_scheme::StageColors,
 };
 
 const AWAITING_MANAGER: &str = "waiting for the system manager";

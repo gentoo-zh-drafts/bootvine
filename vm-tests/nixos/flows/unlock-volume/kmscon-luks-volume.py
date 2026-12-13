@@ -1,9 +1,3 @@
-def picked_glyphs():
-    return machine.succeed(
-        f"journalctl -b -o verbose {BOOTVINE_ENTRIES} --grep 'picked glyphs' || true"
-    )
-
-
 recording = ScreenRecording(machine)
 machine.start()
 recording.start()
@@ -15,12 +9,7 @@ machine.wait_for_text("passphrase")
 machine.screenshot("kmscon-passphrase")
 assert_kmscon_loaded_font("Lilex")
 assert_terminal_font_probed("Lilex")
-glyphs = picked_glyphs()
-print(glyphs)
-assert "STAGE_CURRENT=" in glyphs, "bootvine never logged the glyphs it picked"
-assert "STAGE_CURRENT=◆" not in glyphs, "picked a stage mark Lilex lacks"
-assert "RUNNING_MARK=►" not in glyphs, "picked a running mark Lilex lacks"
-assert "ICONS=Missing" in glyphs, "picked Nerd Font icons Lilex lacks"
+assert_glyph_tier("Unicode")
 machine.send_chars("not the passphrase\n")
 wait_for_bootvine_message("answered a password prompt")
 wait_for_bootvine_message("asking for a password", occurrences=2)

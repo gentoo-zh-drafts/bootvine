@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use bootvine_screen::screen_settings::font_glyphs::{Glyphs, NerdIcons};
+use bootvine_screen::screen_glyphs::{Glyphs, NerdIcons};
 use clap::Args;
 use fontconfig_sys::constants::{FC_WEIGHT_BOLD, FC_WEIGHT_REGULAR};
 

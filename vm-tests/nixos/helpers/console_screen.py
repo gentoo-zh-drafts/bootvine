@@ -173,6 +173,19 @@ def assert_kmscon_loaded_font(face_family):
         )
 
 
+def glyph_tier_picks():
+    return machine.succeed(
+        f"journalctl -b -o verbose {BOOTVINE_ENTRIES} --grep 'picked glyphs' || true"
+    )
+
+
+def assert_glyph_tier(tier):
+    retry(lambda _: "TIER=" in glyph_tier_picks(), timeout_seconds=30)
+    picks = glyph_tier_picks()
+    print(picks)
+    assert f"TIER={tier}" in picks, f"bootvine did not draw with the {tier} glyph tier"
+
+
 def terminal_font_probes():
     return machine.succeed(
         f"journalctl -b -o verbose {BOOTVINE_ENTRIES} "

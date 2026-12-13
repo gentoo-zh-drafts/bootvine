@@ -1,11 +1,3 @@
-def assert_nerd_font_glyphs():
-    glyphs = machine.succeed(f"journalctl -b -o verbose {BOOTVINE_ENTRIES} --grep 'picked glyphs' || true")
-    print(glyphs)
-    assert "DONE=\uf00c" in glyphs, "did not pick the Nerd Font check mark"
-    assert "SEPARATOR=\ue0b1" in glyphs, "did not pick the powerline separator"
-    assert "ICONS=Covered" in glyphs, "did not pick the Nerd Font icons"
-
-
 recording = ScreenRecording(machine)
 machine.start()
 recording.start()
@@ -15,7 +7,7 @@ assert_bootvine_in_front()
 machine.wait_for_text("Slow hardware probe")
 machine.screenshot("kmscon-initrd")
 assert_kmscon_loaded_font("JetBrainsMono NFM")
-assert_nerd_font_glyphs()
+assert_glyph_tier("NerdFont")
 assert_terminal_font_probed("JetBrainsMono Nerd Font Mono")
 release_unit("initrd-hardware-probe")
 machine.switch_root()

@@ -24,9 +24,9 @@ wait_for_screen("Stage 2", "Boot held for the check")
 wait_for_screen("initrd-nic-firmware-load  exited with status 1")
 
 start_failing_unit("failure-report")
-wait_for_screen("[×] failure-report")
+wait_for_screen("[x] failure-report")
 wait_for_screen("app-config-check  exited with status 2", "missing key 'listen'")
-assert "× failure-report" not in failure_panel(), f"a dependency failure reached the panel:\n{bootvine_screen_text()}"
+assert "x failure-report" not in failure_panel(), f"a dependency failure reached the panel:\n{bootvine_screen_text()}"
 
 start_failing_unit("worker-pool")
 wait_for_screen("worker-pool", "SIGSEGV", "starting worker pool with 4 threads")
@@ -46,7 +46,7 @@ wait_for_screen("database-client  exited with status 1: Cannot reach database", 
 start_failing_unit("upstream-uplink")
 wait_for_screen("upstream-uplink  exited with status 1", "lost connection to upstream, giving up")
 
-wait_for_screen("× 9 failed", "connection refused")
+wait_for_screen("x 9 failed", "connection refused")
 assert "Started Upstream uplink" not in failure_panel(), f"systemd's own start line reached the panel:\n{bootvine_screen_text()}"
 print(bootvine_screen_text())
 

@@ -17,12 +17,13 @@ The terminal and its font decide which of three looks bootvine has:
 | Terminal and font | Look | Recordings |
 | --- | --- | --- |
 | Virtual terminal, bitmap font such as Terminus (the default) | 16 colours, or 8 with a 512-glyph font, square tree lines, `[ ]` marks, a `\| / - \` spinner | [boot](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/boot.gif), [greetd-login](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/greetd-login.webp), [failing-units](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/failing-units.webp) |
-| kmscon, TrueType font without Nerd Font glyphs | a truecolor [Nord](https://www.nordtheme.com) theme and, where the font has the glyphs, rounded tree lines, bare marks and progress bars; a `\| / - \` spinner | [kmscon-luks-volume](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/kmscon-luks-volume.webp) |
+| kmscon, TrueType font without Nerd Font glyphs | a truecolor [Nord](https://www.nordtheme.com) theme with rounded tree lines, round stage marks and progress bars; a `\| / - \` spinner | [kmscon-luks-volume](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/kmscon-luks-volume.webp) |
 | kmscon, the "Mono" variant of a [Nerd Font](https://www.nerdfonts.com) | the same, with icons, a round spinner and powerline segments | [kmscon-getty-login](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/kmscon-getty-login.webp), and the scripted [boot](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/nerd-font-boot.gif) and [shutdown](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/nerd-font-shutdown.gif) |
 
 bootvine asks fontconfig which characters the font named in
-`BOOTVINE_TERMINAL_FONT` and its fallbacks cover, and uses plain fallbacks for
-the rest. With a Nerd Font it draws its check, cross, play and stage marks
+`BOOTVINE_TERMINAL_FONT` and its fallbacks cover, and draws with the richest
+glyph set the font covers completely: Nerd Font, Unicode, code page or ASCII.
+With a Nerd Font it draws its check, cross, play and stage marks
 with the font's icons, puts an icon before the host, system, generation and
 kernel in the header, before the running and waiting counts, before unit kinds
 such as sockets and mounts, and in the password prompt, spins a Nerd Font
@@ -44,8 +45,8 @@ spinner for running units, and divides text with a powerline chevron. The
   `loadkeys` sets, so without the right xkb layout a passphrase is typed in
   the US layout.
 - A bootvine built without its `fontconfig` feature, such as the static
-  build, cannot read the font's coverage and assumes it has every glyph
-  except Nerd Font icons.
+  build, cannot read the font's coverage and draws the Unicode glyph set,
+  without Nerd Font icons.
 
 ## Pick a font
 
@@ -154,10 +155,10 @@ initrd part of the boot keeps the default look.
 After a reboot, see which glyphs and palette bootvine picked:
 
 ```sh
-journalctl -b -t bootvine -o verbose --grep picked | grep -E 'MESSAGE|PALETTE|ICONS|SPINNER|SEPARATOR'
+journalctl -b -t bootvine -o verbose --grep picked | grep -E 'MESSAGE|PALETTE|TIER'
 ```
 
-`PALETTE=TrueColorTerminal` means the truecolor theme, and `ICONS=Covered`
-means the font has the Nerd Font icons. `SPINNER=|` means it lacks the Nerd
-Font spinner and bootvine spins `| / - \` instead; check that `font-name`
-names the Nerd Font family.
+`PALETTE=TrueColorTerminal` means the truecolor theme, and `TIER=NerdFont`
+means the font has every Nerd Font glyph bootvine draws. `TIER=Unicode` means
+it lacks some of them and bootvine draws without icons; check that
+`font-name` names the Nerd Font family.

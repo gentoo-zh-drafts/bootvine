@@ -64,23 +64,24 @@ From top to bottom:
 
 ### Marks per font
 
-bootvine asks which glyphs the font has and picks the richest marks it
-covers:
+bootvine asks which glyphs the font has and draws with the richest of four
+glyph sets the font covers completely, never mixing two:
 
-| Meaning | Console bitmap font (default) | [kmscon](kmscon.md), TrueType font | kmscon, Nerd Font "Mono" variant |
+| Meaning | Code page: console bitmap font (default) | Unicode: [kmscon](kmscon.md), TrueType font | Nerd Font: kmscon, Nerd Font "Mono" variant |
 | --- | --- | --- | --- |
-| stage being worked on | `◆`, or `*` | `◆` | filled circle icon |
-| stage still to come | `◇` or `○`, or `o` | `◇` | hollow circle icon |
-| stage reached, unit finished | `√`, or `+` | `√` | check icon |
-| unit running | `[\|]`, spinning `\| / - \` | `\|`, spinning `\| / - \` | a round spinner |
-| unit waiting | `[ ]` | `⏸` | pause icon |
-| unit failed | `[×]`, or `[x]` | `×` | cross icon |
+| stage being worked on | `■` | `●` | filled circle icon |
+| stage still to come | `·` | `○` | hollow circle icon |
+| stage reached, unit finished | `+` | `√` | check icon |
+| unit running | `[\|]`, spinning `\| / - \` | `[\|]`, spinning `\| / - \` | a round spinner |
+| unit waiting | `[ ]` | `[ ]` | pause icon |
+| unit failed | `[x]` | `[×]` | cross icon |
 | tree lines | `├─ └─` | `├─ ╰─` | `├─ ╰─` |
 
-On the console the marks sit in brackets, and so do they in a TrueType font
-without `⏸`. A Nerd Font also puts icons in the header, before unit kinds such
-as sockets and mounts, and in the passphrase prompt, and divides the header
-with powerline segments under the truecolor theme.
+A font that covers none of these sets completely gets the ASCII set: `*` and
+`o` stage marks, `+` and `x`, `#` bars and `|- `\`-` tree lines. A Nerd Font
+also puts icons in the header, before unit kinds such as sockets and mounts,
+and in the passphrase prompt, and divides the header with powerline segments
+under the truecolor theme.
 
 ## Booting through the initrd
 

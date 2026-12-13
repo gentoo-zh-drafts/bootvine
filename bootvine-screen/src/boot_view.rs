@@ -26,6 +26,7 @@ use ratatui_core::{
         Layout, Rect,
     },
     style::{Color, Style},
+    symbols::border,
     text::{Line, Span},
     widgets::Widget,
 };
@@ -51,7 +52,8 @@ use crate::{
         BootJobs, BootTreeNode, FailureKind, MilestoneRow, UnitKind, UnitStatus,
         boot_origin::BootOrigin,
     },
-    screen_settings::{color_scheme::ResolvedColors, config_file::Timing, font_glyphs::Glyphs},
+    screen_glyphs::Glyphs,
+    screen_settings::{color_scheme::ResolvedColors, config_file::Timing},
 };
 
 const MIN_TIMELINE_HEIGHT: u16 = RULED_ROW_HEIGHT + PANEL_MINIMUM_HEIGHT;
@@ -303,12 +305,18 @@ pub fn project_boot(state: &BootJobs, timing: &Timing, now: Duration) -> BootPro
     }
 }
 
-fn rule(color: Color, corner: &'static str, title: Line<'static>) -> Block<'static> {
+fn rule(
+    color: Color,
+    frame: &'static border::Set<'static>,
+    corner: &'static str,
+    title: Line<'static>,
+) -> Block<'static> {
     let titled: Vec<Span<'static>> = once(Span::styled(corner, Style::new().fg(color)))
         .chain(title.spans)
         .collect();
     Block::new()
         .borders(Borders::TOP)
+        .border_set(*frame)
         .border_style(color)
         .title(Line::from(titled))
 }

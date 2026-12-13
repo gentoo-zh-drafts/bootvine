@@ -1,4 +1,4 @@
-use std::{ops::RangeInclusive, rc::Rc, time::Duration};
+use std::{rc::Rc, time::Duration};
 
 use ratatui_core::{
     buffer::Buffer,
@@ -21,7 +21,8 @@ use crate::{
         prompt::Prompt,
         screen_application::{BootWatch, Message, ScreenView},
     },
-    screen_settings::{color_scheme::ColorSettings, config_file::Timing, font_glyphs::Glyphs},
+    screen_glyphs::Glyphs,
+    screen_settings::{color_scheme::ColorSettings, config_file::Timing},
 };
 
 pub(super) const SCREEN: Size = Size::new(110, 24);
@@ -41,7 +42,7 @@ impl From<BootJobs> for BootWatch {
                 Foreground::Holding,
                 MarkerPresence::Absent,
                 ConsoleLook {
-                    glyph_table: Rc::new(classic_unicode_glyphs()),
+                    glyph_table: Rc::new(Glyphs::default()),
                     console_palette: ConsolePalette::Terminal,
                 },
             ),
@@ -129,19 +130,6 @@ impl BootWatch {
             .find(|line| line.starts_with("√ ") || line.starts_with("+ ") || line.starts_with("∑ "))
             .expect("a footer tally")
     }
-}
-
-const RICH_ONLY_GLYPHS: &str = "┣┗┃━╸╭╰⏸∑⏱";
-
-const BASIC_PRIVATE_USE: RangeInclusive<char> = '\u{e000}'..='\u{f8ff}';
-const FIRST_SUPPLEMENTARY_PRIVATE_USE: char = '\u{f0000}';
-
-pub(super) fn classic_unicode_glyphs() -> Glyphs {
-    Glyphs::fitting(|symbol| {
-        !RICH_ONLY_GLYPHS.contains(symbol)
-            && !BASIC_PRIVATE_USE.contains(&symbol)
-            && symbol < FIRST_SUPPLEMENTARY_PRIVATE_USE
-    })
 }
 
 pub(super) fn ryzen_origin() -> BootOrigin {

@@ -26,10 +26,8 @@ use crate::{
         boot_origin::{BootOrigin, OriginPart, OriginRole},
     },
     screen_components::{password_request::RequestHint, prompt::AnswerState},
-    screen_settings::{
-        color_scheme::{FooterColors, HeaderColors, PasswordColors},
-        font_glyphs::{Glyphs, NerdIcons, PowerlineArrow, UnitMarkers},
-    },
+    screen_glyphs::{Glyphs, NerdIcons, PowerlineArrow, UnitMarkers},
+    screen_settings::color_scheme::{FooterColors, HeaderColors, PasswordColors},
 };
 
 const ICON_GAP: &str = "  ";
@@ -257,7 +255,12 @@ impl Widget for Footer<'_> {
             self.summary_line()
         };
         Paragraph::new(line)
-            .block(rule(self.colors.rule, "", Line::default()))
+            .block(rule(
+                self.colors.rule,
+                self.glyphs.frame,
+                "",
+                Line::default(),
+            ))
             .render(area, buf);
     }
 }
@@ -308,6 +311,7 @@ impl PasswordPopup<'_> {
             .collect();
         Paragraph::new(lines).wrap(Wrap { trim: false }).block(
             Block::bordered()
+                .border_set(*self.glyphs.frame)
                 .border_style(self.colors.frame)
                 .padding(Padding::horizontal(2))
                 .title(

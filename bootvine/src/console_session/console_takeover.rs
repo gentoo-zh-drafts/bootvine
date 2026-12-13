@@ -3,7 +3,7 @@ use std::{collections::HashSet, fs, io, mem, os::fd::BorrowedFd, rc::Rc};
 use bootvine_screen::{
     boot_view::console_palette::{ConsoleLook, ConsolePalette},
     screen_components::console_claim::{KernelLevel, OwnTerminalPlacement},
-    screen_settings::font_glyphs::Glyphs,
+    screen_glyphs::Glyphs,
 };
 use rustix::{
     io::Errno,

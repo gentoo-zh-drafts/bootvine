@@ -16,7 +16,8 @@ use super::{
 };
 use crate::{
     boot_model::{FailedUnit, FailureCause, FailureExplanation, JournalExcerpt},
-    screen_settings::{color_scheme::FailureColors, font_glyphs::Glyphs},
+    screen_glyphs::Glyphs,
+    screen_settings::color_scheme::FailureColors,
 };
 
 pub(super) struct FailurePanel<'a> {
@@ -151,6 +152,7 @@ impl Widget for FailurePanel<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let block = rule(
             self.colors.rule,
+            self.glyphs.frame,
             self.glyphs.rule_corner,
             Line::from(" Failures ".fg(self.colors.title).bold()),
         );

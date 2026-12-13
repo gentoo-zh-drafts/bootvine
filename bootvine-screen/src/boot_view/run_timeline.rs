@@ -26,10 +26,8 @@ use super::{
 };
 use crate::{
     boot_model::{FinishedRun, MilestoneRow, RunOutcome},
-    screen_settings::{
-        color_scheme::TimelineColors,
-        font_glyphs::{Glyphs, GrowingTip},
-    },
+    screen_glyphs::{Glyphs, GrowingTip},
+    screen_settings::color_scheme::TimelineColors,
 };
 
 const MARK_WIDTH: u16 = 2;
@@ -206,6 +204,7 @@ impl Widget for Timeline<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let block = rule(
             self.colors.rule,
+            self.glyphs.frame,
             self.glyphs.rule_corner,
             Line::from(" Timeline ".fg(self.colors.title).bold()),
         );

@@ -12,4 +12,5 @@ pub mod boot_model;
 mod boot_test_fixtures;
 pub mod boot_view;
 pub mod screen_components;
+pub mod screen_glyphs;
 pub mod screen_settings;

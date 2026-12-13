@@ -364,7 +364,7 @@ terminal's own palette and, instead of reading the console font, loads
 that `BOOTVINE_FONTCONFIG_LIBRARY` names, or `libfontconfig.so.1` from the
 library search path when that variable is unset, so a Nix initramfs can point
 bootvine at fontconfig without changing the library path of kmscon. Without
-fontconfig in the search path it draws the plain glyphs. A named library that
+fontconfig in the search path it draws the Unicode glyph set. A named library that
 does not load, or a font that fontconfig cannot read, stops bootvine with an
 error, so a broken initramfs shows up as a failed unit instead of a screen
 without icons.

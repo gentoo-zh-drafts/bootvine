@@ -32,7 +32,8 @@ use bootvine_screen::{
         prompt::{Prompt, PromptMessage},
         screen_application::{BootWatch, Command, Message},
     },
-    screen_settings::{color_scheme::ColorSettings, config_file::Timing, font_glyphs::Glyphs},
+    screen_glyphs::Glyphs,
+    screen_settings::{color_scheme::ColorSettings, config_file::Timing},
 };
 use bootvine_service_manager::{
     console_session_error::ConsoleSessionError, monotonic_clock::monotonic_now,

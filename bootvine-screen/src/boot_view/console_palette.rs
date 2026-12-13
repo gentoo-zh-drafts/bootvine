@@ -5,7 +5,7 @@ use ratatui_core::{
     style::{Color, Modifier},
 };
 
-use crate::screen_settings::font_glyphs::Glyphs;
+use crate::screen_glyphs::Glyphs;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ConsolePalette {
