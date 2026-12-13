@@ -6,6 +6,7 @@ let
     ./helpers/unit_states.py
     ./helpers/held_boot.py
     ./helpers/screen_recording.py
+    ./helpers/session_terminal.py
   ];
   scriptOf = lib.concatMapStringsSep "\n\n" builtins.readFile;
 in

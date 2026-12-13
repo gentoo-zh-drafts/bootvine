@@ -5,10 +5,13 @@ from time import monotonic, sleep
 BOOTVINE_TERMINAL = 12
 
 
-def read_bootvine_terminal():
+FOREGROUND_TERMINAL_DEVICE = ""
+
+
+def read_terminal_screen(terminal_device):
     attributed, characters = machine.succeed(
-        f"base64 -w0 /dev/vcsa{BOOTVINE_TERMINAL}; echo; "
-        f"base64 -w0 /dev/vcsu{BOOTVINE_TERMINAL}"
+        f"base64 -w0 /dev/vcsa{terminal_device}; echo; "
+        f"base64 -w0 /dev/vcsu{terminal_device}"
     ).split()
     attributed = base64.b64decode(attributed)
     columns = attributed[1]
@@ -21,8 +24,17 @@ def text_rows(text, columns):
     return "\n".join(text[start : start + columns] for start in range(0, len(text), columns))
 
 
+def read_bootvine_terminal():
+    return read_terminal_screen(BOOTVINE_TERMINAL)
+
+
 def bootvine_screen_text():
     columns, text, _ = read_bootvine_terminal()
+    return text_rows(text, columns)
+
+
+def foreground_screen_text():
+    columns, text, _ = read_terminal_screen(FOREGROUND_TERMINAL_DEVICE)
     return text_rows(text, columns)
 
 

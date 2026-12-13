@@ -1,6 +1,9 @@
 { lib, ... }:
 {
-  imports = [ ../../features/initrd-shell.nix ];
+  imports = [
+    ../../features/initrd-shell.nix
+    ../../features/session-terminal-holder.nix
+  ];
 
   bootvineCheck.unitHolds = {
     initrd-hardware-probe = "initrd-start";

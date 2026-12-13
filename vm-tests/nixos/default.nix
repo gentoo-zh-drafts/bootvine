@@ -105,7 +105,7 @@ let
       publishedRecording = true;
     }
     {
-      flow = "enter-emergency";
+      flow = "enter-maintenance-shell";
       machineName = "getty-login";
       group = "quick";
       checkModules = heldBoot;
@@ -121,17 +121,6 @@ let
       machineName = "getty-login";
       group = "quick";
       checkModules = heldBoot;
-    }
-    {
-      flow = "contest-terminal";
-      machineName = "getty-login";
-      group = "quick";
-    }
-    {
-      flow = "contest-terminal";
-      machineName = "kmscon-getty-login";
-      group = "desktop";
-      enableOCR = true;
     }
     {
       flow = "switch-greeter-early";
@@ -179,17 +168,12 @@ let
       flow = "boot-to-login";
       machineName = "kmscon-greetd-login";
       group = "desktop";
+      enableOCR = true;
     }
     {
       flow = "unlock-during-root-switch";
       machineName = "luks-volume";
       group = "quick";
-    }
-    {
-      flow = "enter-rescue";
-      machineName = "getty-login";
-      group = "quick";
-      checkModules = heldBoot;
     }
     {
       flow = "boot-specialisation";
@@ -203,19 +187,17 @@ let
     boot-to-login = "watch the boot, hand over to the login and watch the shutdown";
     boot-repeatedly = "reach the greeter on every boot";
     unlock-during-root-switch = "switch to the real root while a passphrase prompt is open";
-    enter-rescue = "reach the rescue shell in stage 2";
     unlock-volume = "type the passphrase bootvine asks for";
     fail-unlock = "mistype a passphrase and land in the emergency shell";
     kill-viewer = "unlock the volume after bootvine was killed";
     show-failures = "read why each unit failed";
-    enter-emergency = "reach the emergency shell in stage 2";
+    enter-maintenance-shell = "reach the rescue and the emergency shell in stage 2";
     answer-prompts = "answer passphrase prompts of every kind";
     disturb-console = "other programs write to the console bootvine draws on";
-    contest-terminal = "shut down while a session holds its terminal";
     switch-greeter-early = "a greeter takes its terminal before bootvine hands over";
     leave-viewer = "leave bootvine early, by key or by signal";
     restart-manager = "PID 1 restarts or reloads during the boot";
-    restart-machine = "soft-reboot and reboot the machine";
+    restart-machine = "soft-reboot, then reboot while a session holds its terminal";
     resume-hibernation = "hibernate the machine and resume it";
     play-demo = "play the scripted demo in kmscon";
     boot-specialisation = "show the generation and the specialisation that was booted";
