@@ -1,0 +1,23 @@
+id: symbol-outside-glyph-tiers
+language: rust
+severity: error
+message: "This draws a non-ASCII symbol that no glyph tier lists, so a font without it shows tofu."
+note: "Add the symbol to a field of Glyphs in screen_glyphs, give every tier a value for it, and draw that field."
+files:
+  - bootvine-screen/src/**/*.rs
+ignores:
+  - bootvine-screen/src/screen_glyphs/**
+  - bootvine-screen/src/**/*_tests.rs
+  - bootvine-screen/src/**/*_fixtures.rs
+rule:
+  any:
+    - kind: string_literal
+    - kind: raw_string_literal
+    - kind: char_literal
+  regex: '[^\x00-\x7F]|\\u\{'
+  not:
+    inside:
+      kind: mod_item
+      stopBy: end
+      follows:
+        pattern: "#[cfg(test)]"

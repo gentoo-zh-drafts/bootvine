@@ -5,7 +5,10 @@ use ratatui_core::{
     style::Color,
 };
 
-use super::screen_render_fixtures::{SCREEN, boot_in_progress};
+use super::screen_render_fixtures::{
+    CRYPTSETUP_MESSAGE, PROMPT_SHOWN_AT, REQUEST_FILE, SCREEN, boot_in_progress,
+    cryptsetup_request, explained_nvidia_failure,
+};
 use crate::{
     boot_model::{
         ActiveState, Activity, BootChange, BootJobs, FailureCause, JobKind, JobResult,
@@ -18,9 +21,7 @@ use crate::{
     boot_view::console_palette::{ConsoleLook, ConsolePalette},
     screen_components::{
         passphrase_input::KeyPress,
-        password_request::{
-            PasswordRequest, PromptAsker, PromptDeadline, RequestHint, TypingDisplay,
-        },
+        password_request::RequestHint,
         prompt::PromptMessage,
         screen_application::{BootWatch, Message},
     },
@@ -31,9 +32,6 @@ use crate::{
         semantic_palette::SemanticPalette,
     },
 };
-
-const CRYPTSETUP_MESSAGE: &str =
-    "Please enter passphrase for disk Samsung SSD 980 PRO 1TB (cryptroot):";
 
 #[test]
 fn the_stage_says_when_the_manager_has_not_answered_yet() {
@@ -150,21 +148,6 @@ fn tree_on_top_timeline_below() {
         lines[23].starts_with("∑ → 2 running │ √ 2 done │ 3 waiting │ × 1 failed"),
         "{screen}"
     );
-}
-
-const PROMPT_SHOWN_AT: Duration = Duration::from_millis(12_400);
-const REQUEST_FILE: &str = "/run/systemd/ask-password/ask.cryptroot";
-
-fn cryptsetup_request(hint: RequestHint) -> PasswordRequest {
-    PasswordRequest {
-        file: PathBuf::from(REQUEST_FILE),
-        message: CRYPTSETUP_MESSAGE.to_owned(),
-        socket: PathBuf::from("/run/systemd/ask-password/sck.cryptroot"),
-        typing_display: TypingDisplay::Masked,
-        not_after: PromptDeadline::Never,
-        asker: PromptAsker::Process(1),
-        hint,
-    }
 }
 
 #[test]
@@ -477,21 +460,6 @@ fn the_timeline_keeps_only_the_slowest_finished_runs() {
         ["run05", "run06", "run07", "run08", "run09"],
         "{screen}"
     );
-}
-
-fn explained_nvidia_failure() -> BootJobs {
-    let mut state = boot_in_progress();
-    state.explain_failure(
-        "nvidia-powerd.service",
-        FailureCause {
-            reason: "exited with status 1".to_owned(),
-            journal_excerpt: JournalExcerpt::Lines(vec![
-                "ERROR! Failed to get system power limits".to_owned(),
-                "giving up".to_owned(),
-            ]),
-        },
-    );
-    state
 }
 
 #[test]

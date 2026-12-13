@@ -1,0 +1,10 @@
+id: symbol-outside-glyph-tiers
+valid:
+  - "fn unit_count(count: usize) -> String { format!(\"{count} units\") }"
+  - "fn corner(glyphs: &Glyphs) -> &'static str { glyphs.rule_corner }"
+  - "#[cfg(test)]\nmod tests {\n    fn drawn() -> &'static str { \"× web\" }\n}"
+invalid:
+  - "fn rule_line() -> &'static str { \"─\" }"
+  - "fn more_failed(count: usize) -> String { format!(\"… {count} more failed\") }"
+  - "fn bullet() -> char { '●' }"
+  - "fn arrow() -> &'static str { \"\\u{2192}\" }"

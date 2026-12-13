@@ -1,4 +1,4 @@
-use std::{rc::Rc, time::Duration};
+use std::{path::PathBuf, rc::Rc, time::Duration};
 
 use ratatui_core::{
     buffer::Buffer,
@@ -8,7 +8,7 @@ use ratatui_core::{
 
 use crate::{
     boot_model::{
-        BootJobs, JobResult, Phase, Scope,
+        BootJobs, FailureCause, JobResult, JournalExcerpt, Phase, Scope,
         boot_origin::{BootOrigin, BootedGeneration, GenerationVariant, SystemName},
     },
     boot_test_fixtures::{queued_boot, running, waiting},
@@ -18,6 +18,9 @@ use crate::{
         component::{Component, Viewed},
         console_claim::{ConsoleClaim, Foreground, MarkerPresence, OwnConsole},
         handover::Handover,
+        password_request::{
+            PasswordRequest, PromptAsker, PromptDeadline, RequestHint, TypingDisplay,
+        },
         prompt::Prompt,
         screen_application::{BootWatch, Message, ScreenView},
     },
@@ -65,6 +68,20 @@ impl BootWatch {
         };
         let mut buffer = Buffer::empty(Rect::from((Position::ORIGIN, size)));
         boot_view.paint(self.console_claim.console_look.console_palette, &mut buffer);
+        let glyph_table = &self.console_claim.console_look.glyph_table;
+        let outside_glyph_table: String = buffer
+            .content
+            .iter()
+            .flat_map(|cell| cell.symbol().chars())
+            .filter(|symbol| {
+                !symbol.is_ascii() && !glyph_table.drawn_symbols().any(|drawn| drawn == *symbol)
+            })
+            .collect();
+        assert!(
+            outside_glyph_table.is_empty(),
+            "{outside_glyph_table:?} drawn outside the {:?} glyph table",
+            glyph_table.tier
+        );
         buffer
     }
 
@@ -202,4 +219,37 @@ pub(super) fn described_boot() -> BootJobs {
                 .described("Load/Save RF Kill Switch Status"),
         ],
     )
+}
+
+pub(super) const CRYPTSETUP_MESSAGE: &str =
+    "Please enter passphrase for disk Samsung SSD 980 PRO 1TB (cryptroot):";
+
+pub(super) const PROMPT_SHOWN_AT: Duration = Duration::from_millis(12_400);
+pub(super) const REQUEST_FILE: &str = "/run/systemd/ask-password/ask.cryptroot";
+
+pub(super) fn cryptsetup_request(hint: RequestHint) -> PasswordRequest {
+    PasswordRequest {
+        file: PathBuf::from(REQUEST_FILE),
+        message: CRYPTSETUP_MESSAGE.to_owned(),
+        socket: PathBuf::from("/run/systemd/ask-password/sck.cryptroot"),
+        typing_display: TypingDisplay::Masked,
+        not_after: PromptDeadline::Never,
+        asker: PromptAsker::Process(1),
+        hint,
+    }
+}
+
+pub(super) fn explained_nvidia_failure() -> BootJobs {
+    let mut state = boot_in_progress();
+    state.explain_failure(
+        "nvidia-powerd.service",
+        FailureCause {
+            reason: "exited with status 1".to_owned(),
+            journal_excerpt: JournalExcerpt::Lines(vec![
+                "ERROR! Failed to get system power limits".to_owned(),
+                "giving up".to_owned(),
+            ]),
+        },
+    );
+    state
 }

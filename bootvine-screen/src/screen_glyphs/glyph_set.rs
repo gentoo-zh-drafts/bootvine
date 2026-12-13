@@ -51,7 +51,7 @@ pub enum PowerlineArrow {
 }
 
 impl Glyphs {
-    pub(super) fn drawn_symbols(&self) -> impl Iterator<Item = char> + '_ {
+    pub(crate) fn drawn_symbols(&self) -> impl Iterator<Item = char> + '_ {
         let marks = [
             self.done,
             self.failed,

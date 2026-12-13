@@ -13,50 +13,60 @@ pub(crate) fn covered_by(font_symbols: &'static str) -> impl Fn(char) -> bool {
     move |symbol| symbol.is_ascii() || font_symbols.contains(symbol)
 }
 
+struct ExpectedTier {
+    font_symbols: &'static str,
+    tier: GlyphTier,
+}
+
 #[test]
-fn a_nerd_font_gets_the_nerd_font_tier() {
+fn each_reference_font_gets_the_richest_tier_it_fully_covers() {
     assert_eq!(Glyphs::fitting(|_| true).tier, GlyphTier::NerdFont);
-}
-
-#[test]
-fn truetype_fonts_without_nerd_glyphs_get_the_unicode_tier() {
-    [LILEX, DEJAVU_SANS_MONO, JETBRAINS_MONO]
-        .into_iter()
-        .for_each(|font_symbols| {
-            assert_eq!(
-                Glyphs::fitting(covered_by(font_symbols)).tier,
-                GlyphTier::Unicode,
-                "{font_symbols}"
-            );
-        });
-}
-
-#[test]
-fn kernel_console_fonts_get_the_code_page_tier() {
-    [LAT2_TERMINUS16, TER_U32N, TER_V20N, DEFAULT8X16]
-        .into_iter()
-        .for_each(|font_symbols| {
-            assert_eq!(
-                Glyphs::fitting(covered_by(font_symbols)).tier,
-                GlyphTier::CodePage,
-                "{font_symbols}"
-            );
-        });
-}
-
-#[test]
-fn an_ascii_font_gets_the_ascii_tier() {
-    assert_eq!(
-        Glyphs::fitting(|symbol| symbol.is_ascii()).tier,
-        GlyphTier::Ascii
-    );
-}
-
-#[test]
-fn the_ascii_tier_draws_only_ascii() {
-    assert!(
-        Glyphs::fitting(|symbol| symbol.is_ascii())
+    [
+        ExpectedTier {
+            font_symbols: LILEX,
+            tier: GlyphTier::Unicode,
+        },
+        ExpectedTier {
+            font_symbols: DEJAVU_SANS_MONO,
+            tier: GlyphTier::Unicode,
+        },
+        ExpectedTier {
+            font_symbols: JETBRAINS_MONO,
+            tier: GlyphTier::Unicode,
+        },
+        ExpectedTier {
+            font_symbols: LAT2_TERMINUS16,
+            tier: GlyphTier::CodePage,
+        },
+        ExpectedTier {
+            font_symbols: TER_U32N,
+            tier: GlyphTier::CodePage,
+        },
+        ExpectedTier {
+            font_symbols: TER_V20N,
+            tier: GlyphTier::CodePage,
+        },
+        ExpectedTier {
+            font_symbols: DEFAULT8X16,
+            tier: GlyphTier::CodePage,
+        },
+        ExpectedTier {
+            font_symbols: "",
+            tier: GlyphTier::Ascii,
+        },
+    ]
+    .into_iter()
+    .for_each(|expected| {
+        let picked = Glyphs::fitting(covered_by(expected.font_symbols));
+        assert_eq!(picked.tier, expected.tier, "{}", expected.font_symbols);
+        let uncovered: String = picked
             .drawn_symbols()
-            .all(|symbol| symbol.is_ascii())
-    );
+            .filter(|symbol| !covered_by(expected.font_symbols)(*symbol))
+            .collect();
+        assert!(
+            uncovered.is_empty(),
+            "{uncovered:?} in {}",
+            expected.font_symbols
+        );
+    });
 }
