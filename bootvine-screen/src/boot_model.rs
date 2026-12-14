@@ -1,6 +1,7 @@
 mod boot_change;
 pub mod boot_origin;
 mod job_ingestion;
+mod journal_classification;
 mod reached_milestones;
 #[cfg(test)]
 mod timestamp_order_tests;
@@ -115,8 +116,21 @@ pub struct FailureCause {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JournalExcerpt {
-    Lines(Vec<String>),
+    Lines(Vec<JournalLine>),
     Unreadable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JournalLine {
+    pub severity: LineSeverity,
+    pub text: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineSeverity {
+    Error,
+    Warning,
+    Other,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

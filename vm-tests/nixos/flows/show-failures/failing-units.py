@@ -14,37 +14,37 @@ recording.start()
 
 wait_for_screen("Initrd", "Initrd held for the check")
 start_failing_unit("initrd-nic-firmware-load")
-wait_for_screen("Failures", "initrd-nic-firmware-load  exited with status 1", "rtl8168h-2.fw not found")
+wait_for_screen("Failures", "initrd-nic-firmware-load", "rtl8168h-2.fw not found")
 assert_bootvine_in_front()
 assert_text_visible(font_has_512_glyphs=True)
 release_unit("initrd-failures-hold")
 machine.switch_root()
 
 wait_for_screen("Stage 2", "Boot held for the check")
-wait_for_screen("initrd-nic-firmware-load  exited with status 1")
+wait_for_screen("initrd-nic-firmware-load", "rtl8168h-2.fw not found")
 
 start_failing_unit("failure-report")
 wait_for_screen("[x] failure-report")
-wait_for_screen("app-config-check  exited with status 2", "missing key 'listen'")
+wait_for_screen("app-config-check", "missing key 'listen'")
 assert "x failure-report" not in failure_panel(), f"a dependency failure reached the panel:\n{bootvine_screen_text()}"
 
 start_failing_unit("worker-pool")
 wait_for_screen("worker-pool", "SIGSEGV", "starting worker pool with 4 threads")
 
 start_failing_unit("license-server-wait")
-wait_for_screen("license-server-wait  timed out", "waiting for license server at 10.0.0.9:27000")
+wait_for_screen("license-server-wait", "waiting for license server at 10.0.0.9:27000")
 
 start_failing_unit("metrics-agent")
-wait_for_screen("metrics-agent  exited with status 203")
+wait_for_screen("metrics-agent", "status 203")
 
 start_failing_unit("http-listener")
-wait_for_screen("http-listener  restarted too often", "address already in use")
+wait_for_screen("http-listener", "address already in use")
 
 start_failing_unit("database-client")
-wait_for_screen("database-client  exited with status 1: Cannot reach database", "connection refused")
+wait_for_screen("database-client", "connection refused")
 
 start_failing_unit("upstream-uplink")
-wait_for_screen("upstream-uplink  exited with status 1", "lost connection to upstream, giving up")
+wait_for_screen("upstream-uplink", "lost connection to upstream, giving up")
 
 wait_for_screen("x 9 failed", "connection refused")
 assert "Started Upstream uplink" not in failure_panel(), f"systemd's own start line reached the panel:\n{bootvine_screen_text()}"

@@ -63,8 +63,10 @@ running-label = 15
 rule = 8
 title = 9
 unit = 9
-reason = 15
+error-line = 1
+warning-line = 3
 log = 7
+reason = 8
 overflow = 8
 
 [colors.footer]
@@ -111,7 +113,7 @@ To change the whole look, change the terminal's palette, as
 | `stages` | the finished stages, such as the initrd |
 | `tree` | the unit tree |
 | `timeline` | the timeline of the slowest units |
-| `failures` | the failed units with their reason and last journal lines |
+| `failures` | each failed unit's telling journal line, coloured by severity, and its reason |
 | `footer` | the tallies of done, running, waiting and failed units |
 | `password` | the passphrase popup |
 

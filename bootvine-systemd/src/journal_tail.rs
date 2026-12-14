@@ -4,6 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use bootvine_screen::boot_model::{JournalLine, LineSeverity};
 use sdjournal::{EntryRef, Journal, JournalConfig, LiveJournal, LiveSubscription, SdJournalError};
 
 use crate::bootvine_runs::RunRecordError;
@@ -41,7 +42,7 @@ enum ManagerSummary {
 }
 
 struct UnitMessages {
-    oldest_first: Vec<String>,
+    oldest_first: Vec<JournalLine>,
     manager_summary: ManagerSummary,
 }
 
@@ -54,7 +55,7 @@ pub(crate) fn settled_unit_messages(
     unit: &str,
     wanted: usize,
     patience: Duration,
-) -> Result<Vec<String>, JournalReadError> {
+) -> Result<Vec<JournalLine>, JournalReadError> {
     read_settled_messages(unit, wanted, Instant::now() + patience)
 }
 
@@ -62,7 +63,7 @@ fn read_settled_messages(
     unit: &str,
     wanted: usize,
     deadline: Instant,
-) -> Result<Vec<String>, JournalReadError> {
+) -> Result<Vec<JournalLine>, JournalReadError> {
     let boot_id = current_boot_id()?;
     let mut live_journal = woken_journal()?;
     let mut unit_filter = live_journal.filter();
@@ -163,7 +164,7 @@ fn scan_newest_messages(
 
 enum EntryRole {
     ManagerSummary,
-    UnitMessage(String),
+    UnitMessage(JournalLine),
     Blank,
 }
 
@@ -187,8 +188,21 @@ impl From<&EntryRef> for EntryRole {
         let shown_message = String::from_utf8_lossy(message);
         match printable_line(&shown_message) {
             blank if blank.is_empty() => Self::Blank,
-            message => Self::UnitMessage(message),
+            text => Self::UnitMessage(JournalLine::classified(
+                &text,
+                entry
+                    .get("PRIORITY")
+                    .map_or(LineSeverity::Other, journal_line_severity),
+            )),
         }
+    }
+}
+
+fn journal_line_severity(priority_field: &[u8]) -> LineSeverity {
+    match priority_field {
+        b"0" | b"1" | b"2" | b"3" => LineSeverity::Error,
+        b"4" => LineSeverity::Warning,
+        _ => LineSeverity::Other,
     }
 }
 
@@ -199,4 +213,17 @@ fn printable_line(message: &str) -> String {
             .filter(|character| !character.is_control())
             .collect();
     printable.trim_end().to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn journal_priorities_become_line_severities() {
+        assert_eq!(journal_line_severity(b"3"), LineSeverity::Error);
+        assert_eq!(journal_line_severity(b"0"), LineSeverity::Error);
+        assert_eq!(journal_line_severity(b"4"), LineSeverity::Warning);
+        assert_eq!(journal_line_severity(b"6"), LineSeverity::Other);
+    }
 }

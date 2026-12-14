@@ -199,19 +199,20 @@ bootvine started, bootvine waits behind it.
 
 _`failing-units` machine · virtual terminal, Terminus bitmap font._
 
-A unit that broke or timed out gets an entry in the failure panel, newest
+A unit that broke or timed out gets one row in the failure panel, newest
 first:
 
-- **The headline**: the unit and why it failed, such as `exited with status 2`,
-  `killed by SIGSEGV`, `timed out`, `restarted too often` or
-  `exited with status 203` (systemd could not run the command). A service that
-  reported a status with `sd_notify` adds it, as in
-  `exited with status 1: Cannot reach database`.
-- **The journal lines**: up to six of the unit's last messages from this boot,
-  the same ones `journalctl -u` shows, without systemd's own "Starting…" and
+- **The telling line**: the unit's newest error from this boot's journal, else
+  its newest warning, else its last message. These are the lines
+  `journalctl -u` shows, without systemd's own "Starting…" and
   "Failed with result…" lines.
-- **Out of room**: the newest failure keeps its lines, older ones shrink to
-  their headline, and a last line counts the rest.
+- **The reason**, dimmed at the end: why systemd says it failed, such as
+  `status 2`, `SIGSEGV`, `timed out`, `restart limit` or `status 203` (systemd
+  could not run the command). A service that reported a status with
+  `sd_notify` adds it, as in `status 1: Cannot reach database`. A unit without
+  journal lines shows only the reason. On a narrow screen the reason gives way
+  first.
+- **Out of room**: a last line counts the failures that do not fit.
 - **What stays out**: a unit that failed only because one it needed did stays
   dimmed in the tree, so the panel points at the unit that actually broke.
   The footer counts both.

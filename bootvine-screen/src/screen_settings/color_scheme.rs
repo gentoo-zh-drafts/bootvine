@@ -113,8 +113,10 @@ part_colors!(FailureColors {
     rule: 8,
     title: 9,
     unit: 9,
-    reason: 15,
+    error_line: 1,
+    warning_line: 3,
     log: 7,
+    reason: 8,
     overflow: 8,
 });
 

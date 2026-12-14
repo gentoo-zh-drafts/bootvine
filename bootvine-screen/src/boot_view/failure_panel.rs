@@ -1,9 +1,7 @@
-use std::iter::once;
-
 use ratatui_core::{
     buffer::Buffer,
     layout::{
-        Constraint::{Fill, Length, Max},
+        Constraint::{Fill, Length, Max, Min},
         Layout, Rect,
     },
     style::Stylize,
@@ -18,7 +16,9 @@ use super::{
     solved_widths,
 };
 use crate::{
-    boot_model::{FailedUnit, FailureCause, FailureExplanation, JournalExcerpt},
+    boot_model::{
+        FailedUnit, FailureCause, FailureExplanation, JournalExcerpt, JournalLine, LineSeverity,
+    },
     screen_glyphs::Glyphs,
     screen_settings::color_scheme::FailureColors,
 };
@@ -29,42 +29,62 @@ pub(super) struct FailurePanel<'a> {
     pub glyphs: &'a Glyphs,
 }
 
-enum PanelRow<'a> {
-    Headline(&'a FailedUnit),
-    LogLine(&'a str),
+#[derive(Debug, PartialEq, Eq)]
+enum TellingLine<'a> {
+    Journal {
+        line: &'a JournalLine,
+        reason: &'a str,
+    },
+    UnreadableJournal {
+        reason: &'a str,
+    },
+    Reason(&'a str),
+    Unexplained,
 }
 
-struct PanelRows<'a> {
-    shown: Vec<PanelRow<'a>>,
+struct ShownFailures<'a> {
+    shown: Vec<&'a FailedUnit>,
     hidden_failures: usize,
 }
 
 struct ColumnWidths {
     label: u16,
+    telling_line: u16,
     reason: u16,
 }
 
 const UNREADABLE_JOURNAL: &str = "the journal of this unit could not be read";
+const TELLING_LINE_MIN_WIDTH: u16 = 16;
 
-fn log_lines(failed: &FailedUnit) -> Vec<&str> {
+fn most_severe_line(lines: &[JournalLine]) -> Option<&JournalLine> {
+    [LineSeverity::Error, LineSeverity::Warning]
+        .into_iter()
+        .find_map(|severity| lines.iter().rev().find(|line| line.severity == severity))
+        .or_else(|| lines.last())
+}
+
+fn telling_line(failed: &FailedUnit) -> TellingLine<'_> {
     match &failed.explanation {
         FailureExplanation::Explained(FailureCause {
+            reason,
             journal_excerpt: JournalExcerpt::Lines(lines),
-            ..
-        }) => lines.iter().map(String::as_str).collect(),
+        }) => match most_severe_line(lines) {
+            Some(line) => TellingLine::Journal { line, reason },
+            None => TellingLine::Reason(reason),
+        },
         FailureExplanation::Explained(FailureCause {
+            reason,
             journal_excerpt: JournalExcerpt::Unreadable,
-            ..
-        }) => vec![UNREADABLE_JOURNAL],
-        FailureExplanation::Unexplained | FailureExplanation::Reasoned(_) => Vec::new(),
+        }) => TellingLine::UnreadableJournal { reason },
+        FailureExplanation::Reasoned(reason) => TellingLine::Reason(reason),
+        FailureExplanation::Unexplained => TellingLine::Unexplained,
     }
 }
 
-fn failure_reason(failed: &FailedUnit) -> &str {
-    match &failed.explanation {
-        FailureExplanation::Explained(FailureCause { reason, .. })
-        | FailureExplanation::Reasoned(reason) => reason,
-        FailureExplanation::Unexplained => "",
+fn suffix_reason<'a>(telling: &TellingLine<'a>) -> &'a str {
+    match telling {
+        TellingLine::Journal { reason, .. } | TellingLine::UnreadableJournal { reason } => reason,
+        TellingLine::Reason(_) | TellingLine::Unexplained => "",
     }
 }
 
@@ -73,117 +93,114 @@ impl<'a> FailurePanel<'a> {
         if self.newest_first.is_empty() {
             return 0;
         }
-        let rows: usize = self
-            .newest_first
-            .iter()
-            .map(|failed| 1 + log_lines(failed).len())
-            .sum();
-        u16::try_from(rows.min(usize::from(u16::MAX - TEXT_ROW_HEIGHT)))
-            .expect("the rows are capped below u16::MAX")
+        u16::try_from(
+            self.newest_first
+                .len()
+                .min(usize::from(u16::MAX - TEXT_ROW_HEIGHT)),
+        )
+        .expect("the rows are capped below u16::MAX")
             + TEXT_ROW_HEIGHT
     }
 
-    fn rows_within(&self, rows: usize) -> PanelRows<'a> {
-        if self.newest_first.len() > rows {
-            let Some(headline_rows) = rows.checked_sub(1) else {
-                return PanelRows {
-                    shown: Vec::new(),
-                    hidden_failures: self.newest_first.len(),
-                };
-            };
-            return PanelRows {
-                shown: self
-                    .newest_first
-                    .iter()
-                    .take(headline_rows)
-                    .map(|failed| PanelRow::Headline(failed))
-                    .collect(),
-                hidden_failures: self.newest_first.len() - headline_rows,
-            };
-        }
-        let mut spare_rows = rows - self.newest_first.len();
-        let shown = self
+    fn failures_within(&self, area: Rect) -> ShownFailures<'a> {
+        let table_room = if self.newest_first.len() > usize::from(area.height) {
+            let [table_room, _] =
+                area.layout(&Layout::vertical([Fill(1), Length(TEXT_ROW_HEIGHT)]));
+            table_room
+        } else {
+            area
+        };
+        let shown: Vec<&FailedUnit> = self
             .newest_first
             .iter()
-            .flat_map(|failed| {
-                let kept_log_lines: Vec<&str> =
-                    log_lines(failed).into_iter().take(spare_rows).collect();
-                spare_rows -= kept_log_lines.len();
-                once(PanelRow::Headline(failed))
-                    .chain(kept_log_lines.into_iter().map(PanelRow::LogLine))
-            })
+            .copied()
+            .take(usize::from(table_room.height))
             .collect();
-        PanelRows {
+        ShownFailures {
+            hidden_failures: self.newest_first.len() - shown.len(),
             shown,
-            hidden_failures: 0,
         }
     }
 
-    fn column_widths(&self, width: u16) -> ColumnWidths {
-        let widest_label = self
-            .newest_first
+    fn column_widths(&self, shown: &[&FailedUnit], width: u16) -> ColumnWidths {
+        let widest_label = shown
             .iter()
             .map(|failed| text_width(&failed.label))
+            .max()
+            .unwrap_or_default();
+        let widest_reason = shown
+            .iter()
+            .map(|failed| text_width(suffix_reason(&telling_line(failed))))
             .max()
             .unwrap_or_default();
         let solved = solved_widths(
             &[
                 Length(text_width(self.glyphs.failed)),
                 Max(widest_label),
-                Fill(1),
+                Min(TELLING_LINE_MIN_WIDTH),
+                Max(widest_reason),
             ],
             width,
         );
         ColumnWidths {
             label: solved[1].width,
-            reason: solved[2].width,
+            telling_line: solved[2].width,
+            reason: solved[3].width,
         }
     }
 
-    fn table_row(&self, panel_row: &PanelRow, widths: &ColumnWidths) -> Row<'static> {
-        match panel_row {
-            PanelRow::Headline(failed) => Row::new([
-                Span::from(self.glyphs.failed).fg(self.colors.unit),
-                fit_width(&failed.label, widths.label, self.glyphs.ellipsis)
-                    .fg(self.colors.unit)
-                    .bold(),
-                fit_width(failure_reason(failed), widths.reason, self.glyphs.ellipsis)
-                    .fg(self.colors.reason),
-            ]),
-            PanelRow::LogLine(line) => Row::new([
-                Span::default(),
-                Span::default(),
-                fit_width(line, widths.reason, self.glyphs.ellipsis).fg(self.colors.log),
-            ]),
-        }
+    fn table_row(&self, failed: &FailedUnit, widths: &ColumnWidths) -> Row<'static> {
+        let fitted = |text: &str, width: u16| fit_width(text, width, self.glyphs.ellipsis);
+        let telling = telling_line(failed);
+        let telling_cell = match &telling {
+            TellingLine::Journal { line, .. } => {
+                fitted(&line.text, widths.telling_line).fg(match line.severity {
+                    LineSeverity::Error => self.colors.error_line,
+                    LineSeverity::Warning => self.colors.warning_line,
+                    LineSeverity::Other => self.colors.log,
+                })
+            }
+            TellingLine::UnreadableJournal { .. } => {
+                fitted(UNREADABLE_JOURNAL, widths.telling_line).fg(self.colors.log)
+            }
+            TellingLine::Reason(reason) => fitted(reason, widths.telling_line).fg(self.colors.log),
+            TellingLine::Unexplained => Span::default(),
+        };
+        Row::new([
+            Span::from(self.glyphs.failed).fg(self.colors.unit),
+            fitted(&failed.label, widths.label)
+                .fg(self.colors.unit)
+                .bold(),
+            telling_cell,
+            fitted(suffix_reason(&telling), widths.reason).fg(self.colors.reason),
+        ])
     }
 
     fn render_rows(&self, area: Rect, buf: &mut Buffer) {
-        let panel_rows = self.rows_within(usize::from(area.height));
-        let widths = self.column_widths(area.width);
-        let table_rows: Vec<Row> = panel_rows
-            .shown
-            .iter()
-            .map(|panel_row| self.table_row(panel_row, &widths))
-            .collect();
-        let table_height =
-            u16::try_from(table_rows.len()).expect("the shown rows fit the panel area");
+        let shown_failures = self.failures_within(area);
+        let widths = self.column_widths(&shown_failures.shown, area.width);
+        let table_height = u16::try_from(shown_failures.shown.len())
+            .expect("the shown failures fit the panel area");
         let [table_area, overflow_area] =
             area.layout(&Layout::vertical([Length(table_height), Fill(1)]));
         Table::new(
-            table_rows,
+            shown_failures
+                .shown
+                .iter()
+                .map(|failed| self.table_row(failed, &widths)),
             [
                 Length(text_width(self.glyphs.failed)),
                 Length(widths.label),
+                Length(widths.telling_line),
                 Length(widths.reason),
             ],
         )
         .column_spacing(COLUMN_GAP_WIDTH)
         .render(table_area, buf);
-        if panel_rows.hidden_failures > 0 {
+        if shown_failures.hidden_failures > 0 {
             Line::from(format!(
                 "{} {} more failed",
-                self.glyphs.ellipsis, panel_rows.hidden_failures
+                self.glyphs.ellipsis, shown_failures.hidden_failures
             ))
             .fg(self.colors.overflow)
             .render(overflow_area, buf);
@@ -208,104 +225,110 @@ impl Widget for FailurePanel<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        boot_model::{FailureCause, FailureKind},
-        screen_settings::color_scheme::FailureColors,
-    };
+    use crate::boot_model::FailureKind;
 
-    fn explained(label: &str, log_lines: &[&str]) -> FailedUnit {
+    fn journal_line(severity: LineSeverity, text: &str) -> JournalLine {
+        JournalLine {
+            severity,
+            text: text.to_owned(),
+        }
+    }
+
+    fn explained(label: &str, lines: Vec<JournalLine>) -> FailedUnit {
         FailedUnit {
             unit: format!("{label}.service"),
             label: label.to_owned(),
             kind: FailureKind::Broke,
             explanation: FailureExplanation::Explained(FailureCause {
-                reason: "exited with status 1".to_owned(),
-                journal_excerpt: JournalExcerpt::Lines(
-                    log_lines.iter().map(ToString::to_string).collect(),
-                ),
+                reason: "status 1".to_owned(),
+                journal_excerpt: JournalExcerpt::Lines(lines),
             }),
         }
     }
 
-    fn kept_rows(failures: &[FailedUnit], rows: usize) -> Vec<String> {
-        let colors = FailureColors::default();
-        let glyphs = Glyphs::default();
-        let panel_rows = FailurePanel {
-            newest_first: failures.iter().collect(),
-            colors: &colors,
-            glyphs: &glyphs,
+    fn told(failed: &FailedUnit) -> &str {
+        match telling_line(failed) {
+            TellingLine::Journal { line, .. } => &line.text,
+            TellingLine::UnreadableJournal { .. } => UNREADABLE_JOURNAL,
+            TellingLine::Reason(reason) => reason,
+            TellingLine::Unexplained => "",
         }
-        .rows_within(rows);
-        panel_rows
-            .shown
-            .iter()
-            .map(|panel_row| match panel_row {
-                PanelRow::Headline(failed) => failed.label.clone(),
-                PanelRow::LogLine(line) => format!("log: {line}"),
-            })
-            .chain(
-                (panel_rows.hidden_failures > 0)
-                    .then(|| format!("{} more failed", panel_rows.hidden_failures)),
-            )
-            .collect()
     }
 
     #[test]
-    fn the_newest_failure_keeps_its_lines_and_older_ones_shrink_to_a_headline() {
-        let failures = [
-            explained("web", &["bind: address in use", "giving up"]),
-            explained("db", &["disk full"]),
-            explained("cache", &["no memory"]),
-        ];
-        assert_eq!(
-            kept_rows(&failures, 5),
-            [
-                "web",
-                "log: bind: address in use",
-                "log: giving up",
-                "db",
-                "cache"
-            ]
+    fn the_newest_error_tells_why_a_unit_failed() {
+        let failed = explained(
+            "nvidia-powerd",
+            vec![
+                journal_line(LineSeverity::Error, "Failed to get system power limits"),
+                journal_line(LineSeverity::Error, "Client has not registered"),
+                journal_line(LineSeverity::Warning, "retrying"),
+                journal_line(LineSeverity::Other, "shutting down"),
+            ],
         );
+        assert_eq!(told(&failed), "Client has not registered");
     }
 
     #[test]
-    fn room_left_by_the_newest_failure_goes_to_older_ones() {
-        let failures = [
-            explained("web", &["giving up"]),
-            explained("db", &["disk full", "read-only file system"]),
-            explained("cache", &["no memory"]),
-        ];
-        assert_eq!(
-            kept_rows(&failures, 6),
-            [
-                "web",
-                "log: giving up",
-                "db",
-                "log: disk full",
-                "log: read-only file system",
-                "cache"
-            ]
+    fn a_warning_tells_when_there_is_no_error() {
+        let failed = explained(
+            "web",
+            vec![
+                journal_line(LineSeverity::Warning, "port in use"),
+                journal_line(LineSeverity::Other, "exiting"),
+            ],
         );
+        assert_eq!(told(&failed), "port in use");
+    }
+
+    #[test]
+    fn the_last_line_tells_when_nothing_is_marked_severe() {
+        let failed = explained(
+            "uplink",
+            vec![
+                journal_line(LineSeverity::Other, "connected to upstream"),
+                journal_line(LineSeverity::Other, "lost connection, giving up"),
+            ],
+        );
+        assert_eq!(told(&failed), "lost connection, giving up");
+        assert_eq!(suffix_reason(&telling_line(&failed)), "status 1");
+    }
+
+    #[test]
+    fn without_journal_lines_the_reason_tells_and_no_suffix_repeats_it() {
+        let failed = explained("tailscaled", Vec::new());
+        assert_eq!(told(&failed), "status 1");
+        assert_eq!(suffix_reason(&telling_line(&failed)), "");
     }
 
     #[test]
     fn failures_beyond_the_room_are_counted() {
         let failures = [
-            explained("web", &["giving up"]),
-            explained("db", &[]),
-            explained("cache", &[]),
-            explained("queue", &[]),
+            explained("web", Vec::new()),
+            explained("db", Vec::new()),
+            explained("cache", Vec::new()),
+            explained("queue", Vec::new()),
         ];
-        assert_eq!(kept_rows(&failures, 3), ["web", "db", "2 more failed"]);
-    }
-
-    #[test]
-    fn an_unexplained_failure_has_no_reason() {
-        let unexplained = FailedUnit {
-            explanation: FailureExplanation::Unexplained,
-            ..explained("web", &[])
+        let colors = FailureColors::default();
+        let glyphs = Glyphs::default();
+        let panel = FailurePanel {
+            newest_first: failures.iter().collect(),
+            colors: &colors,
+            glyphs: &glyphs,
         };
-        assert_eq!(failure_reason(&unexplained), "");
+        let shown_failures = panel.failures_within(Rect::new(0, 0, 60, 3));
+        let shown_labels: Vec<&str> = shown_failures
+            .shown
+            .iter()
+            .map(|failed| failed.label.as_str())
+            .collect();
+        assert_eq!(shown_labels, ["web", "db"]);
+        assert_eq!(shown_failures.hidden_failures, 2);
+        assert_eq!(
+            panel
+                .failures_within(Rect::new(0, 0, 60, 4))
+                .hidden_failures,
+            0
+        );
     }
 }

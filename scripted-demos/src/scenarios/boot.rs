@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use bootvine_screen::boot_model::Phase;
 
-use crate::scripted_boot::{Scenario, ScriptedFailure, Step, failing, step};
+use crate::scripted_boot::{Scenario, ScriptedFailure, Step, error_line, failing, info_line, step};
 
 const INITRD: &[Step] = &[
     step(
@@ -127,11 +127,13 @@ const HOST: &[Step] = &[
         &["basic.target"],
         Duration::from_millis(700),
         ScriptedFailure {
-            reason: "exited with status 1",
+            reason: "status 1",
             log_lines: &[
-                "nvidia-powerd version:1.0(build 1)",
-                "ERROR! Failed to get system power limits",
-                "ERROR! Client (presumably SBIOS) has not registered for D-Notify events",
+                info_line("nvidia-powerd version:1.0(build 1)"),
+                error_line("ERROR! Failed to get system power limits"),
+                error_line(
+                    "ERROR! Client (presumably SBIOS) has not registered for D-Notify events",
+                ),
             ],
         },
     ),

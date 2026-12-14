@@ -53,16 +53,16 @@ impl From<&UnitKindProperties> for FailureReason {
             return Self::Unexplained;
         };
         let reason = match (result, properties.exec_main_status) {
-            ("exit-code", Some(status)) if status != 0 => format!("exited with status {status}"),
-            ("exit-code", _) => "exited with an error".to_owned(),
-            ("signal", Some(signal)) => format!("killed by {}", ExitSignal::from(signal)),
-            ("core-dump", Some(signal)) => format!("dumped core on {}", ExitSignal::from(signal)),
+            ("exit-code", Some(status)) if status != 0 => format!("status {status}"),
+            ("exit-code", _) => "exit error".to_owned(),
+            ("signal", Some(signal)) => ExitSignal::from(signal).to_string(),
+            ("core-dump", Some(signal)) => format!("core dump, {}", ExitSignal::from(signal)),
             ("timeout", _) => "timed out".to_owned(),
-            ("watchdog", _) => "stopped answering the watchdog".to_owned(),
-            ("start-limit-hit", _) => "restarted too often".to_owned(),
-            ("oom-kill", _) => "killed for running out of memory".to_owned(),
-            ("resources", _) => "could not set up its resources".to_owned(),
-            ("protocol", _) => "broke the start-up protocol".to_owned(),
+            ("watchdog", _) => "watchdog".to_owned(),
+            ("start-limit-hit", _) => "restart limit".to_owned(),
+            ("oom-kill", _) => "out of memory".to_owned(),
+            ("resources", _) => "resources".to_owned(),
+            ("protocol", _) => "protocol".to_owned(),
             (other, _) => other.to_owned(),
         };
         Self::Explained(
@@ -95,11 +95,11 @@ mod tests {
     fn exit_codes_and_signals_become_a_reason() {
         assert_eq!(
             FailureReason::from(&reason_properties("exit-code", 1, "")),
-            FailureReason::Explained("exited with status 1".to_owned())
+            FailureReason::Explained("status 1".to_owned())
         );
         assert_eq!(
             FailureReason::from(&reason_properties("signal", 11, "")),
-            FailureReason::Explained("killed by SIGSEGV".to_owned())
+            FailureReason::Explained("SIGSEGV".to_owned())
         );
     }
 
@@ -107,7 +107,7 @@ mod tests {
     fn unnamed_signals_keep_their_number() {
         assert_eq!(
             FailureReason::from(&reason_properties("signal", 42, "")),
-            FailureReason::Explained("killed by signal 42".to_owned())
+            FailureReason::Explained("signal 42".to_owned())
         );
     }
 

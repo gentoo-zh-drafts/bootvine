@@ -16,8 +16,8 @@ use bootvine::console_session::{
 use bootvine_screen::{
     boot_model::{
         ActiveState, Activity, BootChange, BootJobs, FailureCause, JobKind, JobResult,
-        JournalExcerpt, Phase, Scope, TimeLimit, TransitionTime, UnitDescription, UnitFacts,
-        UnitTimeouts,
+        JournalExcerpt, JournalLine, LineSeverity, Phase, Scope, TimeLimit, TransitionTime,
+        UnitDescription, UnitFacts, UnitTimeouts,
         boot_origin::{BootOrigin, BootedGeneration, GenerationVariant, SystemName},
     },
     boot_view::console_palette::{ConsoleLook, ConsolePalette},
@@ -46,10 +46,32 @@ const FINAL_FRAME: Duration = Duration::from_secs(3);
 
 pub const DEMO_PASSPHRASE: &str = "demo";
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScriptedLogLine {
+    pub severity: LineSeverity,
+    pub text: &'static str,
+}
+
+#[must_use]
+pub const fn error_line(text: &'static str) -> ScriptedLogLine {
+    ScriptedLogLine {
+        severity: LineSeverity::Error,
+        text,
+    }
+}
+
+#[must_use]
+pub const fn info_line(text: &'static str) -> ScriptedLogLine {
+    ScriptedLogLine {
+        severity: LineSeverity::Other,
+        text,
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct ScriptedFailure {
     pub reason: &'static str,
-    pub log_lines: &'static [&'static str],
+    pub log_lines: &'static [ScriptedLogLine],
 }
 
 #[derive(Clone, Copy)]
@@ -182,7 +204,11 @@ impl ScriptedJob {
             cause: FailureCause {
                 reason: failure.reason.to_owned(),
                 journal_excerpt: JournalExcerpt::Lines(
-                    failure.log_lines.iter().map(ToString::to_string).collect(),
+                    failure
+                        .log_lines
+                        .iter()
+                        .map(|log_line| JournalLine::classified(log_line.text, log_line.severity))
+                        .collect(),
                 ),
             },
         })

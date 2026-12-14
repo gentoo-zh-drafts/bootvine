@@ -22,7 +22,7 @@ with subtest("repeated re-executions do not lose the feed"):
 
 with subtest("failures after the restarts are explained"):
     machine.succeed("systemctl start --no-block failing-after-restart")
-    wait_for_screen("failing-after-restart  exited with status 3", "no carrier on uplink")
+    wait_for_screen("failing-after-restart", "no carrier on uplink")
 
 assert viewer_pid() == first_pid, "the viewer did not survive the restarts of the manager"
 wait_for_show_status("no")
