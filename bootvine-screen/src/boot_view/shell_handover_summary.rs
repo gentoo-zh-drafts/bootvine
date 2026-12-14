@@ -26,7 +26,7 @@ impl ShellHandoverSummary<'_> {
         Stages {
             state: self.boot_jobs,
             now: self.drawn_at,
-            colors: &self.screen_look.resolved_colors.stages,
+            colors: &self.screen_look.screen_colors.stages,
             glyphs: &self.screen_look.glyph_table,
         }
     }
@@ -61,7 +61,7 @@ impl Widget for ShellHandoverSummary<'_> {
         Header {
             origin: self.boot_origin,
             total: TotalTime::Shown(self.drawn_at.saturating_sub(self.boot_jobs.origin)),
-            colors: &self.screen_look.resolved_colors.header,
+            colors: &self.screen_look.screen_colors.header,
             glyphs: &self.screen_look.glyph_table,
         }
         .render(header_area, buf);
@@ -71,7 +71,7 @@ impl Widget for ShellHandoverSummary<'_> {
         }
         Footer {
             tally: self.boot_jobs.tally(),
-            colors: &self.screen_look.resolved_colors.footer,
+            colors: &self.screen_look.screen_colors.footer,
             glyphs: &self.screen_look.glyph_table,
         }
         .render(footer_area, buf);

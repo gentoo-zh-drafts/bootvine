@@ -5,13 +5,13 @@
   services.bootvine = {
     kmscon.enable = true;
     settings = lib.mkForce { };
-    theme = {
-      name = "catppuccin-mocha";
-      base08 = "ff0000";
-    };
   };
 
-  services.kmscon.config.font-name = "JetBrainsMono Nerd Font Mono";
+  services.kmscon.config = {
+    font-name = "JetBrainsMono Nerd Font Mono";
+    palette = "custom";
+    palette-light-red = "255, 0, 0";
+  };
 
   fonts.packages = [ pkgs.nerd-fonts.jetbrains-mono ];
 

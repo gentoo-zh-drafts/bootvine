@@ -25,7 +25,7 @@ use ratatui_core::{
         Constraint::{Fill, Length},
         Layout, Rect,
     },
-    style::{Color, Style},
+    style::Color,
     symbols::border,
     text::{Line, Span},
     widgets::Widget,
@@ -53,7 +53,10 @@ use crate::{
         boot_origin::BootOrigin,
     },
     screen_glyphs::Glyphs,
-    screen_settings::{color_scheme::ResolvedColors, config_file::Timing},
+    screen_settings::{
+        color_scheme::Colors,
+        config_file::Timing,
+    },
 };
 
 const MIN_TIMELINE_HEIGHT: u16 = RULED_ROW_HEIGHT + PANEL_MINIMUM_HEIGHT;
@@ -82,7 +85,7 @@ pub struct BootView<'a> {
 }
 
 pub struct ScreenLook {
-    pub resolved_colors: ResolvedColors,
+    pub screen_colors: Colors,
     pub glyph_table: Rc<Glyphs>,
 }
 
@@ -94,7 +97,7 @@ fn failures_with_own_cause<'a>(state: &'a BootJobs, look: &'a ScreenLook) -> Fai
             .rev()
             .filter(|failed| failed.kind != FailureKind::DependencyFailed)
             .collect(),
-        colors: &look.resolved_colors.failures,
+        colors: &look.screen_colors.failures,
         glyphs: &look.glyph_table,
     }
 }
@@ -150,7 +153,7 @@ impl BootView<'_> {
                 })
                 .collect(),
             running,
-            colors: &self.screen_look.resolved_colors.timeline,
+            colors: &self.screen_look.screen_colors.timeline,
             glyphs: &self.screen_look.glyph_table,
         }
     }
@@ -173,20 +176,20 @@ impl Widget for BootView<'_> {
             } else {
                 TotalTime::Shown(self.drawn_at.saturating_sub(self.boot_jobs.origin))
             },
-            colors: &self.screen_look.resolved_colors.header,
+            colors: &self.screen_look.screen_colors.header,
             glyphs: &self.screen_look.glyph_table,
         };
         let stages = Stages {
             state: self.boot_jobs,
             now: self.drawn_at,
-            colors: &self.screen_look.resolved_colors.stages,
+            colors: &self.screen_look.screen_colors.stages,
             glyphs: &self.screen_look.glyph_table,
         };
         let timeline = self.timeline();
         let failure_panel = failures_with_own_cause(self.boot_jobs, &self.screen_look);
         let footer = Footer {
             tally: self.boot_jobs.tally(),
-            colors: &self.screen_look.resolved_colors.footer,
+            colors: &self.screen_look.screen_colors.footer,
             glyphs: &self.screen_look.glyph_table,
         };
         let [header_area, stage_area, body_area, footer_area] = area.layout(&Layout::vertical([
@@ -216,7 +219,7 @@ impl Widget for BootView<'_> {
             hidden: pending_count - shown_units(&fitted_nodes),
             now: self.drawn_at,
             hide_runs_shorter_than: self.screen_timing.hide_runs_shorter_than,
-            colors: &self.screen_look.resolved_colors.tree,
+            colors: &self.screen_look.screen_colors.tree,
             glyphs: &self.screen_look.glyph_table,
         };
         let tree_height = tree.height().min(heights.tree);
@@ -241,7 +244,7 @@ impl Widget for BootView<'_> {
         if let ShownPrompt::Asking(asking) = &self.password_prompt {
             PasswordPopup {
                 asking,
-                colors: &self.screen_look.resolved_colors.password,
+                colors: &self.screen_look.screen_colors.password,
                 glyphs: &self.screen_look.glyph_table,
             }
             .render(area, buf);
@@ -311,7 +314,7 @@ fn rule(
     corner: &'static str,
     title: Line<'static>,
 ) -> Block<'static> {
-    let titled: Vec<Span<'static>> = once(Span::styled(corner, Style::new().fg(color)))
+    let titled: Vec<Span<'static>> = once(Span::styled(corner, color))
         .chain(title.spans)
         .collect();
     Block::new()

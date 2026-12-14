@@ -2,7 +2,7 @@ use std::{future::Future, path::PathBuf, rc::Rc};
 
 use bootvine_screen::{
     boot_model::{BootJobs, ConsolePrompt, Phase, RootRequest, Scope},
-    boot_view::console_palette::ConsoleLook,
+    boot_view::console_palette::{ConsoleLook, ConsolePalette},
     screen_components::{
         boot_screen::BootScreen,
         console_claim::{ConsoleClaim, ConsoleMessage, Foreground, ForegroundOutcome, OwnConsole},
@@ -11,7 +11,7 @@ use bootvine_screen::{
         prompt::{Prompt, PromptMessage},
         screen_application::{BootWatch, Command, Message},
     },
-    screen_settings::{color_scheme::ColorSettings, config_file::Timing},
+    screen_settings::{color_scheme::Colors, config_file::Timing},
 };
 use bootvine_service_manager::{
     console_session_error::ConsoleSessionError, monotonic_clock::monotonic_now,
@@ -33,9 +33,7 @@ use crate::console_session::{
         ConsoleContentWatch, console_overwrite_inputs, key_inputs, resume_marker_inputs,
         terminal_switch_inputs, termination_inputs,
     },
-    terminal_font_coverage::{
-        TerminalFontError, probe_hosted_terminal_glyphs, probe_hosted_terminal_palette,
-    },
+    terminal_font_coverage::{TerminalFontError, probe_hosted_terminal_glyphs},
 };
 
 enum ConsoleContents {
@@ -71,12 +69,12 @@ pub fn hosted_console_look() -> Result<ConsoleLook, TerminalFontError> {
         #[cfg(feature = "fontconfig")]
         StdinTerminal::OtherTerminal => ConsoleLook {
             glyph_table: Rc::new(probe_hosted_terminal_glyphs()?),
-            console_palette: probe_hosted_terminal_palette(),
+            console_palette: ConsolePalette::Terminal,
         },
         #[cfg(not(feature = "fontconfig"))]
         StdinTerminal::OtherTerminal => ConsoleLook {
             glyph_table: Rc::new(probe_hosted_terminal_glyphs()),
-            console_palette: probe_hosted_terminal_palette(),
+            console_palette: ConsolePalette::Terminal,
         },
         StdinTerminal::VirtualConsole(_) | StdinTerminal::NotATerminal => ConsoleLook::default(),
     })
@@ -86,7 +84,7 @@ pub struct LiveSettings {
     pub scope: Scope,
     pub phase: Phase,
     pub target: RootRequest,
-    pub colors: ColorSettings,
+    pub colors: Colors,
     pub timing: Timing,
     pub hosted_look: ConsoleLook,
 }
@@ -183,7 +181,7 @@ impl<Manager: ServiceManager> LiveRuntime<Manager> {
                 monotonic_now(),
             ),
             boot_origin: read_boot_origin(),
-            color_settings: settings.colors,
+            screen_colors: settings.colors,
             watch_scope: settings.scope,
             password_prompt: Prompt::default(),
             console_claim: ConsoleClaim::new(

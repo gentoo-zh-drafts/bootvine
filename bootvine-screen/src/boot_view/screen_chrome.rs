@@ -58,7 +58,7 @@ pub(super) enum TotalTime {
 pub(super) struct Header<'a> {
     pub origin: &'a BootOrigin,
     pub total: TotalTime,
-    pub colors: &'a HeaderColors<Color>,
+    pub colors: &'a HeaderColors,
     pub glyphs: &'a Glyphs,
 }
 
@@ -79,13 +79,10 @@ impl Header<'_> {
         }
     }
 
-    fn header_style(&self, parts: &[OriginPart]) -> HeaderStyle {
-        let segmented = parts
-            .iter()
-            .all(|part| self.segment_background(part.role) != Color::Reset);
+    fn header_style(&self) -> HeaderStyle {
         match self.glyphs.powerline_arrow {
-            PowerlineArrow::Covered(arrow) if segmented => HeaderStyle::Powerline(arrow),
-            PowerlineArrow::Covered(_) | PowerlineArrow::Missing => HeaderStyle::Plain,
+            PowerlineArrow::Covered(arrow) => HeaderStyle::Powerline(arrow),
+            PowerlineArrow::Missing => HeaderStyle::Plain,
         }
     }
 
@@ -146,7 +143,7 @@ impl Header<'_> {
 
     fn origin(&self) -> Line<'static> {
         let parts = self.origin.parts();
-        match self.header_style(&parts) {
+        match self.header_style() {
             HeaderStyle::Powerline(arrow) => self.powerline_origin(arrow, parts),
             HeaderStyle::Plain => self.plain_origin(parts),
         }
@@ -172,16 +169,16 @@ impl Widget for Header<'_> {
 
 pub(super) struct Footer<'a> {
     pub tally: Tally,
-    pub colors: &'a FooterColors<Color>,
+    pub colors: &'a FooterColors,
     pub glyphs: &'a Glyphs,
 }
 
 impl Footer<'_> {
     fn failed_style(&self) -> Style {
         if self.tally.failed > 0 {
-            Style::new().fg(self.colors.failed).bold()
+            Style::from(self.colors.failed).bold()
         } else {
-            Style::new().fg(self.colors.no_failures)
+            Style::from(self.colors.no_failures)
         }
     }
 
@@ -279,7 +276,7 @@ pub enum ShownPrompt<'a> {
 
 pub(super) struct PasswordPopup<'a> {
     pub asking: &'a PasswordPrompt<'a>,
-    pub colors: &'a PasswordColors<Color>,
+    pub colors: &'a PasswordColors,
     pub glyphs: &'a Glyphs,
 }
 

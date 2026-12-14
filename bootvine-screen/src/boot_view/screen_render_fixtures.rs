@@ -25,7 +25,7 @@ use crate::{
         screen_application::{BootWatch, Message, ScreenView},
     },
     screen_glyphs::Glyphs,
-    screen_settings::{color_scheme::ColorSettings, config_file::Timing},
+    screen_settings::{color_scheme::Colors, config_file::Timing},
 };
 
 pub(super) const SCREEN: Size = Size::new(110, 24);
@@ -37,7 +37,7 @@ impl From<BootJobs> for BootWatch {
         Self {
             boot_screen: BootScreen::new(boot, Timing::default(), Duration::ZERO),
             boot_origin: ryzen_origin(),
-            color_settings: ColorSettings::default(),
+            screen_colors: Colors::default(),
             watch_scope: Scope::System,
             password_prompt: Prompt::default(),
             console_claim: ConsoleClaim::new(

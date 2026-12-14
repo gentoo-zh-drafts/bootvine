@@ -4,7 +4,7 @@ use bootvine_screen::{
     boot_model::{BootProgress, Phase, RootRequest, RunRequest, Scope},
     boot_view::console_palette::ConsoleLook,
     screen_components::handover::{Handover, StatusRelease, WatchEnding},
-    screen_settings::{color_scheme::ColorSettings, config_file::Timing},
+    screen_settings::{color_scheme::Colors, config_file::Timing},
 };
 use bootvine_service_manager::{
     console_session_error::ConsoleSessionError, monotonic_clock::monotonic_now,
@@ -23,7 +23,7 @@ pub struct Settings {
     pub request: RunRequest,
     pub target: RootRequest,
     pub timing: Timing,
-    pub colors: ColorSettings,
+    pub colors: Colors,
     pub hosted_look: ConsoleLook,
 }
 

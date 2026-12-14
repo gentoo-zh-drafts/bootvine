@@ -46,8 +46,10 @@ the [Configuration](../configuration.md) page lists them:
 bootvine check /etc/bootvine.toml
 ```
 
-To keep the kernel messages from before bootvine starts to errors, boot with
-`quiet`.
+bootvine draws with the terminal's 16 colours. Set what they look like with
+the `vt.default_red`, `vt.default_grn` and `vt.default_blu` kernel parameters,
+as [Setting the 16 colours](../configuration.md#setting-the-16-colours) shows. To keep the kernel
+messages from before bootvine starts to errors, boot with `quiet`.
 
 ## Check
 

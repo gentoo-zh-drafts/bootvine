@@ -6,7 +6,7 @@ use ratatui_core::{
         Constraint::{self, Fill, Length},
         Layout, Rect,
     },
-    style::{Color, Style, Stylize},
+    style::{Style, Stylize},
     symbols::line,
     text::{Line, Span},
     widgets::Widget,
@@ -63,7 +63,7 @@ pub(super) struct UnitTree<'a> {
     pub hidden: usize,
     pub now: Duration,
     pub hide_runs_shorter_than: Duration,
-    pub colors: &'a TreeColors<Color>,
+    pub colors: &'a TreeColors,
     pub glyphs: &'a Glyphs,
 }
 

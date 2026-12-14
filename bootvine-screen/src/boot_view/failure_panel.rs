@@ -3,7 +3,7 @@ use std::iter::once;
 use ratatui_core::{
     buffer::Buffer,
     layout::Rect,
-    style::{Color, Stylize},
+    style::Stylize,
     text::Line,
     widgets::Widget,
 };
@@ -22,7 +22,7 @@ use crate::{
 
 pub(super) struct FailurePanel<'a> {
     pub newest_first: Vec<&'a FailedUnit>,
-    pub colors: &'a FailureColors<Color>,
+    pub colors: &'a FailureColors,
     pub glyphs: &'a Glyphs,
 }
 
@@ -168,8 +168,7 @@ mod tests {
     use super::*;
     use crate::{
         boot_model::{FailureCause, FailureKind},
-        boot_view::console_palette::ConsolePalette,
-        screen_settings::color_scheme::ColorSettings,
+        screen_settings::color_scheme::FailureColors,
     };
 
     fn explained(label: &str, log_lines: &[&str]) -> FailedUnit {
@@ -189,9 +188,7 @@ mod tests {
     fn panel_text(failures: &[FailedUnit], rows: usize) -> Vec<String> {
         FailurePanel {
             newest_first: failures.iter().collect(),
-            colors: &ColorSettings::default()
-                .resolved(ConsolePalette::Terminal)
-                .failures,
+            colors: &FailureColors::default(),
             glyphs: &Glyphs::default(),
         }
         .lines_within(rows, 60)

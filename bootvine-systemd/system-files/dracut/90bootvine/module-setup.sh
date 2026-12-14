@@ -15,11 +15,6 @@ install() {
     inst_simple "$systemdsystemunitdir/systemd-hibernate-resume.service.d/bootvine.conf"
     if [[ -f /etc/bootvine.toml ]]; then
         inst_simple /etc/bootvine.toml
-        local theme_file
-        theme_file=$(bootvine theme-file) || return 1
-        if [[ -n $theme_file ]]; then
-            inst_simple "$theme_file"
-        fi
     fi
     $SYSTEMCTL -q --root "$initdir" enable bootvine.service
 }

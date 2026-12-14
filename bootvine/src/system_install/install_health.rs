@@ -14,7 +14,7 @@ use bootvine_service_manager::{
 };
 use rustix::process::geteuid;
 
-use crate::config_reading::{ConfigError, read_config_with_theme};
+use crate::config_reading::{ConfigError, read_config_file};
 
 const CONFIG_PATH: &str = "/etc/bootvine.toml";
 const RUNNING_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -66,7 +66,7 @@ impl Display for ConfigFileHealth {
 }
 
 fn config_file_health() -> ConfigFileHealth {
-    match read_config_with_theme(Path::new(CONFIG_PATH)) {
+    match read_config_file(Path::new(CONFIG_PATH)) {
         Ok(_) => ConfigFileHealth::Valid,
         Err(ConfigError::Unreadable(error)) if error.kind() == ErrorKind::NotFound => {
             ConfigFileHealth::Missing

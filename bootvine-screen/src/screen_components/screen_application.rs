@@ -17,13 +17,13 @@ use crate::{
         password_request::{PasswordAnswer, PasswordRequest, PromptAsker, PromptDeadline},
         prompt::{Prompt, PromptAction, PromptMessage},
     },
-    screen_settings::color_scheme::ColorSettings,
+    screen_settings::color_scheme::Colors,
 };
 
 pub struct BootWatch {
     pub boot_screen: BootScreen,
     pub boot_origin: BootOrigin,
-    pub color_settings: ColorSettings,
+    pub screen_colors: Colors,
     pub watch_scope: Scope,
     pub password_prompt: Prompt,
     pub console_claim: ConsoleClaim,
@@ -135,9 +135,7 @@ impl Viewed for BootWatch {
 
     fn view(&self, now: Duration) -> ScreenView<'_> {
         let look = ScreenLook {
-            resolved_colors: self
-                .color_settings
-                .resolved(self.console_claim.console_look.console_palette),
+            screen_colors: self.screen_colors,
             glyph_table: Rc::clone(&self.console_claim.console_look.glyph_table),
         };
         match &self.handover_state {

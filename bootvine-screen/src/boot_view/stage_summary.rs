@@ -3,7 +3,7 @@ use std::time::Duration;
 use ratatui_core::{
     buffer::Buffer,
     layout::Rect,
-    style::{Color, Stylize},
+    style::Stylize,
     text::{Line, Span},
     widgets::Widget,
 };
@@ -30,7 +30,7 @@ fn padded_phase_label(label: &str) -> String {
 pub(super) struct Stages<'a> {
     pub state: &'a BootJobs,
     pub now: Duration,
-    pub colors: &'a StageColors<Color>,
+    pub colors: &'a StageColors,
     pub glyphs: &'a Glyphs,
 }
 

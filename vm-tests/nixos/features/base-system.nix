@@ -6,10 +6,7 @@
 
   services.bootvine = {
     enable = true;
-    settings.console-palette = {
-      running = "light-yellow";
-      highlight = "light-yellow";
-    };
+    settings.colors.tree.running-marker = 11;
   };
 
   console = {

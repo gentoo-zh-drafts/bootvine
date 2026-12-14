@@ -2,17 +2,14 @@ use std::{
     fmt::Display,
     io::ErrorKind,
     panic,
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::ExitCode,
     time::Duration,
 };
 
 use bootvine_screen::{
     boot_model::{BootProgress, RootRequest, RunRequest, Scope},
-    screen_settings::{
-        base16_scheme::SchemeSource,
-        config_file::{ConfigFile, Timing, default_config_table},
-    },
+    screen_settings::config_file::{Config, Timing},
 };
 use bootvine_service_manager::{STARTING_MESSAGE, service_manager::ServiceManager};
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -25,7 +22,7 @@ use tracing_subscriber::{filter::LevelFilter, layer::SubscriberExt, util::Subscr
 #[cfg(feature = "fontconfig")]
 use crate::system_install::initrd_font_files::{CopyFontFilesOptions, copy_font_files};
 use crate::{
-    config_reading::{ConfigError, read_config_file, read_config_with_theme, read_theme_scheme},
+    config_reading::{ConfigError, read_config_file},
     console_session::{
         live_runtime::hosted_console_look,
         resume_console::{close_resume_console, open_resume_console},
@@ -100,18 +97,7 @@ struct WatchOptions {
     #[arg(
         long,
         default_value = "/etc/bootvine.toml",
-        help = "TOML file with [colors], [palette], [console-palette], [theme] and [timing] \
-                tables; see `bootvine defaults`"
-    )]
-    config: PathBuf,
-}
-
-#[derive(Args)]
-struct ThemeFileOptions {
-    #[arg(
-        long,
-        default_value = "/etc/bootvine.toml",
-        help = "Config file that names the theme"
+        help = "TOML file with [colors.*] and [timing] tables; see `bootvine defaults`"
     )]
     config: PathBuf,
 }
@@ -120,16 +106,8 @@ struct ThemeFileOptions {
 enum Command {
     #[command(about = "Print every setting with its default value")]
     Defaults(DefaultsOptions),
-    #[command(
-        about = "Exit with an error if a config file, or the theme it names, is unreadable or \
-                 invalid"
-    )]
+    #[command(about = "Exit with an error if a config file is unreadable or invalid")]
     Check(CheckOptions),
-    #[command(
-        about = "Print the base16 scheme file the config names, for an initramfs hook to copy; \
-                 prints nothing for the built-in theme"
-    )]
-    ThemeFile(ThemeFileOptions),
     #[command(
         about = "Install this binary and the systemd units or OpenRC script, and enable them; \
                  asks sudo when needed"
@@ -218,14 +196,13 @@ pub fn run_command_line<Manager: ServiceManager + Default>() -> ExitCode {
             render_defaults(options.format).map(|text| println!("{}", text.trim_end())),
         ),
         Some(Command::Check(options)) => report_outcome(
-            read_config_with_theme(&options.path)
+            read_config_file(&options.path)
                 .map(drop)
                 .map_err(|source| ConfigFileError {
                     path: options.path,
                     source,
                 }),
         ),
-        Some(Command::ThemeFile(options)) => report_outcome(print_theme_file(&options.config)),
         Some(Command::Install(options)) => {
             report_outcome(install_files(&service_manager, &options))
         }
@@ -292,23 +269,8 @@ enum DefaultsError {
     Nix(#[from] NixError),
 }
 
-fn print_theme_file(config_path: &Path) -> Result<(), ConfigFileError> {
-    let config_file = match read_config_file(config_path) {
-        Err(ConfigError::Unreadable(error)) if error.kind() == ErrorKind::NotFound => return Ok(()),
-        read => read.map_err(|source| ConfigFileError {
-            path: config_path.to_owned(),
-            source,
-        })?,
-    };
-    match config_file.theme.scheme_source() {
-        SchemeSource::SchemeFile(scheme_path) => println!("{}", scheme_path.display()),
-        SchemeSource::BuiltinScheme => {}
-    }
-    Ok(())
-}
-
 fn render_defaults(format: DefaultsFormat) -> Result<String, DefaultsError> {
-    let defaults = default_config_table()?;
+    let defaults = toml::Table::try_from(Config::default())?;
     Ok(match format {
         DefaultsFormat::Toml => toml::to_string_pretty(&defaults)?,
         DefaultsFormat::Nix => ser_nix::to_string(&defaults)?,
@@ -351,12 +313,9 @@ fn watch_settings(options: WatchOptions) -> Result<Settings, WatchPreparationErr
         path: options.config.clone(),
         source,
     };
-    let config = match read_config_with_theme(&options.config) {
+    let config = match read_config_file(&options.config) {
         Err(ConfigError::Unreadable(error)) if error.kind() == ErrorKind::NotFound => {
-            let config_file = ConfigFile::default();
-            let theme_scheme = read_theme_scheme(&config_file.theme)
-                .map_err(|theme_error| config_file_error(ConfigError::from(theme_error)))?;
-            config_file.into_config(theme_scheme)
+            Config::default()
         }
         read => read.map_err(config_file_error)?,
     };

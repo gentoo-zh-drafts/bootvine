@@ -33,7 +33,7 @@ use bootvine_screen::{
         screen_application::{BootWatch, Command, Message},
     },
     screen_glyphs::Glyphs,
-    screen_settings::{color_scheme::ColorSettings, config_file::Timing},
+    screen_settings::{color_scheme::Colors, config_file::Timing},
 };
 use bootvine_service_manager::{
     console_session_error::ConsoleSessionError, monotonic_clock::monotonic_now,
@@ -589,7 +589,7 @@ impl DemoFont {
         match self {
             Self::NerdFont => ConsoleLook {
                 glyph_table: Rc::new(Glyphs::fitting(|_| true)),
-                console_palette: ConsolePalette::TrueColorTerminal,
+                console_palette: ConsolePalette::Terminal,
             },
             Self::TerminusConsole => ConsoleLook {
                 glyph_table: Rc::new(Glyphs::fitting(|symbol| {
@@ -621,7 +621,7 @@ async fn play_scenario(
             Duration::ZERO,
         ),
         boot_origin: demo_origin(),
-        color_settings: ColorSettings::default(),
+        screen_colors: Colors::default(),
         watch_scope: Scope::System,
         password_prompt: Prompt::default(),
         console_claim: ConsoleClaim::new(

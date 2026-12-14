@@ -75,7 +75,7 @@ Set only the keys you want to change under `services.bootvine.settings`; the
 
 ```nix
 services.bootvine.settings = {
-  console-palette.running = "light-yellow";
+  colors.tree.running-marker = 11;
   timing.keep-final-frame-for = "500ms";
 };
 ```
@@ -83,22 +83,9 @@ services.bootvine.settings = {
 `bootvine defaults --format nix` prints every key with its default, ready to
 paste.
 
-To draw with another base16 [theme](../configuration.md#themes) on a truecolor
-terminal such as kmscon, name a scheme from nixpkgs' `base16-schemes`, and set
-single slots to change them:
-
-```nix
-services.bootvine.theme = {
-  name = "catppuccin-mocha";
-  base09 = "f9e2af";
-};
-```
-
-Only the named scheme file goes into the initrd. With
-[Stylix](https://github.com/nix-community/stylix) enabled and no name set, the
-slots default to Stylix's colours.
-
-To change how the 16 console colours look, set `console.colors`. To keep the
+bootvine draws with the terminal's 16 colours. Set what they look like with
+`console.colors`, or with `services.kmscon.config` under kmscon, as
+[Setting the 16 colours](../configuration.md#setting-the-16-colours) shows. To keep the
 kernel messages from before bootvine starts to errors, set:
 
 ```nix
@@ -121,7 +108,7 @@ console = {
 
 ### kmscon
 
-To draw bootvine with an anti-aliased TrueType font, truecolor and, with a
+To draw bootvine with an anti-aliased TrueType font and, with a
 Nerd Font, icons, see [Richer look with kmscon](../kmscon.md#on-nixos). It is
 off unless you turn it on.
 

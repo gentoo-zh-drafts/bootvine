@@ -61,19 +61,14 @@ Write only the keys you want to change to `/etc/bootvine.toml`; the
 [Configuration](../configuration.md) page lists them:
 
 ```toml
-[theme]
-name = "catppuccin-mocha"
-
-[console-palette]
-running = "light-yellow"
+[colors.tree]
+running-marker = 11
 
 [timing]
 keep-final-frame-for = "500ms"
 ```
 
-A named theme needs the base16 schemes in `/usr/share/themes`, as
-[Themes](../configuration.md#themes) describes. Check the file, then rebuild
-the initramfs, which holds a copy of it and of the named scheme:
+Check the file, then rebuild the initramfs, which holds a copy of it:
 
 ```sh
 bootvine check /etc/bootvine.toml
@@ -82,8 +77,9 @@ sudo mkinitcpio -P  # or: sudo dracut --regenerate-all --force
 
 At boot, bootvine ignores an invalid file and uses the defaults.
 
-To change how the 16 console colours look, set the `vt.default_red`,
-`vt.default_grn` and `vt.default_blu` kernel parameters. To keep the kernel
+bootvine draws with the terminal's 16 colours. Set what they look like with
+the `vt.default_red`, `vt.default_grn` and `vt.default_blu` kernel parameters,
+as [Setting the 16 colours](../configuration.md#setting-the-16-colours) shows. To keep the kernel
 messages and systemd's status lines from before bootvine starts to errors,
 boot with `quiet`, or with `systemd.show_status=auto` for the status lines
 alone.

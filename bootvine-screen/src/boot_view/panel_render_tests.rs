@@ -26,11 +26,7 @@ use crate::{
         screen_application::{BootWatch, Message},
     },
     screen_glyphs::Glyphs,
-    screen_settings::{
-        base16_scheme::{Base16Scheme, Base16Slot},
-        color_scheme::ColorSettings,
-        semantic_palette::SemanticPalette,
-    },
+    screen_settings::color_scheme::{Colors, TreeColors},
 };
 
 #[test]
@@ -55,11 +51,11 @@ fn the_stage_says_when_the_manager_has_not_answered_yet() {
 }
 
 #[test]
-fn a_nerd_font_on_a_truecolor_terminal_gets_the_rich_look() {
+fn a_nerd_font_gets_the_rich_look_in_terminal_colors() {
     let mut model = BootWatch::from(boot_in_progress());
     model.console_claim.console_look = ConsoleLook {
         glyph_table: Rc::new(Glyphs::fitting(|_| true)),
-        console_palette: ConsolePalette::TrueColorTerminal,
+        console_palette: ConsolePalette::Terminal,
     };
     let buffer = model.drawn(Duration::from_millis(12_400), SCREEN);
     let lines = model.screen_text(Duration::from_millis(12_400), SCREEN);
@@ -70,10 +66,7 @@ fn a_nerd_font_on_a_truecolor_terminal_gets_the_rich_look() {
     );
     assert_eq!(
         buffer[(1, 0)].bg,
-        ColorSettings::default()
-            .resolved(ConsolePalette::TrueColorTerminal)
-            .header
-            .host_background
+        Colors::default().header.host_background
     );
     assert!(lines.iter().any(|line| line.contains("╰─ ")), "{screen}");
     assert!(
@@ -181,7 +174,7 @@ fn password_prompt_floats_over_a_dimmed_view() {
         lines[23].starts_with("∑ → 2 running │ √ 2 done │ 3 waiting │ × 1 failed"),
         "{screen}"
     );
-    let colors = ColorSettings::default().resolved(ConsolePalette::Terminal);
+    let colors = Colors::default();
     assert_eq!(
         buffer[Position::ORIGIN].fg,
         colors.password.backdrop,
@@ -860,51 +853,27 @@ fn descriptions_that_repeat_the_name_are_left_out() {
 const COLORED_AT: Duration = Duration::from_millis(12_400);
 
 #[test]
-fn the_theme_palette_colors_a_truecolor_terminal_but_not_the_console() {
-    let mut themed = BootWatch::from(boot_in_progress());
-    themed.color_settings = ColorSettings {
-        palette: SemanticPalette {
-            running: Base16Slot::Base0A,
-            ..SemanticPalette::default()
+fn configured_part_colors_reach_every_console() {
+    let mut recolored = BootWatch::from(boot_in_progress());
+    recolored.screen_colors = Colors {
+        tree: TreeColors {
+            waiting_marker: Color::LightBlue,
+            ..TreeColors::default()
         },
-        ..ColorSettings::default()
+        ..Colors::default()
     };
-    themed.console_claim.console_look.console_palette = ConsolePalette::TrueColorTerminal;
-    assert_eq!(
-        themed.tree_marker_color(COLORED_AT, "docker"),
-        Base16Scheme::default().color_in_slot(Base16Slot::Base0A)
-    );
-    let mut plain = BootWatch::from(boot_in_progress());
-    themed.console_claim.console_look.console_palette = ConsolePalette::SixteenColorVt;
-    plain.console_claim.console_look.console_palette = ConsolePalette::SixteenColorVt;
-    assert_eq!(
-        themed.tree_marker_color(COLORED_AT, "docker"),
-        plain.tree_marker_color(COLORED_AT, "docker")
-    );
-}
-
-#[test]
-fn the_console_palette_colors_the_console_but_not_a_truecolor_terminal() {
-    let mut themed = BootWatch::from(boot_in_progress());
-    themed.color_settings = ColorSettings {
-        console_palette: SemanticPalette {
-            waiting: Color::LightBlue,
-            ..SemanticPalette::default()
-        },
-        ..ColorSettings::default()
-    };
-    themed.console_claim.console_look.console_palette = ConsolePalette::SixteenColorVt;
-    assert_eq!(
-        themed.tree_marker_color(COLORED_AT, "web"),
-        Color::LightBlue
-    );
-    let mut plain = BootWatch::from(boot_in_progress());
-    themed.console_claim.console_look.console_palette = ConsolePalette::TrueColorTerminal;
-    plain.console_claim.console_look.console_palette = ConsolePalette::TrueColorTerminal;
-    assert_eq!(
-        themed.tree_marker_color(COLORED_AT, "web"),
-        plain.tree_marker_color(COLORED_AT, "web")
-    );
+    [
+        ConsolePalette::Terminal,
+        ConsolePalette::SixteenColorVt,
+    ]
+    .into_iter()
+    .for_each(|console_palette| {
+        recolored.console_claim.console_look.console_palette = console_palette;
+        assert_eq!(
+            recolored.tree_marker_color(COLORED_AT, "web"),
+            Color::LightBlue
+        );
+    });
 }
 
 #[test]

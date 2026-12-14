@@ -1,6 +1,5 @@
 #[cfg(not(feature = "fontconfig"))]
-use std::convert::Infallible;
-use std::env;
+use std::{convert::Infallible, env};
 
 #[cfg(feature = "fontconfig")]
 pub use fontconfig_probe::{
@@ -8,27 +7,10 @@ pub use fontconfig_probe::{
 };
 #[cfg(not(feature = "fontconfig"))]
 pub type TerminalFontError = Infallible;
-use bootvine_screen::{boot_view::console_palette::ConsolePalette, screen_glyphs::Glyphs};
+use bootvine_screen::screen_glyphs::Glyphs;
 use tracing::info;
 
 const TERMINAL_FONT_VARIABLE: &str = "BOOTVINE_TERMINAL_FONT";
-const COLOR_TERMINAL_VARIABLE: &str = "COLORTERM";
-const TRUE_COLOR_NAMES: [&str; 2] = ["truecolor", "24bit"];
-
-pub(super) fn probe_hosted_terminal_palette() -> ConsolePalette {
-    let palette = match env::var_os(COLOR_TERMINAL_VARIABLE) {
-        Some(color_terminal)
-            if TRUE_COLOR_NAMES
-                .iter()
-                .any(|true_color_name| color_terminal == *true_color_name) =>
-        {
-            ConsolePalette::TrueColorTerminal
-        }
-        Some(_) | None => ConsolePalette::Terminal,
-    };
-    info!(palette = ?palette, "picked the palette for the terminal");
-    palette
-}
 
 fn log_picked_glyphs(glyphs: &Glyphs) {
     info!(tier = ?glyphs.tier, "picked glyphs for the terminal font");

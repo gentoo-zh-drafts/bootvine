@@ -17,7 +17,7 @@ The terminal and its font decide which of three looks bootvine has:
 | Terminal and font | Look | Recordings |
 | --- | --- | --- |
 | Virtual terminal, bitmap font such as Terminus (the default) | 16 colours, or 8 with a 512-glyph font, square tree lines, `[ ]` marks, a `\| / - \` spinner | [boot](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/boot.gif), [greetd-login](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/greetd-login.webp), [failing-units](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/failing-units.webp) |
-| kmscon, TrueType font without Nerd Font glyphs | a truecolor [Nord](https://www.nordtheme.com) theme with rounded tree lines, round stage marks and progress bars; a `\| / - \` spinner | [kmscon-luks-volume](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/kmscon-luks-volume.webp) |
+| kmscon, TrueType font without Nerd Font glyphs | kmscon's palette, with rounded tree lines, round stage marks and progress bars; a `\| / - \` spinner | [kmscon-luks-volume](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/kmscon-luks-volume.webp) |
 | kmscon, the "Mono" variant of a [Nerd Font](https://www.nerdfonts.com) | the same, with icons, a round spinner and powerline segments | [kmscon-getty-login](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/kmscon-getty-login.webp), and the scripted [boot](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/nerd-font-boot.gif) and [shutdown](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/nerd-font-shutdown.gif) |
 
 bootvine asks fontconfig which characters the font named in
@@ -131,9 +131,9 @@ stage 2 and shutdown, so you configure kmscon in one place.
 
 The module adds what kmscon needs in the initrd by itself: kmscon and its
 libraries, the `evdev` module for the keyboard, the two font files, xkb's
-layouts and fontconfig. It sets `COLORTERM=truecolor` so bootvine draws with its
-base16 theme; `services.bootvine.theme` picks another one, as
-[Themes](configuration.md#themes) describes.
+layouts and fontconfig. bootvine draws with kmscon's palette; set it in
+`services.kmscon.config`, as
+[Setting the 16 colours](configuration.md#nixos-kmscon) shows.
 
 ## On other distributions
 
@@ -152,13 +152,12 @@ initrd part of the boot keeps the default look.
 
 ## Check
 
-After a reboot, see which glyphs and palette bootvine picked:
+After a reboot, see which glyphs bootvine picked:
 
 ```sh
-journalctl -b -t bootvine -o verbose --grep picked | grep -E 'MESSAGE|PALETTE|TIER'
+journalctl -b -t bootvine -o verbose --grep picked | grep -E 'MESSAGE|TIER'
 ```
 
-`PALETTE=TrueColorTerminal` means the truecolor theme, and `TIER=NerdFont`
-means the font has every Nerd Font glyph bootvine draws. `TIER=Unicode` means
+`TIER=NerdFont` means the font has every Nerd Font glyph bootvine draws. `TIER=Unicode` means
 it lacks some of them and bootvine draws without icons; check that
 `font-name` names the Nerd Font family.

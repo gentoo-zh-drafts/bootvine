@@ -80,8 +80,7 @@ glyph sets the font covers completely, never mixing two:
 A font that covers none of these sets completely gets the ASCII set: `*` and
 `o` stage marks, `+` and `x`, `#` bars and `|- `\`-` tree lines. A Nerd Font
 also puts icons in the header, before unit kinds such as sockets and mounts,
-and in the passphrase prompt, and divides the header with powerline segments
-under the truecolor theme.
+and in the passphrase prompt, and divides the header with powerline segments.
 
 ## Booting through the initrd
 

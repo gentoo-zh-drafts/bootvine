@@ -227,7 +227,7 @@ fn the_ascii_tier_draws_only_ascii() {
 fn the_nerd_font_tier_draws_icons_and_nerd_marks() {
     let lines = screen_in_font(|_| true);
     let screen = lines.join("\n");
-    assert!(lines[0].starts_with("\u{f108} ryzen"), "{screen}");
+    assert!(lines[0].starts_with(" \u{f108} ryzen \u{e0b0}"), "{screen}");
     assert!(lines[1].starts_with("╰─ Stage 2"), "{screen}");
     assert!(
         lines[2].starts_with("   ├─ \u{f111} multi-user.target"),
