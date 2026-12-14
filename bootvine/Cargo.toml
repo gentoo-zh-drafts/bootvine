@@ -69,3 +69,4 @@ tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 tracing-journald = "0.3.2"
 yeslogic-fontconfig-sys = { version = "6.0.2", features = ["dlopen"], optional = true }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry", "std"] }
+unicode_names2_macros = "4.0.0"

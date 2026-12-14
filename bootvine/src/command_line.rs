@@ -1,11 +1,4 @@
-use std::{
-    fmt::Display,
-    io::ErrorKind,
-    panic,
-    path::PathBuf,
-    process::ExitCode,
-    time::Duration,
-};
+use std::{fmt::Display, io::ErrorKind, panic, path::PathBuf, process::ExitCode, time::Duration};
 
 use bootvine_screen::{
     boot_model::{BootProgress, RootRequest, RunRequest, Scope},
@@ -90,8 +83,7 @@ struct WatchOptions {
     #[arg(
         long,
         value_parser = |raw: &str| SpanParser::new().parse_unsigned_duration(raw),
-        help = "How long the final frame stays on screen, e.g. 1s or 500ms; overrides \
-                timing.keep-final-frame-for"
+        help = "How long the final frame stays on screen, e.g. 1s or 500ms; overrides timing.keep-final-frame-for"
     )]
     hold: Option<Duration>,
     #[arg(
@@ -109,50 +101,40 @@ enum Command {
     #[command(about = "Exit with an error if a config file is unreadable or invalid")]
     Check(CheckOptions),
     #[command(
-        about = "Install this binary and the systemd units or OpenRC script, and enable them; \
-                 asks sudo when needed"
+        about = "Install this binary and the systemd units or OpenRC script, and enable them; asks sudo when needed"
     )]
     Install(InstallOptions),
     #[command(about = "Disable and remove what install put in place")]
     Uninstall(UninstallOptions),
     #[command(
-        about = "Check that the units, the config, the initramfs and this boot's run of bootvine \
-                 are in order, with a fix for each problem"
+        about = "Check that the units, the config, the initramfs and this boot's run of bootvine are in order, with a fix for each problem"
     )]
     Health,
     #[command(
-        about = "Let the kernel's image loading progress reach the console; started before \
-                 systemd-hibernate-resume.service"
+        about = "Let the kernel's image loading progress reach the console; started before systemd-hibernate-resume.service"
     )]
     OpenResumeConsole,
     #[command(
-        about = "Exit 0 while the boot is in progress and 1 once it has finished; run as \
-                 ExecCondition of bootvine.service"
+        about = "Exit 0 while the boot is in progress and 1 once it has finished; run as ExecCondition of bootvine.service"
     )]
     BootInProgress,
     #[command(about = "Undo open-resume-console when no hibernated image was restored")]
     CloseResumeConsole,
     #[command(
-        about = "Remember the kernel console level before the viewer silences it; run as \
-                 ExecStartPre of the bootvine units"
+        about = "Remember the kernel console level before the viewer silences it; run as ExecStartPre of the bootvine units"
     )]
     SaveConsoleState,
     #[command(
-        about = "Save the console state, bring bootvine's terminal forward and silence the status \
-                 output of the service manager before the viewer starts; run as ExecStartPre of \
-                 bootvine-shutdown.service"
+        about = "Save the console state, bring bootvine's terminal forward and silence the status output of the service manager before the viewer starts; run as ExecStartPre of bootvine-shutdown.service"
     )]
     TakeShutdownConsole,
     #[command(
-        about = "Restore the kernel console level and systemd's status output however the viewer \
-                 ended; run as ExecStopPost of the bootvine units"
+        about = "Restore the kernel console level and systemd's status output however the viewer ended; run as ExecStopPost of the bootvine units"
     )]
     RestoreConsoleState(RestoreConsoleOptions),
     #[cfg(feature = "fontconfig")]
     #[command(
-        about = "Copy the regular and bold files of a font family into a directory, for an \
-                 initramfs that runs bootvine inside kmscon; warns when the font lacks Nerd Font \
-                 glyphs"
+        about = "Copy the regular and bold files of a font family into a directory, for an initramfs that runs bootvine inside kmscon; warns when the font lacks Nerd Font glyphs"
     )]
     CopyFontFiles(CopyFontFilesOptions),
 }
@@ -163,9 +145,7 @@ struct RestoreConsoleOptions {
         long,
         value_enum,
         default_value_t = StatusOutputRestore::Always,
-        help = "When to restore systemd's status output: always, or unless the unit exited \
-                cleanly (SERVICE_RESULT=success), which leaves it silenced for \
-                bootvine-shutdown.service to restore"
+        help = "When to restore systemd's status output: always, or unless the unit exited cleanly (SERVICE_RESULT=success), which leaves it silenced for bootvine-shutdown.service to restore"
     )]
     status_output: StatusOutputRestore,
 }
@@ -195,14 +175,14 @@ pub fn run_command_line<Manager: ServiceManager + Default>() -> ExitCode {
         Some(Command::Defaults(options)) => report_outcome(
             render_defaults(options.format).map(|text| println!("{}", text.trim_end())),
         ),
-        Some(Command::Check(options)) => report_outcome(
-            read_config_file(&options.path)
-                .map(drop)
-                .map_err(|source| ConfigFileError {
+        Some(Command::Check(options)) => {
+            report_outcome(read_config_file(&options.path).map(drop).map_err(|source| {
+                ConfigFileError {
                     path: options.path,
                     source,
-                }),
-        ),
+                }
+            }))
+        }
         Some(Command::Install(options)) => {
             report_outcome(install_files(&service_manager, &options))
         }

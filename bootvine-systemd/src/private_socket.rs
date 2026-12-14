@@ -1,3 +1,7 @@
+use unicode_names2_macros::named_char;
+
+const AUTH_LINE_END: &[u8] =
+    concat!(named_char!("CARRIAGE RETURN"), named_char!("LINE FEED")).as_bytes();
 use std::{
     io, iter,
     os::fd::{BorrowedFd, OwnedFd},
@@ -79,15 +83,15 @@ impl SenderRewritingReader {
                 ReaderStage::Handshake => {
                     let Some(line_end) = self
                         .unread_bytes
-                        .windows(2)
-                        .position(|pair| pair == b"\r\n")
+                        .windows(AUTH_LINE_END.len())
+                        .position(|pair| pair == AUTH_LINE_END)
                     else {
                         return;
                     };
                     if self.unread_bytes.starts_with(b"OK ") {
                         self.stage = ReaderStage::Messages;
                     }
-                    self.move_unread_to_rewritten(line_end + 2);
+                    self.move_unread_to_rewritten(line_end + AUTH_LINE_END.len());
                 }
                 ReaderStage::Messages => match framed_message_length(&self.unread_bytes) {
                     FramedBytes::Complete(length) => {

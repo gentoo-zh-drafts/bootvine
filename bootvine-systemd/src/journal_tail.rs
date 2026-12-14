@@ -170,8 +170,7 @@ enum EntryRole {
 impl From<&EntryRef> for EntryRole {
     #[expect(
         clippy::disallowed_methods,
-        reason = "journal fields may hold arbitrary bytes and are only shown on screen, so a \
-                  replacement character beats dropping the message"
+        reason = "journal fields may hold arbitrary bytes and are only shown on screen, so a replacement character beats dropping the message"
     )]
     fn from(entry: &EntryRef) -> Self {
         let summarises = entry.get("MESSAGE_ID").is_some_and(|message_id| {

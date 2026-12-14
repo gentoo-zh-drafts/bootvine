@@ -163,8 +163,7 @@ fn install_hint(generator: InitramfsGenerator) -> &'static str {
     match generator {
         InitramfsGenerator::Dracut => "rebuild the initramfs: sudo dracut --force",
         InitramfsGenerator::Mkinitcpio => {
-            "add sd-bootvine after systemd in HOOKS in /etc/mkinitcpio.conf, then run: sudo \
-             mkinitcpio -P"
+            "add sd-bootvine after systemd in HOOKS in /etc/mkinitcpio.conf, then run: sudo mkinitcpio -P"
         }
     }
 }

@@ -114,9 +114,7 @@ pub fn copy_font_files(options: &CopyFontFilesOptions) -> Result<(), CopyFontFil
                         == NerdIcons::Missing
                 {
                     eprintln!(
-                        "warning: font family '{}' ({}) has no Nerd Font glyphs: bootvine draws \
-                         no icons and a | / - \\ spinner; a Nerd Font family such as '{} Nerd \
-                         Font Mono' adds them",
+                        r"warning: font family '{}' ({}) has no Nerd Font glyphs: bootvine draws no icons and a | / - \ spinner; a Nerd Font family such as '{} Nerd Font Mono' adds them",
                         options.family,
                         matched_font.file.display(),
                         options.family

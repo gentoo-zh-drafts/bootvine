@@ -47,8 +47,9 @@ impl FromStr for Config {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use ratatui_core::style::Color;
+
+    use super::*;
 
     fn printed_defaults() -> String {
         toml::to_string_pretty(&Config::default()).expect("printable defaults")
@@ -60,7 +61,10 @@ mod tests {
 
     #[test]
     fn timing_reads_friendly_durations_and_keeps_unset_defaults() {
-        let config = parsed_config("[timing]\nkeep-finished-units-for = \"500ms\"\n");
+        let config = parsed_config(
+            r#"[timing]
+keep-finished-units-for = "500ms""#,
+        );
         assert_eq!(
             config.timing.keep_finished_units_for,
             Duration::from_millis(500)
@@ -73,7 +77,8 @@ mod tests {
 
     #[test]
     fn nonsense_durations_are_rejected() {
-        "[timing]\nkeep-final-frame-for = \"soon\"\n"
+        r#"[timing]
+keep-final-frame-for = "soon""#
             .parse::<Config>()
             .expect_err("a duration that is not one");
     }
@@ -81,13 +86,20 @@ mod tests {
     #[test]
     fn unknown_keys_and_non_slots_are_rejected() {
         [
-            "[colors.tree]\nbogus = 3\n",
-            "[colors.tree]\nfailed-unit = 16\n",
-            "[colors.tree]\nfailed-unit = \"red\"\n",
-            "[colors.tree]\nfailed-unit = \"#ff0000\"\n",
-            "[palette]\nrunning = \"base09\"\n",
-            "[console-palette]\nrunning = \"yellow\"\n",
-            "[theme]\nbase08 = \"#ff0000\"\n",
+            r"[colors.tree]
+bogus = 3",
+            r"[colors.tree]
+failed-unit = 16",
+            r#"[colors.tree]
+failed-unit = "red""#,
+            r##"[colors.tree]
+failed-unit = "#ff0000""##,
+            r#"[palette]
+running = "base09""#,
+            r#"[console-palette]
+running = "yellow""#,
+            r##"[theme]
+base08 = "#ff0000""##,
         ]
         .iter()
         .for_each(|text| {
@@ -105,7 +117,11 @@ mod tests {
 
     #[test]
     fn part_keys_take_slot_numbers_and_keep_unset_defaults() {
-        let config = parsed_config("[colors.tree]\nfailed-unit = 13\nrunning-marker = 0\n");
+        let config = parsed_config(
+            r"[colors.tree]
+failed-unit = 13
+running-marker = 0",
+        );
         assert_eq!(config.colors.tree.failed_unit, Color::LightMagenta);
         assert_eq!(config.colors.tree.running_marker, Color::Black);
         assert_eq!(config.colors.tree.target, Color::Cyan);

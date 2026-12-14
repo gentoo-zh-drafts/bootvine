@@ -5,7 +5,7 @@ use bootvine_service_manager::console_session_error::ConsoleSessionError;
 use scripted_demos::scripted_boot::{Scenario, Step, play, step, unlocking};
 
 const ROOT_PARTITION: &str =
-    "dev-disk-by\\x2duuid-7c2e9f4a\\x2d1b3d\\x2d4e8f\\x2d9a6c\\x2d2d5b8e1f0c3a.device";
+    r"dev-disk-by\x2duuid-7c2e9f4a\x2d1b3d\x2d4e8f\x2d9a6c\x2d2d5b8e1f0c3a.device";
 
 const INITRD: &[Step] = &[
     step(

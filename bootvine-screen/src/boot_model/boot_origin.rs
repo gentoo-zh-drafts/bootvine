@@ -151,10 +151,7 @@ pub fn booted_generation(system_path: &Path, system_links: &[SystemLink]) -> Boo
 mod tests {
     use super::*;
 
-    const COMMAND_LINE: &str = "initrd=\\EFI\\nixos\\x-initrd.efi \
-                                init=/nix/store/\
-                                av1146s7ayap8zgrpindi641v1fmdxsf-nixos-system-ryzen-26.11.\
-                                20261007.39ad350/init panic=10 root=fstab";
+    const COMMAND_LINE: &str = r"initrd=\EFI\nixos\x-initrd.efi init=/nix/store/av1146s7ayap8zgrpindi641v1fmdxsf-nixos-system-ryzen-26.11.20261007.39ad350/init panic=10 root=fstab";
 
     #[test]
     fn the_nixos_version_comes_from_the_init_on_the_command_line() {
@@ -245,7 +242,10 @@ mod tests {
     #[test]
     fn other_distributions_use_their_pretty_name() {
         assert_eq!(
-            pretty_name("NAME=Arch\nPRETTY_NAME=\"Arch Linux\"\n"),
+            pretty_name(
+                r#"NAME=Arch
+PRETTY_NAME="Arch Linux""#
+            ),
             Some("Arch Linux".to_owned())
         );
     }

@@ -3,7 +3,9 @@ use std::time::Duration;
 use ratatui_core::layout::Size;
 use unicode_width::UnicodeWidthStr;
 
-use super::screen_render_fixtures::{SCREEN, boot_in_progress, chain_boot, described_boot};
+use super::screen_render_fixtures::{
+    LINE_FEED, SCREEN, boot_in_progress, chain_boot, described_boot,
+};
 use crate::{
     boot_model::{
         ActiveState, Activity, BootJobs, JobResult, Phase, TimeLimit, TransitionTime, UnitTimeouts,
@@ -29,7 +31,7 @@ fn failures_stay_in_the_stage_that_wanted_them() {
     state.finish_job(4, JobResult::Done, Duration::from_secs(1));
     state.finish_job(2, JobResult::Done, Duration::from_millis(1500));
     let lines = BootWatch::from(state).screen_text(Duration::from_secs(5), SCREEN);
-    let screen = lines.join("\n");
+    let screen = lines.join(LINE_FEED);
     assert!(lines[2].starts_with("   ├─ √ basic.target"), "{screen}");
     assert!(lines[3].starts_with("   │  ╰─ [×] flaky"), "{screen}");
     assert!(
@@ -56,7 +58,7 @@ fn finished_units_linger_in_place_before_leaving() {
         .boot_jobs
         .finish_job(2, JobResult::Done, Duration::from_secs(3));
     let lingering = model.screen_text(Duration::from_secs(4), SCREEN);
-    let screen = lingering.join("\n");
+    let screen = lingering.join(LINE_FEED);
     assert!(lingering[3].starts_with("      ├─ [√] early"), "{screen}");
     assert!(lingering[4].starts_with("      ╰─ [|] late"), "{screen}");
     let gone = model.screen_text(Duration::from_millis(5500), SCREEN);
@@ -67,7 +69,7 @@ fn finished_units_linger_in_place_before_leaving() {
     assert!(
         tree.iter().all(|line| !line.contains("early")),
         "{}",
-        gone.join("\n")
+        gone.join(LINE_FEED)
     );
 }
 
@@ -75,7 +77,7 @@ fn finished_units_linger_in_place_before_leaving() {
 fn only_running_units_carry_a_timer() {
     let lines =
         BootWatch::from(boot_in_progress()).screen_text(Duration::from_millis(12_400), SCREEN);
-    let screen = lines.join("\n");
+    let screen = lines.join(LINE_FEED);
     assert!(lines[2].ends_with("multi-user.target"), "{screen}");
     assert!(lines[3].ends_with("6.40s"), "{screen}");
     assert!(lines[5].ends_with("web"), "{screen}");
@@ -104,7 +106,7 @@ fn timing_out_boot() -> BootJobs {
 #[test]
 fn slow_runs_show_their_timeout_in_a_column() {
     let lines = BootWatch::from(timing_out_boot()).screen_text(Duration::from_millis(7400), SCREEN);
-    let screen = lines.join("\n");
+    let screen = lines.join(LINE_FEED);
     assert!(
         lines
             .iter()
@@ -145,7 +147,7 @@ fn the_timeout_column_waits_for_a_slow_run() {
     assert!(
         lines.iter().all(|line| !line.contains("Timeout")),
         "{}",
-        lines.join("\n")
+        lines.join(LINE_FEED)
     );
 }
 
@@ -160,14 +162,14 @@ fn narrow_screens_keep_the_timeout() {
             .expect("slow")
             .ends_with("1m30s"),
         "{}",
-        lines.join("\n")
+        lines.join(LINE_FEED)
     );
 }
 
 #[test]
 fn chains_stay_unfolded_while_they_fit() {
     let lines = BootWatch::from(chain_boot()).screen_text(Duration::from_secs(5), SCREEN);
-    let screen = lines.join("\n");
+    let screen = lines.join(LINE_FEED);
     assert!(
         lines[3].starts_with("      ╰─ [ ] network-wait"),
         "{screen}"
@@ -189,31 +191,31 @@ fn chains_fold_when_short_and_shorten_to_their_ends_when_narrow() {
     assert!(
         short[3].starts_with("      ╰─ [ ] network-wait ─ network.target ─ network-manager ─ dbus"),
         "{}",
-        short.join("\n")
+        short.join(LINE_FEED)
     );
     assert!(
         short[4].starts_with("         ╰─ [-] udev-settle"),
         "{}",
-        short.join("\n")
+        short.join(LINE_FEED)
     );
     let narrow =
         BootWatch::from(chain_boot()).screen_text(Duration::from_secs(5), Size::new(46, 8));
     assert!(
         narrow[3].starts_with("      ╰─ [ ] network-wait ─ … ─ dbus"),
         "{}",
-        narrow.join("\n")
+        narrow.join(LINE_FEED)
     );
 }
 
 #[test]
 fn descriptions_line_up_in_a_column() {
     let lines = BootWatch::from(described_boot()).screen_text(Duration::from_secs(3), SCREEN);
-    let screen = lines.join("\n");
+    let screen = lines.join(LINE_FEED);
     let column_of = |text: &str| {
         lines
             .iter()
             .find_map(|line| line.find(text).map(|at| line[..at].width()))
-            .unwrap_or_else(|| panic!("{text} missing\n{screen}"))
+            .unwrap_or_else(|| panic!("{text} missing{LINE_FEED}{screen}"))
     };
     assert_eq!(column_of("Multi-User System"), column_of("Description"));
     assert_eq!(
@@ -238,7 +240,7 @@ fn non_service_units_carry_their_kind() {
         Duration::ZERO,
     );
     let lines = BootWatch::from(state).screen_text(Duration::from_secs(3), SCREEN);
-    let screen = lines.join("\n");
+    let screen = lines.join(LINE_FEED);
     let socket_row = lines
         .iter()
         .find(|line| line.contains("Docker Socket"))
@@ -258,7 +260,7 @@ fn non_service_units_carry_their_kind() {
 fn narrow_screens_keep_names_and_drop_descriptions() {
     let lines =
         BootWatch::from(described_boot()).screen_text(Duration::from_secs(3), Size::new(40, 24));
-    let screen = lines.join("\n");
+    let screen = lines.join(LINE_FEED);
     assert!(screen.contains("systemd-rfkill"), "{screen}");
     assert!(!screen.contains("Docker"), "{screen}");
 }
@@ -275,7 +277,7 @@ fn overflowing_trees_are_cut_with_a_count() {
     assert!(
         lines.iter().any(|line| line.starts_with("   … ")),
         "{}",
-        lines.join("\n")
+        lines.join(LINE_FEED)
     );
 }
 
@@ -478,7 +480,7 @@ fn finished_units_leave_the_tree_and_count_toward_their_milestone() {
     );
     let mut model = BootWatch::from(state);
     let lines = model.screen_text(Duration::from_secs(9), SCREEN);
-    let screen = lines.join("\n");
+    let screen = lines.join(LINE_FEED);
     assert!(
         model
             .tree_rows(Duration::from_secs(9), SCREEN)
@@ -509,7 +511,7 @@ fn shutdown_counts_toward_its_own_milestones_and_keeps_running() {
     state.finish_job(2, JobResult::Done, Duration::from_millis(600));
     state.finish_job(1, JobResult::Done, Duration::from_millis(700));
     let lines = BootWatch::from(state).screen_text(Duration::from_secs(9), SCREEN);
-    let screen = lines.join("\n");
+    let screen = lines.join(LINE_FEED);
     assert!(lines[1].ends_with("Running"), "{screen}");
     assert!(
         lines

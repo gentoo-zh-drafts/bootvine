@@ -1,12 +1,6 @@
 use std::iter::once;
 
-use ratatui_core::{
-    buffer::Buffer,
-    layout::Rect,
-    style::Stylize,
-    text::Line,
-    widgets::Widget,
-};
+use ratatui_core::{buffer::Buffer, layout::Rect, style::Stylize, text::Line, widgets::Widget};
 use ratatui_widgets::paragraph::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
@@ -45,8 +39,7 @@ fn log_lines(failed: &FailedUnit) -> Vec<&str> {
 impl FailurePanel<'_> {
     #[expect(
         clippy::disallowed_methods,
-        reason = "a panel taller than the terminal is cut by layout anyway, so the height caps at \
-                  u16::MAX"
+        reason = "a panel taller than the terminal is cut by layout anyway, so the height caps at u16::MAX"
     )]
     pub(super) fn height(&self) -> u16 {
         if self.newest_first.is_empty() {
@@ -66,8 +59,7 @@ impl FailurePanel<'_> {
         let marker = format!("{} ", self.glyphs.failed);
         #[expect(
             clippy::disallowed_methods,
-            reason = "a terminal narrower than the marker leaves no room for the label, which \
-                      fit_width renders as nothing"
+            reason = "a terminal narrower than the marker leaves no room for the label, which fit_width renders as nothing"
         )]
         let label_room = width.saturating_sub(marker.width());
         let label = fit_width(&failed.label, label_room, self.glyphs.ellipsis);

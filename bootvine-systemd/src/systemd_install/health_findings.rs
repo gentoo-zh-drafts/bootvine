@@ -114,8 +114,7 @@ impl InitramfsHook {
             }
             Self::MkinitcpioHooks(HookPlacement::Absent) => write!(
                 formatter,
-                "add {BOOTVINE_HOOK} after {SYSTEMD_HOOK} in HOOKS in {MKINITCPIO_CONFIG}, then \
-                 run mkinitcpio -P"
+                "add {BOOTVINE_HOOK} after {SYSTEMD_HOOK} in HOOKS in {MKINITCPIO_CONFIG}, then run mkinitcpio -P"
             ),
             Self::MkinitcpioHooks(HookPlacement::BeforeSystemd) => write!(
                 formatter,
@@ -123,8 +122,7 @@ impl InitramfsHook {
             ),
             Self::MkinitcpioHooks(HookPlacement::WithoutSystemd) => write!(
                 formatter,
-                "bootvine needs a systemd initramfs: use the {SYSTEMD_HOOK} hook, or remove \
-                 {BOOTVINE_HOOK}"
+                "bootvine needs a systemd initramfs: use the {SYSTEMD_HOOK} hook, or remove {BOOTVINE_HOOK}"
             ),
             Self::DracutModuleInstalled | Self::MkinitcpioHooks(HookPlacement::AfterSystemd) => {
                 Ok(())
@@ -169,8 +167,7 @@ impl UnitFileFinding {
             }
             UnitFileState::Differing { .. } => write!(
                 formatter,
-                "reinstall the units with `bootvine install` or by updating the package, then run \
-                 `systemctl daemon-reload`"
+                "reinstall the units with `bootvine install` or by updating the package, then run `systemctl daemon-reload`"
             ),
             UnitFileState::MatchingRunningVersion => Ok(()),
         }

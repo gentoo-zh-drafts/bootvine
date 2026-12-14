@@ -14,7 +14,7 @@ rule:
     - kind: string_literal
     - kind: raw_string_literal
     - kind: char_literal
-  regex: '[^\x00-\x7F]|\\u\{'
+  regex: '[^\x00-\x7F]'
   not:
     inside:
       kind: mod_item

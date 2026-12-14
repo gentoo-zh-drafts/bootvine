@@ -1,0 +1,15 @@
+id: escape-sequence
+language: rust
+severity: error
+message: "An escape sequence hides the text it stands for."
+note: "Write a raw string (r\"…\" or r#\"…\"#) with the text as is, put a newline in it as a real line break, or name the character: nf!(\"nf-fa-check\") for a Nerd Font glyph, named_char!(\"ESCAPE\") for any other, and concat!(named_char!(\"LINE FEED\")) where a &str is needed."
+files:
+  - "*/src/**/*.rs"
+rule:
+  any:
+    - kind: escape_sequence
+    - kind: char_literal
+      regex: '^b?.\\'
+    - kind: raw_string_literal
+      regex: '\\N\{'
+    - pattern: named!($$$TEXT)

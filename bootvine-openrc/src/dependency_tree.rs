@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 
+use unicode_names2_macros::named_char;
+
 const LINE_PREFIX: &str = "depinfo_";
 const SERVICE_FIELD: &str = "service";
 const ALL_SERVICES: &str = "*";
@@ -57,7 +59,7 @@ enum CacheLine<'line> {
 }
 
 fn unquoted(value: &str) -> &str {
-    value.trim().trim_matches('\'')
+    value.trim().trim_matches(named_char!("APOSTROPHE"))
 }
 
 fn cache_line(line: &str) -> Option<CacheLine<'_>> {
@@ -131,8 +133,7 @@ impl From<&str> for DependencyTree {
 mod tests {
     use super::*;
 
-    const SAMPLE_CACHE: &str = "\
-depinfo_0_service='localmount'
+    const SAMPLE_CACHE: &str = "depinfo_0_service='localmount'
 depinfo_0_ineed_0='fsck'
 depinfo_0_iuse_0='lvm'
 depinfo_0_iafter_0='*'

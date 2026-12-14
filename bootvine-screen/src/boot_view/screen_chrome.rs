@@ -34,7 +34,7 @@ const ICON_GAP: &str = "  ";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HeaderStyle {
-    Powerline(char),
+    Powerline(&'static str),
     Plain,
 }
 
@@ -63,10 +63,10 @@ pub(super) struct Header<'a> {
 }
 
 impl Header<'_> {
-    fn part_divider(&self) -> &'static str {
+    fn part_divider(&self) -> String {
         match self.glyphs.icons {
-            NerdIcons::Covered => ICON_GAP,
-            NerdIcons::Missing => self.glyphs.separator,
+            NerdIcons::Covered => ICON_GAP.to_owned(),
+            NerdIcons::Missing => format!(" {} ", self.glyphs.separator),
         }
     }
 
@@ -86,10 +86,10 @@ impl Header<'_> {
         }
     }
 
-    fn powerline_origin(&self, arrow: char, parts: Vec<OriginPart>) -> Line<'static> {
+    fn powerline_origin(&self, arrow: &'static str, parts: Vec<OriginPart>) -> Line<'static> {
         let closing_arrow = parts
             .last()
-            .map(|part| Span::from(arrow.to_string()).fg(self.segment_background(part.role)));
+            .map(|part| Span::from(arrow).fg(self.segment_background(part.role)));
         let spans: Vec<Span<'static>> = parts
             .into_iter()
             .scan(SegmentJoint::Opening, |joint, part| {
@@ -101,9 +101,7 @@ impl Header<'_> {
                 let joined = match *joint {
                     SegmentJoint::Opening => vec![segment.bold()],
                     SegmentJoint::After(previous_background) => vec![
-                        Span::from(arrow.to_string())
-                            .fg(previous_background)
-                            .bg(background),
+                        Span::from(arrow).fg(previous_background).bg(background),
                         segment,
                     ],
                 };
@@ -130,7 +128,7 @@ impl Header<'_> {
                 let placed = match *position {
                     PartPosition::Leading => vec![icon, text.bold()],
                     PartPosition::Following => {
-                        vec![divider.fg(self.colors.separators), icon, text]
+                        vec![divider.clone().fg(self.colors.separators), icon, text]
                     }
                 };
                 *position = PartPosition::Following;
@@ -185,14 +183,14 @@ impl Footer<'_> {
     fn waiting_mark(&self) -> String {
         match self.glyphs.unit_markers {
             UnitMarkers::Bare { waiting } => format!("{waiting} "),
-            UnitMarkers::Bracketed => self.glyphs.icons.waiting_icon().to_owned(),
+            UnitMarkers::Bracketed => self.glyphs.icons.waiting_icon(),
         }
     }
 
     fn summary_line(&self) -> Line<'static> {
-        let divider = || Span::from(self.glyphs.separator).fg(self.colors.rule);
+        let divider = || Span::from(format!(" {} ", self.glyphs.separator)).fg(self.colors.rule);
         Line::from(vec![
-            Span::from(self.glyphs.sum_mark)
+            Span::from(format!("{} ", self.glyphs.sum_mark))
                 .fg(self.colors.no_failures)
                 .bold(),
             Span::from(format!(
@@ -318,7 +316,7 @@ impl PasswordPopup<'_> {
                 )
                 .title_bottom(
                     Line::from(
-                        format!(" Enter unlock{}Ctrl+U clear ", self.glyphs.separator)
+                        format!(" Enter unlock {} Ctrl+U clear ", self.glyphs.separator)
                             .fg(self.colors.hint),
                     )
                     .right_aligned(),

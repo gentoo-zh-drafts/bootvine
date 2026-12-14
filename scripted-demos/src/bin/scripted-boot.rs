@@ -13,7 +13,7 @@ const INITRD: &[Step] = &[
     step("initrd-fs.target", &["sysroot.mount"], Duration::ZERO),
     step(
         "initrd-root-device.target",
-        &["dev-disk-by\\x2dlabel-nixos.device"],
+        &[r"dev-disk-by\x2dlabel-nixos.device"],
         Duration::ZERO,
     ),
     step(
@@ -23,11 +23,11 @@ const INITRD: &[Step] = &[
     ),
     step(
         "systemd-fsck-root.service",
-        &["dev-disk-by\\x2dlabel-nixos.device"],
+        &[r"dev-disk-by\x2dlabel-nixos.device"],
         Duration::from_millis(500),
     ),
     step(
-        "dev-disk-by\\x2dlabel-nixos.device",
+        r"dev-disk-by\x2dlabel-nixos.device",
         &[],
         Duration::from_millis(1200),
     ),
@@ -155,7 +155,7 @@ fn description(unit: &str) -> Option<&'static str> {
         "initrd-root-device.target" => "Initrd Root Device",
         "sysroot.mount" => "/sysroot",
         "systemd-fsck-root.service" => "File System Check on Root Device",
-        "dev-disk-by\\x2dlabel-nixos.device" => "/dev/disk/by-label/nixos",
+        r"dev-disk-by\x2dlabel-nixos.device" => "/dev/disk/by-label/nixos",
         "systemd-udevd.service" => "Rule-based Manager for Device Events and Files",
         "demo-initrd-probe.service" => "Slow hardware probe",
         "graphical.target" => "Graphical Interface",

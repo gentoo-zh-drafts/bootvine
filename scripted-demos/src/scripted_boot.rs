@@ -344,7 +344,7 @@ impl Script {
             not_after: PromptDeadline::Never,
             asker: PromptAsker::Unnamed,
             hint: RequestHint::Shown(format!(
-                "This demo unlocks with the passphrase \"{DEMO_PASSPHRASE}\""
+                r#"This demo unlocks with the passphrase "{DEMO_PASSPHRASE}""#
             )),
         })
     }

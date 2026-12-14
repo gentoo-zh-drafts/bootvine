@@ -62,7 +62,8 @@ pub fn write_health_report<'formatter>(
     match verdict {
         HealthVerdict::Healthy => Ok(()),
         HealthVerdict::Advice | HealthVerdict::Unhealthy => {
-            write!(formatter, "\n    → ")?;
+            writeln!(formatter)?;
+            write!(formatter, "    → ")?;
             write_remedy(formatter)
         }
     }

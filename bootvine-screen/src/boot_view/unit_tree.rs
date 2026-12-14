@@ -97,7 +97,7 @@ enum PhasePlacement {
     OverTheTable,
 }
 
-fn spinner_at(now: Duration, frames: &[char]) -> char {
+fn spinner_at(now: Duration, frames: &'static [&'static str]) -> &'static str {
     let steps = now.as_millis() / SPINNER_STEP.as_millis();
     let frame_count = u128::try_from(frames.len()).expect("a frame count fits in u128");
     frames[usize::try_from(steps % frame_count).expect("a frame index fits in usize")]
@@ -155,8 +155,7 @@ fn solved_widths(constraints: &[Constraint], width: u16) -> Rc<[Rect]> {
 impl UnitTree<'_> {
     #[expect(
         clippy::disallowed_methods,
-        reason = "a tree taller than the terminal is cut by layout anyway, so the height caps at \
-                  u16::MAX"
+        reason = "a tree taller than the terminal is cut by layout anyway, so the height caps at u16::MAX"
     )]
     pub(super) fn table_height(rows: usize, hidden: usize) -> u16 {
         u16::try_from((rows + usize::from(hidden > 0)).min(usize::from(u16::MAX)))
@@ -208,9 +207,7 @@ impl UnitTree<'_> {
         };
         #[expect(
             clippy::disallowed_methods,
-            reason = "boot timestamps mix systemd samples with this process's clock reads and can \
-                      arrive out of order; showing zero keeps the boot screen up where a panic \
-                      would blank the console"
+            reason = "boot timestamps mix systemd samples with this process's clock reads and can arrive out of order; showing zero keeps the boot screen up where a panic would blank the console"
         )]
         let elapsed = self.now.saturating_sub(since);
         #[expect(
@@ -319,7 +316,7 @@ impl UnitTree<'_> {
     }
 
     fn unit_marker(&self, unit: &UnitSummary, unit_status: UnitStatus) -> Span<'static> {
-        let framed = |mark: char| match self.glyphs.unit_markers {
+        let framed = |mark: &str| match self.glyphs.unit_markers {
             UnitMarkers::Bare { .. } => format!("{mark} "),
             UnitMarkers::Bracketed => format!("[{mark}] "),
         };
@@ -382,9 +379,7 @@ impl UnitTree<'_> {
 
     #[expect(
         clippy::disallowed_methods,
-        reason = "boot timestamps mix systemd samples with this process's clock reads and can \
-                  arrive out of order; showing zero keeps the boot screen up where a panic would \
-                  blank the console"
+        reason = "boot timestamps mix systemd samples with this process's clock reads and can arrive out of order; showing zero keeps the boot screen up where a panic would blank the console"
     )]
     fn table_row(
         &self,
@@ -397,8 +392,7 @@ impl UnitTree<'_> {
         let marker = self.status_marker(node);
         #[expect(
             clippy::disallowed_methods,
-            reason = "when the prefix and marker fill the label column there is no room left for \
-                      the label"
+            reason = "when the prefix and marker fill the label column there is no room left for the label"
         )]
         let room =
             usize::from(columns.label).saturating_sub(branch_prefix.width() + marker.width());
@@ -474,8 +468,7 @@ impl Columns {
 impl Widget for UnitTree<'_> {
     #[expect(
         clippy::disallowed_methods,
-        reason = "an area shorter than the header, or than one row plus the overflow note, shows \
-                  no unit rows"
+        reason = "an area shorter than the header, or than one row plus the overflow note, shows no unit rows"
     )]
     fn render(self, area: Rect, buf: &mut Buffer) {
         let capacity = usize::from(area.height.saturating_sub(TEXT_ROW_HEIGHT));

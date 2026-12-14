@@ -1,0 +1,22 @@
+id: escape-sequence
+valid:
+  - "const DONE: &str = nf!(\"nf-fa-check\");"
+  - "const ESCAPE: char = named_char!(\"ESCAPE\");"
+  - "const LINE_FEED: &str = concat!(named_char!(\"LINE FEED\"));"
+  - "const DEVICE: &str = r\"dev-disk-by\\x2dlabel-nixos.device\";"
+  - "const QUOTED: &str = r#\"PRETTY_NAME=\"Arch Linux\"\"#;"
+  - "fn quote() -> char { '\"' }"
+invalid:
+  - "const HOST_ICON: &str = \"\\u{f108} \";"
+  - "const CHECK: char = '\\u{f00c}';"
+  - "fn header() { assert!(line.starts_with(\" \\u{f108} ryzen\")); }"
+  - "fn screen(lines: &[String]) -> String { lines.join(\"\\n\") }"
+  - "const QUOTED: &str = \"PRETTY_NAME=\\\"Arch Linux\\\"\";"
+  - "const SPINNER: &str = \"\\\\\";"
+  - "fn trimmed(value: &str) -> &str { value.trim_matches('\\'') }"
+  - "fn line_end(pair: &[u8]) -> bool { pair == b\"\\r\\n\" }"
+  - "fn carriage(byte: u8) -> bool { byte == b'\\r' }"
+  - "const REASON: &str = \"first half \\\n    second half\";"
+  - "const LINE_FEED: &str = named!(r\"\\N{LINE FEED}\");"
+  - "const SUMMATION: &str = named!(\"sum\");"
+  - "#[cfg(test)]\nmod tests {\n    fn arrow() -> &'static str { \"\\u{e0b0}\" }\n}"

@@ -88,8 +88,7 @@ pub(super) fn timeline_room(area: Rect) -> TimelineRoom {
 impl Timeline<'_> {
     #[expect(
         clippy::disallowed_methods,
-        reason = "a timeline taller than the terminal is cut by layout anyway, so the height caps \
-                  at u16::MAX"
+        reason = "a timeline taller than the terminal is cut by layout anyway, so the height caps at u16::MAX"
     )]
     pub(super) fn height(&self) -> u16 {
         let entries = self.milestones.len()
@@ -105,8 +104,7 @@ impl Timeline<'_> {
 
     #[expect(
         clippy::disallowed_methods,
-        reason = "an area shorter than the ruler, or filled by milestones and running units, \
-                  leaves no rows for finished runs"
+        reason = "an area shorter than the ruler, or filled by milestones and running units, leaves no rows for finished runs"
     )]
     fn finished_that_fit(&self, height: u16) -> Vec<&FinishedRun> {
         let bar_rows = usize::from(height.saturating_sub(RULED_ROW_HEIGHT));
@@ -181,7 +179,7 @@ impl Timeline<'_> {
         });
         let running_bar = match self.glyphs.growing_tip {
             GrowingTip::Eighths(tips) => tips[7],
-            GrowingTip::Missing => self.glyphs.bead,
+            GrowingTip::Arrow(_) => self.glyphs.bead,
         };
         let ran = Segment {
             from: run.since,
@@ -255,7 +253,7 @@ impl Widget for Timeline<'_> {
                                 tips[axis.eighths_into_column(self.now)],
                                 self.colors.running,
                             ),
-                            GrowingTip::Missing => (self.glyphs.still_going, axis_color),
+                            GrowingTip::Arrow(still_going) => (still_going, axis_color),
                         };
                         ctx.marker(Marker::Custom(tip));
                         ctx.draw(&Points::new(
@@ -317,9 +315,7 @@ impl TimeAxis {
     fn new(origin: Duration, now: Duration, width: u16) -> Self {
         #[expect(
             clippy::disallowed_methods,
-            reason = "boot timestamps mix systemd samples with this process's clock reads and can \
-                      arrive out of order; showing zero keeps the boot screen up where a panic \
-                      would blank the console"
+            reason = "boot timestamps mix systemd samples with this process's clock reads and can arrive out of order; showing zero keeps the boot screen up where a panic would blank the console"
         )]
         let elapsed = now.saturating_sub(origin).max(AXIS_STEPS[0]);
         let max_labels = u128::from((width / ANNOTATION_COLUMN_WIDTH).max(1));

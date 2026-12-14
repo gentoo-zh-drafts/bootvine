@@ -53,10 +53,7 @@ use crate::{
         boot_origin::BootOrigin,
     },
     screen_glyphs::Glyphs,
-    screen_settings::{
-        color_scheme::Colors,
-        config_file::Timing,
-    },
+    screen_settings::{color_scheme::Colors, config_file::Timing},
 };
 
 const MIN_TIMELINE_HEIGHT: u16 = RULED_ROW_HEIGHT + PANEL_MINIMUM_HEIGHT;
@@ -111,8 +108,7 @@ impl BootView<'_> {
 
     #[expect(
         clippy::disallowed_methods,
-        reason = "a run's start and finish are separate systemd timestamps; a reordered pair \
-                  counts as an instant run instead of crashing the boot screen"
+        reason = "a run's start and finish are separate systemd timestamps; a reordered pair counts as an instant run instead of crashing the boot screen"
     )]
     fn timeline(&self) -> Timeline<'_> {
         let mut running: Vec<RunningRun> = BootTreeNode::depth_first(&self.boot_projection.forest)
@@ -162,9 +158,7 @@ impl BootView<'_> {
 impl Widget for BootView<'_> {
     #[expect(
         clippy::disallowed_methods,
-        reason = "boot timestamps mix systemd samples with this process's clock reads and can \
-                  arrive out of order; showing zero keeps the boot screen up where a panic would \
-                  blank the console"
+        reason = "boot timestamps mix systemd samples with this process's clock reads and can arrive out of order; showing zero keeps the boot screen up where a panic would blank the console"
     )]
     fn render(self, area: Rect, buf: &mut Buffer) {
         let forest = &self.boot_projection.forest;
@@ -261,8 +255,7 @@ struct Heights {
 impl Heights {
     #[expect(
         clippy::disallowed_methods,
-        reason = "each panel gets whatever height is left after the ones before it, which is zero \
-                  once the terminal is full"
+        reason = "each panel gets whatever height is left after the ones before it, which is zero once the terminal is full"
     )]
     fn share(free: u16, tree_need: u16, failures_need: u16, timeline_need: u16) -> Self {
         let reserved = PANEL_MINIMUM_HEIGHT

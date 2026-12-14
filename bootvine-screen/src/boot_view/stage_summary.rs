@@ -48,9 +48,7 @@ impl Stages<'_> {
 
     #[expect(
         clippy::disallowed_methods,
-        reason = "boot timestamps mix systemd samples with this process's clock reads and can \
-                  arrive out of order; showing zero keeps the boot screen up where a panic would \
-                  blank the console"
+        reason = "boot timestamps mix systemd samples with this process's clock reads and can arrive out of order; showing zero keeps the boot screen up where a panic would blank the console"
     )]
     fn conclusion(&self) -> Option<Conclusion<'_>> {
         if let RunEnding::ManagerExited { at } = self.state.run_ending {
@@ -72,8 +70,7 @@ impl Stages<'_> {
 
     #[expect(
         clippy::disallowed_methods,
-        reason = "a stage's start and the moment it was reached are separate systemd timestamps; \
-                  a reordered pair shows as zero"
+        reason = "a stage's start and the moment it was reached are separate systemd timestamps; a reordered pair shows as zero"
     )]
     fn finished_phases(&self) -> impl Iterator<Item = Line<'static>> + '_ {
         self.state.finished_stages.iter().map(|stage| {
@@ -91,14 +88,14 @@ impl Stages<'_> {
                 )
                 .fg(self.colors.finished_time),
                 format!(
-                    "{}{}",
+                    " {} {}",
                     self.glyphs.separator,
                     unit_count(stage.finished_units)
                 )
                 .fg(self.colors.unit_count),
                 if stage.failed_units > 0 {
                     format!(
-                        "{}{} {} failed",
+                        " {} {} {} failed",
                         self.glyphs.separator, self.glyphs.failed, stage.failed_units
                     )
                     .fg(self.colors.failed_count)
@@ -124,7 +121,7 @@ impl Stages<'_> {
             .fg(self.colors.finished_time)
             .bold(),
             format!(
-                "{}handing over to {}",
+                " {} handing over to {}",
                 self.glyphs.separator, conclusion.handed_to
             )
             .fg(self.colors.current),
@@ -142,9 +139,7 @@ impl Stages<'_> {
             .map_or(self.state.origin, |stage| stage.reached_at);
         #[expect(
             clippy::disallowed_methods,
-            reason = "boot timestamps mix systemd samples with this process's clock reads and can \
-                      arrive out of order; showing zero keeps the boot screen up where a panic \
-                      would blank the console"
+            reason = "boot timestamps mix systemd samples with this process's clock reads and can arrive out of order; showing zero keeps the boot screen up where a panic would blank the console"
         )]
         let elapsed = ELAPSED.unsigned_duration_to_string(&self.now.saturating_sub(started_at));
         Line::from(vec![
@@ -156,7 +151,7 @@ impl Stages<'_> {
                 .bold(),
             elapsed.fg(self.colors.current),
             if self.state.root == Root::Unresolved {
-                format!("{}{AWAITING_MANAGER}", self.glyphs.separator).fg(self.colors.current)
+                format!(" {} {AWAITING_MANAGER}", self.glyphs.separator).fg(self.colors.current)
             } else {
                 Span::default()
             },

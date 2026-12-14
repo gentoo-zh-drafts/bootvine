@@ -13,8 +13,7 @@ pub(super) fn nodes_within_height(forest: &[BootTreeNode], budget: usize) -> Vec
                 BootTreeNode::depth_first(&prune_to_running(forest.to_vec(), 0)).count();
             #[expect(
                 clippy::disallowed_methods,
-                reason = "when the running units alone exceed the budget there is no spare room \
-                          for folded rows"
+                reason = "when the running units alone exceed the budget there is no spare room for folded rows"
             )]
             let spare = budget.saturating_sub(essential + 1);
             fold_forest(prune_to_running(forest.to_vec(), spare))

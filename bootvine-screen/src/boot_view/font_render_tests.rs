@@ -1,9 +1,10 @@
 use std::time::Duration;
 
+use nf_icons::nf;
 use ratatui_core::layout::Size;
 
 use super::screen_render_fixtures::{
-    PROMPT_SHOWN_AT, SCREEN, boot_in_progress, chain_boot, cryptsetup_request,
+    LINE_FEED, PROMPT_SHOWN_AT, SCREEN, boot_in_progress, chain_boot, cryptsetup_request,
     explained_nvidia_failure,
 };
 use crate::{
@@ -15,8 +16,8 @@ use crate::{
         screen_application::{BootWatch, Message},
     },
     screen_glyphs::reference_fonts::{
-        DEFAULT8X16, DEJAVU_SANS_MONO, JETBRAINS_MONO, LAT2_TERMINUS16, LILEX, TER_U32N, TER_V20N,
-        covered_by,
+        ASCII_ONLY, DEFAULT8X16, DEJAVU_SANS_MONO, JETBRAINS_MONO, LAT2_TERMINUS16, LILEX,
+        TER_U32N, TER_V20N, covered_by,
     },
 };
 
@@ -132,20 +133,23 @@ fn every_screen_scene_draws_only_what_each_font_covers() {
         TER_U32N,
         TER_V20N,
         DEFAULT8X16,
-        "",
+        ASCII_ONLY,
     ]
     .into_iter()
-    .for_each(|font_symbols| {
+    .for_each(|font| {
         SCREEN_SCENES.iter().for_each(|scene| {
             let screen = (scene.boot_watch)()
-                .on_console_with_font(covered_by(font_symbols))
+                .on_console_with_font(covered_by(font))
                 .screen_text(scene.drawn_at, scene.size)
-                .join("\n");
+                .join(LINE_FEED);
             let missing: String = screen
                 .chars()
-                .filter(|symbol| !covered_by(font_symbols)(*symbol))
+                .filter(|symbol| !covered_by(font)(*symbol))
                 .collect();
-            assert!(missing.is_empty(), "{missing:?} drawn in\n{screen}");
+            assert!(
+                missing.is_empty(),
+                "{missing:?} drawn in{LINE_FEED}{screen}"
+            );
         });
     });
 }
@@ -153,7 +157,7 @@ fn every_screen_scene_draws_only_what_each_font_covers() {
 #[test]
 fn the_unicode_tier_draws_rounded_lines_and_round_stage_marks() {
     let lines = screen_in_font(covered_by(LILEX));
-    let screen = lines.join("\n");
+    let screen = lines.join(LINE_FEED);
     assert!(lines[0].starts_with("ryzen │ NixOS 26.11"), "{screen}");
     assert!(lines[1].starts_with("╰─ Stage 2"), "{screen}");
     assert!(
@@ -183,7 +187,7 @@ fn the_unicode_tier_draws_rounded_lines_and_round_stage_marks() {
 #[test]
 fn the_code_page_tier_draws_squares_and_plain_lines() {
     let lines = screen_in_font(covered_by(DEFAULT8X16));
-    let screen = lines.join("\n");
+    let screen = lines.join(LINE_FEED);
     assert!(lines[1].starts_with("└─ Stage 2"), "{screen}");
     assert!(
         lines[2].starts_with("   ├─ ■ multi-user.target"),
@@ -208,7 +212,7 @@ fn the_code_page_tier_draws_squares_and_plain_lines() {
 #[test]
 fn the_ascii_tier_draws_only_ascii() {
     let lines = screen_in_font(|symbol| symbol.is_ascii());
-    let screen = lines.join("\n");
+    let screen = lines.join(LINE_FEED);
     assert!(screen.is_ascii(), "{screen}");
     assert!(lines[0].starts_with("ryzen | NixOS 26.11"), "{screen}");
     assert!(lines[1].starts_with("`- Stage 2"), "{screen}");
@@ -226,15 +230,23 @@ fn the_ascii_tier_draws_only_ascii() {
 #[test]
 fn the_nerd_font_tier_draws_icons_and_nerd_marks() {
     let lines = screen_in_font(|_| true);
-    let screen = lines.join("\n");
-    assert!(lines[0].starts_with(" \u{f108} ryzen \u{e0b0}"), "{screen}");
+    let screen = lines.join(LINE_FEED);
+    assert!(
+        lines[0].starts_with(concat!(
+            " ",
+            nf!("nf-fa-desktop"),
+            " ryzen ",
+            nf!("nf-pl-left_hard_divider")
+        )),
+        "{screen}"
+    );
     assert!(lines[1].starts_with("╰─ Stage 2"), "{screen}");
     assert!(
-        lines[2].starts_with("   ├─ \u{f111} multi-user.target"),
+        lines[2].starts_with(concat!("   ├─ ", nf!("nf-fa-circle"), " multi-user.target")),
         "{screen}"
     );
     assert!(
-        lines[7].starts_with("   ╰─ \u{f00d} nvidia-powerd"),
+        lines[7].starts_with(concat!("   ╰─ ", nf!("nf-fa-xmark"), " nvidia-powerd")),
         "{screen}"
     );
 }

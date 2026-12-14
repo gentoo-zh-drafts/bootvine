@@ -21,6 +21,7 @@ use ratatui::{
     widgets::{Block, Borders, Widget},
 };
 use rustix::termios::tcgetwinsize;
+use unicode_names2_macros::named_char;
 
 use crate::console_session::{
     console_takeover::{KERNEL_PRINTK, console_level},
@@ -36,6 +37,8 @@ const KERNEL_TIMESTAMPS: &str = "/sys/module/printk/parameters/time";
 const KERNEL_INFO_VISIBLE: &str = "7";
 const TIMESTAMPS_HIDDEN: &str = "N";
 const FRAMES_TO_SETTLE: u32 = 2;
+const ESCAPE: char = named_char!("ESCAPE");
+const LINE_FEED: char = named_char!("LINE FEED");
 const BAND_HEIGHT: u16 = 4;
 const BAND_TITLE: &str = " Looking for a hibernated session ";
 
@@ -43,7 +46,12 @@ struct ConfineScrolling(Rect);
 
 impl Command for ConfineScrolling {
     fn write_ansi(&self, sequence: &mut impl fmt::Write) -> fmt::Result {
-        write!(sequence, "\x1b[{};{}r", self.0.top() + 1, self.0.bottom())
+        write!(
+            sequence,
+            "{ESCAPE}[{};{}r",
+            self.0.top() + 1,
+            self.0.bottom()
+        )
     }
 }
 
@@ -51,7 +59,7 @@ struct ReleaseScrolling;
 
 impl Command for ReleaseScrolling {
     fn write_ansi(&self, sequence: &mut impl fmt::Write) -> fmt::Result {
-        sequence.write_str("\x1b[r")
+        write!(sequence, "{ESCAPE}[r")
     }
 }
 
@@ -143,7 +151,10 @@ pub fn open_resume_console() -> io::Result<()> {
     fs::create_dir_all(RESUME_CONSOLE_DIRECTORY)?;
     fs::write(
         RESUME_CONSOLE_MARKER,
-        format!("{previous_level}\n{}\n", previous_timestamps.recorded()),
+        format!(
+            "{previous_level}{LINE_FEED}{}{LINE_FEED}",
+            previous_timestamps.recorded()
+        ),
     )?;
     thread::sleep(FRAME_INTERVAL * FRAMES_TO_SETTLE);
     match previous_timestamps {

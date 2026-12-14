@@ -59,6 +59,7 @@ const RESUME_DROP_IN: PackagedUnit = PackagedUnit {
 };
 
 const DRACUT_MODULE_SETUP: &str = include_str!("../system-files/dracut/90bootvine/module-setup.sh");
+const DRACUT_CONF_CONTENTS: &str = include_str!("../system-files/dracut/bootvine.conf");
 const MKINITCPIO_INSTALL_HOOK: &str =
     include_str!("../system-files/mkinitcpio/install/sd-bootvine");
 
@@ -220,7 +221,7 @@ pub(crate) fn initramfs_hook_files(generator: InitramfsGenerator) -> Vec<Package
             },
             PackagedFile {
                 destination: PathBuf::from(DRACUT_CONF),
-                contents: "add_dracutmodules+=\" bootvine \"\n".to_owned(),
+                contents: DRACUT_CONF_CONTENTS.to_owned(),
                 mode: 0o644,
             },
         ],

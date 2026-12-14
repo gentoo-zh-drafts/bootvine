@@ -1,3 +1,7 @@
+use unicode_names2_macros::named_char;
+
+const LINE_FEED: &str = concat!(named_char!("LINE FEED"));
+const HOOKS_LINE_START: &str = concat!(named_char!("LINE FEED"), "HOOKS=(");
 use std::{
     collections::BTreeSet,
     fs,
@@ -45,10 +49,10 @@ fn hook_assignments(config_text: &str) -> Vec<Vec<String>> {
         .lines()
         .map(str::trim_start)
         .filter(|line| !line.starts_with('#'))
-        .flat_map(|line| ["\n", line])
+        .flat_map(|line| [LINE_FEED, line])
         .collect();
     uncommented
-        .split("\nHOOKS=(")
+        .split(HOOKS_LINE_START)
         .skip(1)
         .map(|assignment| {
             assignment
@@ -56,7 +60,10 @@ fn hook_assignments(config_text: &str) -> Vec<Vec<String>> {
                 .next()
                 .expect("split yields at least one piece")
                 .split_whitespace()
-                .map(|hook| hook.trim_matches(['"', '\'']).to_owned())
+                .map(|hook| {
+                    hook.trim_matches(['"', named_char!("APOSTROPHE")])
+                        .to_owned()
+                })
                 .collect()
         })
         .collect()
@@ -134,8 +141,7 @@ mod tests {
 
     #[test]
     fn the_last_hooks_line_across_the_config_and_its_drop_ins_decides_the_finding() {
-        let main_config = "\
-#HOOKS=(base udev sd-bootvine)
+        let main_config = "#HOOKS=(base udev sd-bootvine)
 HOOKS=(base systemd autodetect
        'sd-bootvine' block filesystems)
 MODULES=()
@@ -145,19 +151,19 @@ MODULES=()
             "✓ HOOKS has sd-bootvine after systemd"
         );
         assert_eq!(
-            printed_finding(&[main_config, "HOOKS=(base udev)\n"]),
-            "• HOOKS has no sd-bootvine, so the initrd is not shown\n    → add sd-bootvine after \
-             systemd in HOOKS in /etc/mkinitcpio.conf, then run mkinitcpio -P"
+            printed_finding(&[main_config, "HOOKS=(base udev)"]),
+            "• HOOKS has no sd-bootvine, so the initrd is not shown
+    → add sd-bootvine after systemd in HOOKS in /etc/mkinitcpio.conf, then run mkinitcpio -P"
         );
         assert_eq!(
-            printed_finding(&["HOOKS=(base \"sd-bootvine\" systemd)\n"]),
-            "✗ HOOKS has sd-bootvine before systemd\n    → move sd-bootvine after systemd in \
-             HOOKS, then run mkinitcpio -P"
+            printed_finding(&[r#"HOOKS=(base "sd-bootvine" systemd)"#]),
+            "✗ HOOKS has sd-bootvine before systemd
+    → move sd-bootvine after systemd in HOOKS, then run mkinitcpio -P"
         );
         assert_eq!(
-            printed_finding(&["HOOKS=(base udev sd-bootvine)\n"]),
-            "✗ HOOKS has sd-bootvine but no systemd hook\n    → bootvine needs a systemd \
-             initramfs: use the systemd hook, or remove sd-bootvine"
+            printed_finding(&["HOOKS=(base udev sd-bootvine)"]),
+            "✗ HOOKS has sd-bootvine but no systemd hook
+    → bootvine needs a systemd initramfs: use the systemd hook, or remove sd-bootvine"
         );
     }
 }

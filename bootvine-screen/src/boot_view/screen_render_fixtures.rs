@@ -5,6 +5,7 @@ use ratatui_core::{
     layout::{Position, Rect, Size},
     style::Color,
 };
+use unicode_names2_macros::named_char;
 
 use crate::{
     boot_model::{
@@ -28,6 +29,7 @@ use crate::{
     screen_settings::{color_scheme::Colors, config_file::Timing},
 };
 
+pub(super) const LINE_FEED: &str = concat!(named_char!("LINE FEED"));
 pub(super) const SCREEN: Size = Size::new(110, 24);
 const BOOTVINE_TERMINAL: u16 = 12;
 const TREE_DRAWING: [char; 4] = ['│', '├', '└', '─'];

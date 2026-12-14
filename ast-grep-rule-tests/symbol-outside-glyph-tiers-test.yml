@@ -7,4 +7,3 @@ invalid:
   - "fn rule_line() -> &'static str { \"─\" }"
   - "fn more_failed(count: usize) -> String { format!(\"… {count} more failed\") }"
   - "fn bullet() -> char { '●' }"
-  - "fn arrow() -> &'static str { \"\\u{2192}\" }"

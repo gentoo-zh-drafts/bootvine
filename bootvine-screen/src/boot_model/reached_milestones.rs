@@ -60,8 +60,7 @@ impl BootJobs {
                     let upto = succeeded.partition_point(|at| *at <= reached_at);
                     #[expect(
                         clippy::disallowed_methods,
-                        reason = "a milestone listed after one it was reached before has no units \
-                                  of its own left, so it counts zero"
+                        reason = "a milestone listed after one it was reached before has no units of its own left, so it counts zero"
                     )]
                     let row = MilestoneRow {
                         label: target.clone(),

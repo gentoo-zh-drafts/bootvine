@@ -7,20 +7,19 @@ use super::{glyph_tier::GlyphTier, nerd_icons::NerdIcons};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Glyphs {
     pub tier: GlyphTier,
-    pub done: char,
-    pub failed: char,
+    pub done: &'static str,
+    pub failed: &'static str,
     pub bead: char,
     pub waiting_bead: char,
-    pub still_going: char,
     pub growing_tip: GrowingTip,
-    pub running_mark: char,
+    pub running_mark: &'static str,
     pub root_switch_mark: char,
-    pub stage_current: char,
-    pub stage_upcoming: char,
+    pub stage_current: &'static str,
+    pub stage_upcoming: &'static str,
     pub ellipsis: &'static str,
     pub chain_link: &'static str,
     pub separator: &'static str,
-    pub spinner: &'static [char],
+    pub spinner: &'static [&'static str],
     pub icons: NerdIcons,
     pub tree: &'static line::Set<'static>,
     pub frame: &'static border::Set<'static>,
@@ -28,49 +27,42 @@ pub struct Glyphs {
     pub rule_corner: &'static str,
     pub powerline_arrow: PowerlineArrow,
     pub sum_mark: &'static str,
-    pub elapsed_mark: &'static str,
-    pub stage_done_mark: char,
+    pub stage_done_mark: &'static str,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GrowingTip {
     Eighths([char; 8]),
-    Missing,
+    Arrow(char),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnitMarkers {
-    Bare { waiting: char },
+    Bare { waiting: &'static str },
     Bracketed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PowerlineArrow {
-    Covered(char),
+    Covered(&'static str),
     Missing,
 }
 
 impl Glyphs {
     pub(crate) fn drawn_symbols(&self) -> impl Iterator<Item = char> + '_ {
-        let marks = [
+        let marks = [self.bead, self.waiting_bead, self.root_switch_mark];
+        let texts = [
             self.done,
             self.failed,
-            self.bead,
-            self.waiting_bead,
-            self.still_going,
             self.running_mark,
-            self.root_switch_mark,
             self.stage_current,
             self.stage_upcoming,
             self.stage_done_mark,
-        ];
-        let texts = [
             self.ellipsis,
             self.chain_link,
             self.separator,
             self.rule_corner,
             self.sum_mark,
-            self.elapsed_mark,
             self.tree.vertical,
             self.tree.horizontal,
             self.tree.vertical_right,
@@ -86,23 +78,23 @@ impl Glyphs {
         ];
         let tips: &[char] = match &self.growing_tip {
             GrowingTip::Eighths(tips) => tips,
-            GrowingTip::Missing => &[],
+            GrowingTip::Arrow(still_going) => slice::from_ref(still_going),
         };
-        let waiting_marker: &[char] = match &self.unit_markers {
-            UnitMarkers::Bare { waiting } => slice::from_ref(waiting),
-            UnitMarkers::Bracketed => &[],
+        let waiting_marker = match self.unit_markers {
+            UnitMarkers::Bare { waiting } => waiting,
+            UnitMarkers::Bracketed => "",
         };
-        let arrow: &[char] = match &self.powerline_arrow {
-            PowerlineArrow::Covered(arrow) => slice::from_ref(arrow),
-            PowerlineArrow::Missing => &[],
+        let powerline_arrow = match self.powerline_arrow {
+            PowerlineArrow::Covered(arrow) => arrow,
+            PowerlineArrow::Missing => "",
         };
         marks
             .into_iter()
             .chain(texts.into_iter().flat_map(str::chars))
-            .chain(self.spinner.iter().copied())
+            .chain(self.spinner.iter().flat_map(|frame| frame.chars()))
             .chain(tips.iter().copied())
-            .chain(waiting_marker.iter().copied())
-            .chain(arrow.iter().copied())
+            .chain(waiting_marker.chars())
+            .chain(powerline_arrow.chars())
             .chain(self.icons.drawn_symbols())
     }
 }

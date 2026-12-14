@@ -590,7 +590,7 @@ mod tests {
     #[test]
     fn links_appearing_in_the_state_directories_stream_as_jobs() {
         let scratch = ScratchTree::create("stream");
-        fs::write(scratch.root.join("run/softlevel"), "boot\n").expect("softlevel is writable");
+        fs::write(scratch.root.join("run/softlevel"), "boot").expect("softlevel is writable");
         let runtime = Builder::new_current_thread()
             .enable_io()
             .enable_time()

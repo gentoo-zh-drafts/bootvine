@@ -57,8 +57,7 @@ impl Component for BootScreen {
 
     #[expect(
         clippy::disallowed_methods,
-        reason = "boot timestamps mix systemd samples with this process's clock reads and can \
-                  arrive out of order; treating such a projection as fresh keeps the screen up"
+        reason = "boot timestamps mix systemd samples with this process's clock reads and can arrive out of order; treating such a projection as fresh keeps the screen up"
     )]
     fn update(&mut self, message: BootScreenMessage, now: Duration) -> PhaseChange {
         match message {
