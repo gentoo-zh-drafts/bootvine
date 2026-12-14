@@ -66,33 +66,6 @@ pub(crate) fn running(name: &str, after: &[&str], since: Duration) -> QueuedUnit
     }
 }
 
-impl QueuedUnit {
-    pub(crate) fn stopping(self) -> Self {
-        Self {
-            kind: JobKind::TakesDown,
-            ..self
-        }
-    }
-
-    pub(crate) fn ordered_before(mut self, before: &[&str]) -> Self {
-        self.facts.before = before.iter().map(ToString::to_string).collect();
-        self
-    }
-
-    pub(crate) fn timing_out(mut self, timeouts: UnitTimeouts) -> Self {
-        self.facts.timeouts = timeouts;
-        self
-    }
-
-    pub(crate) fn described(mut self, description: &str) -> Self {
-        self.facts.description = match description {
-            "" => UnitDescription::Missing,
-            described => UnitDescription::Text(described.to_owned()),
-        };
-        self
-    }
-}
-
 pub(crate) const HANDOFF_UNIT: &str = "display-manager.service";
 
 pub(crate) fn test_vocabulary() -> ManagerVocabulary {
@@ -129,29 +102,6 @@ pub(crate) fn queued_boot(
         queue_unit(&mut state, id, unit, queued_at);
     });
     state
-}
-
-pub(crate) fn nested_boot_sample() -> BootJobs {
-    queued_boot(
-        Phase::Host,
-        Duration::from_millis(500),
-        [
-            waiting("graphical.target", &["multi-user.target"]),
-            waiting(
-                "multi-user.target",
-                &["docker.service", "nm-wait.service", "basic.target"],
-            ),
-            waiting("nm-wait.service", &["nm.service"]),
-            running("nm.service", &[], Duration::from_secs(1)),
-            running(
-                "docker.service",
-                &["containerd.service"],
-                Duration::from_secs(3),
-            ),
-            waiting("containerd.service", &[]),
-            waiting("basic.target", &[]),
-        ],
-    )
 }
 
 pub(crate) fn queue_unit(state: &mut BootJobs, id: u32, unit: QueuedUnit, queued_at: Duration) {

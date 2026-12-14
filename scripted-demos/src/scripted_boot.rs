@@ -1,7 +1,6 @@
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
-    env,
     future::{Ready, pending},
     iter::once,
     mem,
@@ -566,32 +565,23 @@ fn demo_origin() -> BootOrigin {
     }
 }
 
-const NERD_FONT_ARGUMENT: &str = "--nerd-font";
 const TERMINUS_CONSOLE_GLYPHS: &str =
     "•‼←↑→↓↔↕↨√∟≈≤≥⌂⌠⌡─│┌┐└┘├┤┬┴┼═║╒╔╗╘╙╚╛╝╞╟╠╡╣╦╧╨╩╪╬▀▄█▌▐░▒▓■▬▲▶►▼◀◄◆○◘◙☺☻☼♀♂♠♣♥♦♪♫♬·";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum DemoFont {
-    NerdFont,
-    TerminusConsole,
+pub enum DemoConsole {
+    VirtualTerminal,
+    Kmscon,
 }
 
-impl DemoFont {
-    fn from_arguments() -> Self {
-        if env::args().any(|argument| argument == NERD_FONT_ARGUMENT) {
-            Self::NerdFont
-        } else {
-            Self::TerminusConsole
-        }
-    }
-
-    fn console_look(self) -> ConsoleLook {
-        match self {
-            Self::NerdFont => ConsoleLook {
+impl From<DemoConsole> for ConsoleLook {
+    fn from(console: DemoConsole) -> Self {
+        match console {
+            DemoConsole::Kmscon => Self {
                 glyph_table: Rc::new(Glyphs::fitting(|_| true)),
                 console_palette: ConsolePalette::Terminal,
             },
-            Self::TerminusConsole => ConsoleLook {
+            DemoConsole::VirtualTerminal => Self {
                 glyph_table: Rc::new(Glyphs::fitting(|symbol| {
                     symbol.is_ascii() || TERMINUS_CONSOLE_GLYPHS.contains(symbol)
                 })),
@@ -604,6 +594,7 @@ impl DemoFont {
 async fn play_scenario(
     terminal: &mut DefaultTerminal,
     scenario: &Scenario,
+    console: DemoConsole,
 ) -> Result<(), ConsoleSessionError> {
     let script = Script::begin(scenario.steps, 1);
     let mut boot = BootJobs::new(scenario.phase, &systemd_vocabulary());
@@ -628,7 +619,7 @@ async fn play_scenario(
             OwnConsole::Elsewhere,
             Foreground::Holding,
             MarkerPresence::Absent,
-            DemoFont::from_arguments().console_look(),
+            ConsoleLook::from(console),
         ),
         handover_state: Handover::Watching,
     };
@@ -663,12 +654,13 @@ async fn play_scenario(
 pub fn play(
     terminal: &mut DefaultTerminal,
     scenario: &Scenario,
+    console: DemoConsole,
 ) -> Result<(), ConsoleSessionError> {
     Builder::new_current_thread()
         .enable_io()
         .enable_time()
         .build()?
-        .block_on(play_scenario(terminal, scenario))
+        .block_on(play_scenario(terminal, scenario, console))
 }
 
 #[cfg(test)]

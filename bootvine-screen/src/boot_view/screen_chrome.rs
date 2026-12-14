@@ -14,11 +14,12 @@ use ratatui_widgets::{
     block::{Block, Padding},
     clear::Clear,
     paragraph::{Paragraph, Wrap},
+    table::{Row, Table},
 };
 
 use super::{
     ELAPSED, rule,
-    screen_spacing::{ANNOTATION_COLUMN_WIDTH, TEXT_GAP},
+    screen_spacing::{ANNOTATION_COLUMN_WIDTH, COLUMN_GAP_WIDTH, TALLY_GAP_WIDTH, text_width},
 };
 use crate::{
     boot_model::{
@@ -187,10 +188,10 @@ impl Footer<'_> {
         }
     }
 
-    fn summary_line(&self) -> Line<'static> {
-        let divider = || Span::from(format!(" {} ", self.glyphs.separator)).fg(self.colors.rule);
-        Line::from(vec![
-            Span::from(format!("{} ", self.glyphs.sum_mark))
+    fn summary_cells(&self) -> Vec<Span<'static>> {
+        let divider = || Span::from(self.glyphs.separator).fg(self.colors.rule);
+        vec![
+            Span::from(self.glyphs.sum_mark)
                 .fg(self.colors.no_failures)
                 .bold(),
             Span::from(format!(
@@ -213,50 +214,49 @@ impl Footer<'_> {
                 format!("{} {} failed", self.glyphs.failed, self.tally.failed),
                 self.failed_style(),
             ),
-        ])
+        ]
     }
 
-    fn tally_line(&self) -> Line<'static> {
-        Line::from(vec![
+    fn tally_cells(&self) -> Vec<Span<'static>> {
+        vec![
             format!("{} {} done", self.glyphs.done, self.tally.done).fg(self.colors.done),
             format!(
-                "{TEXT_GAP}{}{} running",
+                "{}{} running",
                 self.glyphs.icons.running_icon(),
                 self.tally.running
             )
             .fg(self.colors.running),
             format!(
-                "{TEXT_GAP}{}{} waiting",
+                "{}{} waiting",
                 self.glyphs.icons.waiting_icon(),
                 self.tally.waiting
             )
             .fg(self.colors.waiting),
             Span::styled(
-                format!(
-                    "{TEXT_GAP}{} {} failed",
-                    self.glyphs.failed, self.tally.failed
-                ),
+                format!("{} {} failed", self.glyphs.failed, self.tally.failed),
                 self.failed_style(),
             ),
-        ])
+        ]
     }
 }
 
 impl Widget for Footer<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let line = if self.glyphs.sum_mark.is_empty() {
-            self.tally_line()
+        let (cells, gap) = if self.glyphs.sum_mark.is_empty() {
+            (self.tally_cells(), TALLY_GAP_WIDTH)
         } else {
-            self.summary_line()
+            (self.summary_cells(), COLUMN_GAP_WIDTH)
         };
-        Paragraph::new(line)
-            .block(rule(
-                self.colors.rule,
-                self.glyphs.frame,
-                "",
-                Line::default(),
-            ))
-            .render(area, buf);
+        let block = rule(self.colors.rule, self.glyphs.frame, "", Line::default());
+        let inner = block.inner(area);
+        block.render(area, buf);
+        let widths: Vec<_> = cells
+            .iter()
+            .map(|cell| Length(text_width(&cell.content)))
+            .collect();
+        Table::new([Row::new(cells)], widths)
+            .column_spacing(gap)
+            .render(inner, buf);
     }
 }
 
@@ -329,13 +329,17 @@ impl Widget for PasswordPopup<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         buf.set_style(area, Style::new().fg(self.colors.backdrop));
         let paragraph = self.paragraph();
-        let width = u16::try_from(paragraph.line_width().min(usize::from(u16::MAX)))
+        let wanted_width = u16::try_from(paragraph.line_width().min(usize::from(u16::MAX)))
             .expect("the width is capped at u16::MAX")
-            .max(Self::MIN_WIDTH)
-            .min(area.width);
-        let height = u16::try_from(paragraph.line_count(width).min(usize::from(u16::MAX)))
-            .expect("the height is capped at u16::MAX");
-        let popup = area.centered(Constraint::Length(width), Constraint::Length(height));
+            .max(Self::MIN_WIDTH);
+        let popup_columns = area.centered_horizontally(Constraint::Length(wanted_width));
+        let height = u16::try_from(
+            paragraph
+                .line_count(popup_columns.width)
+                .min(usize::from(u16::MAX)),
+        )
+        .expect("the height is capped at u16::MAX");
+        let popup = popup_columns.centered_vertically(Constraint::Length(height));
         Clear.render(popup, buf);
         paragraph.render(popup, buf);
     }

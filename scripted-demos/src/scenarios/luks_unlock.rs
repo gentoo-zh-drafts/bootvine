@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use bootvine_screen::boot_model::Phase;
-use bootvine_service_manager::console_session_error::ConsoleSessionError;
-use scripted_demos::scripted_boot::{Scenario, Step, play, step, unlocking};
+
+use crate::scripted_boot::{Scenario, Step, step, unlocking};
 
 const ROOT_PARTITION: &str =
     r"dev-disk-by\x2duuid-7c2e9f4a\x2d1b3d\x2d4e8f\x2d9a6c\x2d2d5b8e1f0c3a.device";
@@ -189,16 +189,9 @@ fn description(unit: &str) -> Option<&'static str> {
     Some(description)
 }
 
-fn main() -> Result<(), ConsoleSessionError> {
-    ratatui::run(|terminal| {
-        play(
-            terminal,
-            &Scenario {
-                phase: Phase::Initrd,
-                steps: INITRD,
-                after_switch_root: HOST,
-                describe: description,
-            },
-        )
-    })
-}
+pub const SCENARIO: Scenario = Scenario {
+    phase: Phase::Initrd,
+    steps: INITRD,
+    after_switch_root: HOST,
+    describe: description,
+};

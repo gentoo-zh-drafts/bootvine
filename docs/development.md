@@ -44,7 +44,7 @@ See the [code style](style.md) for the conventions these enforce.
 | What | Command |
 | --- | --- |
 | Unit tests | `cargo test --workspace` |
-| Scripted demos | `cargo run --bin scripted-boot` (also `scripted-shutdown`, `scripted-luks-unlock`) |
+| Scripted demos | `cargo run --example boot-on-vt` (also `shutdown-`, `luks-unlock-`, each `-on-vt` or `-on-kmscon`) |
 | A sample machine in a window | `nix run .#sample-vm-<machine>` |
 | One VM check | `nix build .#checks.x86_64-linux.vm-<flow>-on-<machine>` |
 | A group of VM checks | `nu tasks/vm-checks.nu run <group>`, with `quick`, `desktop`, `power`, `distributions` or `all` |

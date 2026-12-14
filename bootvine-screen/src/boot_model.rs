@@ -2,6 +2,8 @@ mod boot_change;
 pub mod boot_origin;
 mod job_ingestion;
 mod reached_milestones;
+#[cfg(test)]
+mod timestamp_order_tests;
 mod unit_facts;
 mod waiting_tree;
 
@@ -261,6 +263,7 @@ pub struct BootJobs {
     shell_units: Vec<String>,
     units: HashMap<String, UnitRecord>,
     jobs: HashMap<u32, String>,
+    latest_report: Duration,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

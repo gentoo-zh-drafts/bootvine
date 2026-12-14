@@ -22,9 +22,9 @@ what differs.
 
 ## Reading the screen
 
-<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/boot.gif" width="691" alt="A boot through the initrd into stage 2, with one failed unit, in the kernel console's look">
+<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/boot-on-vt.gif" width="691" alt="A boot through the initrd into stage 2, with one failed unit, in the kernel console's look">
 
-_`scripted-boot` demo · the kernel console's look, with Terminus's glyphs and 16 colours._
+_`boot-on-vt` demo · the kernel console's look, with Terminus's glyphs and 16 colours._
 
 From top to bottom:
 
@@ -159,9 +159,9 @@ switch to a blank terminal for the load; the same lines then appear there.
 
 ## Shutdown
 
-<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/shutdown.gif" width="691" alt="A poweroff: units stopping under the targets waiting on them">
+<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/shutdown-on-vt.gif" width="691" alt="A poweroff: units stopping under the targets waiting on them">
 
-_`scripted-shutdown` demo · the kernel console's look, with Terminus's glyphs and 16 colours._
+_`shutdown-on-vt` demo · the kernel console's look, with Terminus's glyphs and 16 colours._
 
 On a poweroff, reboot or halt the tree turns around:
 
@@ -242,16 +242,16 @@ Play a scripted boot, poweroff and passphrase prompt in your terminal, with
 ```sh
 git clone https://codeberg.org/wvhulle/bootvine.git
 cd bootvine
-cargo run --bin scripted-boot
-cargo run --bin scripted-shutdown
-cargo run --bin scripted-luks-unlock
+cargo run --example boot-on-vt
+cargo run --example shutdown-on-vt
+cargo run --example luks-unlock-on-vt
 ```
 
 `q` quits. The encrypted root unlocks with the passphrase `demo`; `Esc` quits
 while it asks. These are the scenarios the animations above were recorded
-from. They draw the kernel console's look; if your terminal uses a Nerd Font
-"Mono" variant, add `-- --nerd-font` to see the [kmscon](kmscon.md) look
-instead.
+from. The `-on-vt` examples draw the kernel console's look. If your terminal
+uses a Nerd Font "Mono" variant, run `boot-on-kmscon`, `shutdown-on-kmscon` or
+`luks-unlock-on-kmscon` to see the [kmscon](kmscon.md) look instead.
 
 ### Sample machines
 

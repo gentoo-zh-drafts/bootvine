@@ -1,4 +1,4 @@
-use std::{iter::once, rc::Rc, time::Duration};
+use std::{iter::once, time::Duration};
 
 use ratatui_core::{
     buffer::Buffer,
@@ -16,7 +16,8 @@ use unicode_width::UnicodeWidthStr;
 
 use super::{
     ENDED_TRUNK, RUNNING_ELAPSED, WHOLE_UNITS, fit_width,
-    screen_spacing::{ANNOTATION_COLUMN_WIDTH, COLUMN_GAP_WIDTH, TEXT_ROW_HEIGHT},
+    screen_spacing::{ANNOTATION_COLUMN_WIDTH, COLUMN_GAP_WIDTH, TEXT_ROW_HEIGHT, text_width},
+    solved_widths,
 };
 use crate::{
     boot_model::{
@@ -146,21 +147,11 @@ fn with_trailing_columns(leading: Vec<Constraint>, timeout: TimeoutColumn) -> Ve
         .collect()
 }
 
-fn solved_widths(constraints: &[Constraint], width: u16) -> Rc<[Rect]> {
-    Layout::horizontal(constraints)
-        .spacing(COLUMN_GAP_WIDTH)
-        .split(Rect::new(0, 0, width, TEXT_ROW_HEIGHT))
-}
-
 impl UnitTree<'_> {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "a tree taller than the terminal is cut by layout anyway, so the height caps at u16::MAX"
-    )]
     pub(super) fn table_height(rows: usize, hidden: usize) -> u16 {
-        u16::try_from((rows + usize::from(hidden > 0)).min(usize::from(u16::MAX)))
-            .expect("the height is capped at u16::MAX")
-            .saturating_add(TEXT_ROW_HEIGHT)
+        u16::try_from((rows + usize::from(hidden > 0)).min(usize::from(u16::MAX - TEXT_ROW_HEIGHT)))
+            .expect("the rows are capped below u16::MAX")
+            + TEXT_ROW_HEIGHT
     }
 
     pub(super) fn height(&self) -> u16 {
@@ -205,11 +196,10 @@ impl UnitTree<'_> {
         else {
             return RunTimeout::NotShown;
         };
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "boot timestamps mix systemd samples with this process's clock reads and can arrive out of order; showing zero keeps the boot screen up where a panic would blank the console"
-        )]
-        let elapsed = self.now.saturating_sub(since);
+        let elapsed = self
+            .now
+            .checked_sub(since)
+            .expect("the screen clock never runs behind a reported timestamp");
         #[expect(
             clippy::disallowed_methods,
             reason = "a deadline at or before the start leaves no time limit to show"
@@ -336,14 +326,14 @@ impl UnitTree<'_> {
         }
     }
 
-    fn chained_label(&self, label: &str, folded_chain: &[String], room: usize) -> String {
+    fn chained_label(&self, label: &str, folded_chain: &[String], room: u16) -> String {
         let link = format!(" {} ", self.glyphs.chain_link);
         let chained_labels: Vec<_> = once(label)
             .chain(folded_chain.iter().map(String::as_str))
             .collect();
         let full = chained_labels.join(&link);
         let label = match folded_chain {
-            [_, .., last] if full.width() > room => {
+            [_, .., last] if full.width() > usize::from(room) => {
                 format!("{label}{link}{}{link}{last}", self.glyphs.ellipsis)
             }
             _ => full,
@@ -377,10 +367,6 @@ impl UnitTree<'_> {
         }
     }
 
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "boot timestamps mix systemd samples with this process's clock reads and can arrive out of order; showing zero keeps the boot screen up where a panic would blank the console"
-    )]
     fn table_row(
         &self,
         node: &BootTreeNode,
@@ -390,15 +376,16 @@ impl UnitTree<'_> {
         let summary = node.summary();
         let folded_chain = node.folded_chain();
         let marker = self.status_marker(node);
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "when the prefix and marker fill the label column there is no room left for the label"
-        )]
-        let room =
-            usize::from(columns.label).saturating_sub(branch_prefix.width() + marker.width());
+        let [_, _, label_room] =
+            Rect::new(0, 0, columns.label, TEXT_ROW_HEIGHT).layout(&Layout::horizontal([
+                Length(text_width(&branch_prefix)),
+                Length(text_width(&marker.content)),
+                Fill(1),
+            ]));
+        let room = label_room.width;
         let annotation = |text: &str, width: u16| {
             if folded_chain.is_empty() {
-                fit_width(text, usize::from(width), self.glyphs.ellipsis)
+                fit_width(text, width, self.glyphs.ellipsis)
             } else {
                 String::new()
             }
@@ -407,8 +394,18 @@ impl UnitTree<'_> {
             BootTreeNode::Unit {
                 unit_status: UnitStatus::Running { since, .. },
                 ..
-            } if self.now.saturating_sub(*since) >= self.hide_runs_shorter_than => {
-                RUNNING_ELAPSED.unsigned_duration_to_string(&self.now.saturating_sub(*since))
+            } if self
+                .now
+                .checked_sub(*since)
+                .expect("the screen clock never runs behind a reported timestamp")
+                >= self.hide_runs_shorter_than =>
+            {
+                RUNNING_ELAPSED.unsigned_duration_to_string(
+                    &self
+                        .now
+                        .checked_sub(*since)
+                        .expect("the screen clock never runs behind a reported timestamp"),
+                )
             }
             _ => String::new(),
         };
@@ -466,15 +463,13 @@ impl Columns {
 }
 
 impl Widget for UnitTree<'_> {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "an area shorter than the header, or than one row plus the overflow note, shows no unit rows"
-    )]
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let capacity = usize::from(area.height.saturating_sub(TEXT_ROW_HEIGHT));
+        let [_, row_area] = area.layout(&Layout::vertical([Length(TEXT_ROW_HEIGHT), Fill(1)]));
+        let [rows_above_overflow, _] =
+            row_area.layout(&Layout::vertical([Fill(1), Length(TEXT_ROW_HEIGHT)]));
         let node_count = BootTreeNode::depth_first(self.tree_nodes).count();
-        let shown = if usize::from(self.height() - TEXT_ROW_HEIGHT) > capacity {
-            capacity.saturating_sub(1).min(node_count)
+        let shown = if self.height() - TEXT_ROW_HEIGHT > row_area.height {
+            usize::from(rows_above_overflow.height).min(node_count)
         } else {
             node_count
         };

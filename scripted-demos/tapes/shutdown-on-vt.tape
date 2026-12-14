@@ -1,6 +1,6 @@
-Output recordings/boot.gif
+Output recordings/shutdown-on-vt.gif
 
-Require scripted-boot
+Require shutdown-on-vt
 
 Set Shell bash
 Set FontFamily "JetBrainsMono Nerd Font Mono"
@@ -13,7 +13,7 @@ Set TypingSpeed 0
 Set Framerate 10
 
 Hide
-Type "clear && scripted-boot"
+Type "clear && shutdown-on-vt"
 Enter
 Show
 

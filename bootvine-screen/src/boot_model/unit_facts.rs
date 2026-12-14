@@ -96,6 +96,15 @@ pub struct Activity {
 }
 
 impl Activity {
+    pub(super) fn reported_times(self) -> impl Iterator<Item = Duration> {
+        [self.inactive_exit, self.active_enter, self.active_exit]
+            .into_iter()
+            .filter_map(|transition| match transition {
+                TransitionTime::At(at) => Some(at),
+                TransitionTime::Unreported => None,
+            })
+    }
+
     pub(super) fn merge(self, newer: Self) -> Self {
         Self {
             state: match newer.state {

@@ -31,6 +31,7 @@ pub struct BootScreen {
 impl BootScreen {
     #[must_use]
     pub fn new(tracked: BootJobs, timing: Timing, now: Duration) -> Self {
+        let now = tracked.screen_clock(now);
         let projection = project_boot(&tracked, &timing, now);
         Self {
             boot_jobs: tracked,
@@ -46,6 +47,7 @@ impl BootScreen {
     }
 
     pub fn project(&mut self, now: Duration) {
+        let now = self.boot_jobs.screen_clock(now);
         self.boot_projection = project_boot(&self.boot_jobs, &self.screen_timing, now);
         self.projected_at = now;
     }
@@ -55,10 +57,6 @@ impl Component for BootScreen {
     type Message = BootScreenMessage;
     type Action = PhaseChange;
 
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "boot timestamps mix systemd samples with this process's clock reads and can arrive out of order; treating such a projection as fresh keeps the screen up"
-    )]
     fn update(&mut self, message: BootScreenMessage, now: Duration) -> PhaseChange {
         match message {
             BootScreenMessage::Changed(changes) => {
@@ -74,7 +72,12 @@ impl Component for BootScreen {
                 }
             }
             BootScreenMessage::Tick => {
-                if now.saturating_sub(self.projected_at) >= PROJECTION_REFRESH {
+                let since_projection = self
+                    .boot_jobs
+                    .screen_clock(now)
+                    .checked_sub(self.projected_at)
+                    .expect("the screen clock never runs behind a projection it made");
+                if since_projection >= PROJECTION_REFRESH {
                     self.project(now);
                 }
                 PhaseChange::Unchanged

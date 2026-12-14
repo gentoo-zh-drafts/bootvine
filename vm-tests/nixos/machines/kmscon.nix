@@ -36,8 +36,7 @@ in
         "--font-name=${demoFont}"
         "--login"
         "--"
-        "${scriptedDemos}/bin/scripted-boot"
-        "--nerd-font"
+        "${scriptedDemos}/bin/boot-on-kmscon"
       ];
       StandardInput = "null";
       StandardOutput = "journal";

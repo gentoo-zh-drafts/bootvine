@@ -65,6 +65,7 @@ impl BootJobs {
             shutdown_successor: vocabulary.shutdown_successor.clone(),
             units: HashMap::new(),
             jobs: HashMap::new(),
+            latest_report: Duration::ZERO,
         }
     }
 
@@ -88,6 +89,9 @@ impl BootJobs {
             });
         record.facts = facts;
         record.activity = record.activity.merge(activity);
+        self.latest_report = activity
+            .reported_times()
+            .fold(self.latest_report, Duration::max);
     }
 
     pub fn update_activity(&mut self, unit: &str, activity: Activity) {
@@ -95,6 +99,9 @@ impl BootJobs {
             return;
         };
         record.activity = record.activity.merge(activity);
+        self.latest_report = activity
+            .reported_times()
+            .fold(self.latest_report, Duration::max);
         if activity.state == ActiveState::Failed {
             let label = display_label(&record.facts);
             self.record_failure(unit, label, FailureKind::Broke);
@@ -186,11 +193,13 @@ impl BootJobs {
             queued_at: at,
             kind,
         });
+        self.latest_report = self.latest_report.max(at);
         self.jobs.insert(id, unit.to_owned());
         JobTracking::Tracked
     }
 
     pub fn finish_job(&mut self, id: u32, result: JobResult, at: Duration) {
+        self.latest_report = self.latest_report.max(at);
         let Some(unit) = self.jobs.remove(&id) else {
             return;
         };
@@ -237,6 +246,8 @@ impl BootJobs {
     }
 
     pub fn switch_root(&mut self, at: Duration) {
+        let at = at.max(self.origin);
+        self.latest_report = self.latest_report.max(at);
         let finished_here = self
             .units
             .values()

@@ -1,19 +1,11 @@
 pub mod console_palette;
 mod failure_panel;
-#[cfg(test)]
-mod font_render_tests;
-#[cfg(test)]
-mod panel_render_tests;
 mod run_timeline;
 mod screen_chrome;
-#[cfg(test)]
-mod screen_render_fixtures;
 mod screen_spacing;
 mod shell_handover_summary;
 mod stage_summary;
 mod tree_height_fitting;
-#[cfg(test)]
-mod tree_render_tests;
 mod unit_tree;
 
 use std::{iter::once, rc::Rc, time::Duration};
@@ -22,7 +14,7 @@ use jiff::fmt::friendly::{Designator, FractionalUnit, Spacing, SpanPrinter};
 use ratatui_core::{
     buffer::Buffer,
     layout::{
-        Constraint::{Fill, Length},
+        Constraint::{self, Fill, Length},
         Layout, Rect,
     },
     style::Color,
@@ -38,7 +30,9 @@ use self::{
     failure_panel::FailurePanel,
     run_timeline::{RunningRun, Timeline, TimelineRoom, timeline_room},
     screen_chrome::{Footer, Header, PasswordPopup, TotalTime},
-    screen_spacing::{PANEL_MINIMUM_HEIGHT, RULED_ROW_HEIGHT, TEXT_ROW_HEIGHT},
+    screen_spacing::{
+        COLUMN_GAP_WIDTH, PANEL_MINIMUM_HEIGHT, RULED_ROW_HEIGHT, TEXT_ROW_HEIGHT, text_width,
+    },
     stage_summary::Stages,
     tree_height_fitting::nodes_within_height,
     unit_tree::UnitTree,
@@ -106,10 +100,6 @@ impl BootView<'_> {
         palette.fit_frame(buffer);
     }
 
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "a run's start and finish are separate systemd timestamps; a reordered pair counts as an instant run instead of crashing the boot screen"
-    )]
     fn timeline(&self) -> Timeline<'_> {
         let mut running: Vec<RunningRun> = BootTreeNode::depth_first(&self.boot_projection.forest)
             .filter_map(|node| match node {
@@ -144,7 +134,9 @@ impl BootView<'_> {
                 .finished_runs
                 .iter()
                 .filter(|run| {
-                    run.finished_at.saturating_sub(run.started_at)
+                    run.finished_at
+                        .checked_sub(run.started_at)
+                        .expect("a run is recorded only when it finished after it started")
                         >= self.screen_timing.hide_runs_shorter_than
                 })
                 .collect(),
@@ -156,10 +148,6 @@ impl BootView<'_> {
 }
 
 impl Widget for BootView<'_> {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "boot timestamps mix systemd samples with this process's clock reads and can arrive out of order; showing zero keeps the boot screen up where a panic would blank the console"
-    )]
     fn render(self, area: Rect, buf: &mut Buffer) {
         let forest = &self.boot_projection.forest;
         let pending_count = BootTreeNode::depth_first(forest).count();
@@ -168,7 +156,11 @@ impl Widget for BootView<'_> {
             total: if self.boot_jobs.finished_stages.is_empty() {
                 TotalTime::Hidden
             } else {
-                TotalTime::Shown(self.drawn_at.saturating_sub(self.boot_jobs.origin))
+                TotalTime::Shown(
+                    self.drawn_at
+                        .checked_sub(self.boot_jobs.origin)
+                        .expect("the screen clock never runs behind a reported timestamp"),
+                )
             },
             colors: &self.screen_look.screen_colors.header,
             glyphs: &self.screen_look.glyph_table,
@@ -193,7 +185,7 @@ impl Widget for BootView<'_> {
             Length(RULED_ROW_HEIGHT),
         ]));
         let heights = Heights::share(
-            body_area.height,
+            body_area,
             UnitTree::table_height(pending_count, 0),
             failure_panel.height(),
             match timeline_room(body_area) {
@@ -201,12 +193,14 @@ impl Widget for BootView<'_> {
                 TimelineRoom::TooNarrow => 0,
             },
         );
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "a tree area shorter than its header row has no room for rows"
-        )]
-        let budget = usize::from(heights.tree.saturating_sub(TEXT_ROW_HEIGHT));
-        let fitted_nodes = nodes_within_height(forest, budget);
+        let [tree_room, failure_area, timeline_area] = body_area.layout(&Layout::vertical([
+            Length(heights.tree),
+            Length(heights.failures),
+            Length(heights.timeline),
+        ]));
+        let [_, tree_row_room] =
+            tree_room.layout(&Layout::vertical([Length(TEXT_ROW_HEIGHT), Fill(1)]));
+        let fitted_nodes = nodes_within_height(forest, usize::from(tree_row_room.height));
         let tree = UnitTree {
             phase: stages.current_phase(),
             tree_nodes: &fitted_nodes,
@@ -216,14 +210,7 @@ impl Widget for BootView<'_> {
             colors: &self.screen_look.screen_colors.tree,
             glyphs: &self.screen_look.glyph_table,
         };
-        let tree_height = tree.height().min(heights.tree);
-
-        let [tree_area, _, failure_area, timeline_area] = body_area.layout(&Layout::vertical([
-            Length(tree_height),
-            Fill(1),
-            Length(heights.failures),
-            Length(heights.timeline),
-        ]));
+        let [tree_area, _] = tree_room.layout(&Layout::vertical([Length(tree.height()), Fill(1)]));
 
         header.render(header_area, buf);
         stages.render(stage_area, buf);
@@ -253,30 +240,27 @@ struct Heights {
 }
 
 impl Heights {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "each panel gets whatever height is left after the ones before it, which is zero once the terminal is full"
-    )]
-    fn share(free: u16, tree_need: u16, failures_need: u16, timeline_need: u16) -> Self {
+    fn share(body_area: Rect, tree_need: u16, failures_need: u16, timeline_need: u16) -> Self {
+        let [_, beside_tree_minimum] =
+            body_area.layout(&Layout::vertical([Length(PANEL_MINIMUM_HEIGHT), Fill(1)]));
+        let [_, beside_tree] = body_area.layout(&Layout::vertical([Length(tree_need), Fill(1)]));
         let reserved = PANEL_MINIMUM_HEIGHT
             .min(failures_need)
-            .min(free.saturating_sub(PANEL_MINIMUM_HEIGHT));
-        let failures = failures_need
-            .min(free.saturating_sub(tree_need))
-            .max(reserved);
+            .min(beside_tree_minimum.height);
+        let failures = failures_need.min(beside_tree.height).max(reserved);
         let failures = if failures >= RULED_ROW_HEIGHT {
             failures
         } else {
             0
         };
-        let leftover = free.saturating_sub(tree_need).saturating_sub(failures);
-        let timeline = if leftover >= MIN_TIMELINE_HEIGHT {
-            timeline_need.min(leftover)
+        let [_, leftover] = beside_tree.layout(&Layout::vertical([Length(failures), Fill(1)]));
+        let timeline = if leftover.height >= MIN_TIMELINE_HEIGHT {
+            timeline_need.min(leftover.height)
         } else {
             0
         };
         Self {
-            tree: free - failures - timeline,
+            tree: body_area.height - failures - timeline,
             failures,
             timeline,
         }
@@ -290,13 +274,14 @@ pub struct BootProjection {
 }
 
 #[must_use]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "early in boot, before the keep window has passed, every finished unit is still kept"
-)]
 pub fn project_boot(state: &BootJobs, timing: &Timing, now: Duration) -> BootProjection {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "early in boot, before the keep window has passed, every finished unit is still kept"
+    )]
+    let keep_finished_after = now.saturating_sub(timing.keep_finished_units_for);
     BootProjection {
-        forest: state.waiting_forest(now.saturating_sub(timing.keep_finished_units_for)),
+        forest: state.waiting_forest(keep_finished_after),
         milestones: state.milestones(),
     }
 }
@@ -326,15 +311,19 @@ fn shown_units(fitted_nodes: &[BootTreeNode]) -> usize {
         .sum()
 }
 
-fn fit_width(text: &str, room: usize, ellipsis: &str) -> String {
-    if text.width() <= room {
+fn solved_widths(constraints: &[Constraint], width: u16) -> Rc<[Rect]> {
+    Layout::horizontal(constraints)
+        .spacing(COLUMN_GAP_WIDTH)
+        .split(Rect::new(0, 0, width, TEXT_ROW_HEIGHT))
+}
+
+fn fit_width(text: &str, room: u16, ellipsis: &str) -> String {
+    if text.width() <= usize::from(room) {
         return text.to_owned();
     }
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "a column narrower than the ellipsis keeps no characters before it"
-    )]
-    let (kept, _) = text.unicode_truncate(room.saturating_sub(ellipsis.width()));
+    let [kept_room, _] = Rect::new(0, 0, room, TEXT_ROW_HEIGHT)
+        .layout(&Layout::horizontal([Fill(1), Length(text_width(ellipsis))]));
+    let (kept, _) = text.unicode_truncate(usize::from(kept_room.width));
     format!("{kept}{ellipsis}")
 }
 

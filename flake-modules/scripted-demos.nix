@@ -15,7 +15,7 @@
             pname
             version
             ;
-          cargoExtraArgs = "-p scripted-demos";
+          cargoExtraArgs = "-p scripted-demos --examples";
           doCheck = false;
         }
       );

@@ -16,9 +16,9 @@ The terminal and its font decide which of three looks bootvine has:
 
 | Terminal and font | Look | Recordings |
 | --- | --- | --- |
-| Virtual terminal, bitmap font such as Terminus (the default) | 16 colours, or 8 with a 512-glyph font, square tree lines, `[ ]` marks, a `\| / - \` spinner | [boot](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/boot.gif), [greetd-login](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/greetd-login.webp), [failing-units](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/failing-units.webp) |
+| Virtual terminal, bitmap font such as Terminus (the default) | 16 colours, or 8 with a 512-glyph font, square tree lines, `[ ]` marks, a `\| / - \` spinner | [boot](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/boot-on-vt.gif), [greetd-login](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/greetd-login.webp), [failing-units](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/failing-units.webp) |
 | kmscon, TrueType font without Nerd Font glyphs | kmscon's palette, with rounded tree lines, round stage marks and progress bars; a `\| / - \` spinner | [kmscon-luks-volume](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/kmscon-luks-volume.webp) |
-| kmscon, the "Mono" variant of a [Nerd Font](https://www.nerdfonts.com) | the same, with icons, a round spinner and powerline segments | [kmscon-getty-login](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/kmscon-getty-login.webp), and the scripted [boot](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/nerd-font-boot.gif) and [shutdown](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/nerd-font-shutdown.gif) |
+| kmscon, the "Mono" variant of a [Nerd Font](https://www.nerdfonts.com) | the same, with icons, a round spinner and powerline segments | [kmscon-getty-login](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/kmscon-getty-login.webp), and the scripted [boot](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/boot-on-kmscon.gif) and [shutdown](https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/shutdown-on-kmscon.gif) |
 
 bootvine asks fontconfig which characters the font named in
 `BOOTVINE_TERMINAL_FONT` and its fallbacks cover, and draws with the richest

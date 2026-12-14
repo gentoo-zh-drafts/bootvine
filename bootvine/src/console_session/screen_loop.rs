@@ -29,7 +29,10 @@ use ratatui::{
     Terminal,
     backend::{Backend, CrosstermBackend},
     buffer::{Buffer, CellDiffOption},
-    layout::Rect,
+    layout::{
+        Constraint::{Fill, Length},
+        Layout, Rect,
+    },
     widgets::Widget,
 };
 use tokio::time::sleep;
@@ -84,20 +87,23 @@ struct Wakeup {
     message: Message,
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a deadline already behind the clock passes at once"
-)]
 fn scheduled_wakeup(subscription: &Subscription, now: Duration) -> Option<Wakeup> {
     match subscription {
         Subscription::FrameTicks => Some(Wakeup {
             after: FRAME_INTERVAL,
             message: Message::Tick,
         }),
-        Subscription::DeadlineAt(deadline) => Some(Wakeup {
-            after: deadline.saturating_sub(now),
-            message: Message::Handover(HandoverMessage::DeadlinePassed),
-        }),
+        Subscription::DeadlineAt(deadline) => {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "a deadline already behind the clock passes at once"
+            )]
+            let after = deadline.saturating_sub(now);
+            Some(Wakeup {
+                after,
+                message: Message::Handover(HandoverMessage::DeadlinePassed),
+            })
+        }
         Subscription::AbandonmentOf { .. } => None,
     }
 }
@@ -279,12 +285,9 @@ pub fn print_shell_summary(model: &BootWatch, now: Duration) -> io::Result<()> {
         return Ok(());
     };
     let (columns, rows) = size()?;
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "a terminal shorter than the rows kept for the shell gets a summary of zero rows"
-    )]
-    let most_rows = rows.saturating_sub(ROWS_LEFT_FOR_SHELL);
-    let area = Rect::new(0, 0, columns, summary.height().min(most_rows));
+    let [summary_room, _] = Rect::new(0, 0, columns, rows)
+        .layout(&Layout::vertical([Fill(1), Length(ROWS_LEFT_FOR_SHELL)]));
+    let [area, _] = summary_room.layout(&Layout::vertical([Length(summary.height()), Fill(1)]));
     let mut printed = Buffer::empty(area);
     summary.render(area, &mut printed);
     model

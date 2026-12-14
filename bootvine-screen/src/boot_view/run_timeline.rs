@@ -86,10 +86,6 @@ pub(super) fn timeline_room(area: Rect) -> TimelineRoom {
 }
 
 impl Timeline<'_> {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "a timeline taller than the terminal is cut by layout anyway, so the height caps at u16::MAX"
-    )]
     pub(super) fn height(&self) -> u16 {
         let entries = self.milestones.len()
             + self.finished.len().min(SLOWEST_RUNS_SHOWN)
@@ -97,21 +93,25 @@ impl Timeline<'_> {
         if entries == 0 {
             return 0;
         }
-        u16::try_from(entries.min(usize::from(u16::MAX)))
-            .expect("the height is capped at u16::MAX")
-            .saturating_add(RULED_ROW_HEIGHT)
+        u16::try_from(entries.min(usize::from(u16::MAX - RULED_ROW_HEIGHT)))
+            .expect("the entries are capped below u16::MAX")
+            + RULED_ROW_HEIGHT
     }
 
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "an area shorter than the ruler, or filled by milestones and running units, leaves no rows for finished runs"
-    )]
-    fn finished_that_fit(&self, height: u16) -> Vec<&FinishedRun> {
-        let bar_rows = usize::from(height.saturating_sub(RULED_ROW_HEIGHT));
-        let room = bar_rows.saturating_sub(self.milestones.len() + self.running.len());
+    fn finished_that_fit(&self, entry_area: Rect) -> Vec<&FinishedRun> {
+        let fixed_rows = u16::try_from(self.milestones.len() + self.running.len())
+            .expect("a boot has fewer milestones and running units than a terminal has rows");
+        let [_, finished_area] =
+            entry_area.layout(&Layout::vertical([Length(fixed_rows), Fill(1)]));
+        let room = usize::from(finished_area.height);
         let mut longest_first = self.finished.clone();
-        longest_first
-            .sort_unstable_by_key(|run| Reverse(run.finished_at.saturating_sub(run.started_at)));
+        longest_first.sort_unstable_by_key(|run| {
+            Reverse(
+                run.finished_at
+                    .checked_sub(run.started_at)
+                    .expect("a run is recorded only when it finished after it started"),
+            )
+        });
         longest_first.truncate(room.min(SLOWEST_RUNS_SHOWN));
         longest_first.sort_unstable_by_key(|run| run.started_at);
         longest_first
@@ -138,7 +138,7 @@ impl Timeline<'_> {
         }
     }
 
-    fn finished_entry<'a>(&self, run: &'a FinishedRun) -> TimelineEntry<'a> {
+    fn finished_entry<'a>(&self, run: &'a FinishedRun, name_room: u16) -> TimelineEntry<'a> {
         let mark = match run.outcome {
             RunOutcome::Failed => self.glyphs.failed,
             RunOutcome::Ended => self.glyphs.done,
@@ -150,7 +150,8 @@ impl Timeline<'_> {
         TimelineEntry {
             label: Line::from(vec![
                 Span::styled(format!("{mark} "), outcome_color),
-                self.fitted(&run.label).fg(self.colors.finished_label),
+                fit_width(&run.label, name_room, self.glyphs.ellipsis)
+                    .fg(self.colors.finished_label),
             ]),
             segments: vec![Segment {
                 from: run.started_at,
@@ -162,15 +163,7 @@ impl Timeline<'_> {
         }
     }
 
-    fn fitted(&self, label: &str) -> String {
-        fit_width(
-            label,
-            usize::from(TIMELINE_LABEL_WIDTH - MARK_WIDTH),
-            self.glyphs.ellipsis,
-        )
-    }
-
-    fn running_entry(&self, run: &RunningRun) -> TimelineEntry<'static> {
+    fn running_entry(&self, run: &RunningRun, name_room: u16) -> TimelineEntry<'static> {
         let waited = (run.since > run.queued_at).then_some(Segment {
             from: run.queued_at,
             to: run.since,
@@ -190,7 +183,7 @@ impl Timeline<'_> {
         TimelineEntry {
             label: Line::from(vec![
                 format!("{} ", self.glyphs.running_mark).fg(self.colors.running),
-                self.fitted(run.label).fg(self.colors.running_label),
+                fit_width(run.label, name_room, self.glyphs.ellipsis).fg(self.colors.running_label),
             ]),
             segments: waited.into_iter().chain(once(ran)).collect(),
             tip: EntryTip::Growing,
@@ -209,27 +202,29 @@ impl Widget for Timeline<'_> {
         let inner = block.inner(area);
         block.render(area, buf);
         let [label_area, bar_area] = label_and_bar_areas(inner);
+        let [_, entry_labels_area] =
+            label_area.layout(&Layout::vertical([Length(TEXT_ROW_HEIGHT), Fill(1)]));
+        let [_, name_area] =
+            entry_labels_area.layout(&Layout::horizontal([Length(MARK_WIDTH), Fill(1)]));
         let entries: Vec<TimelineEntry> = self
             .milestones
             .iter()
             .map(|row| self.milestone_entry(row))
             .chain(
-                self.finished_that_fit(area.height)
+                self.finished_that_fit(entry_labels_area)
                     .into_iter()
-                    .map(|run| self.finished_entry(run)),
+                    .map(|run| self.finished_entry(run, name_area.width)),
             )
-            .chain(self.running.iter().map(|row| self.running_entry(row)))
+            .chain(
+                self.running
+                    .iter()
+                    .map(|row| self.running_entry(row, name_area.width)),
+            )
             .collect();
-        let [_, entry_labels_area] =
-            label_area.layout(&Layout::vertical([Length(TEXT_ROW_HEIGHT), Fill(1)]));
         let entry_labels: Vec<_> = entries.iter().map(|entry| entry.label.clone()).collect();
         Paragraph::new(entry_labels).render(entry_labels_area, buf);
         let axis = TimeAxis::new(self.origin, self.now, bar_area.width);
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "an empty bar area still places labels on the first row"
-        )]
-        let label_row = f64::from(bar_area.height.saturating_sub(1).max(1));
+        let label_row = f64::from(bar_area.height.max(2) - 1);
         let axis_color = self.colors.axis;
         Canvas::default()
             .x_bounds(axis.bounds())
@@ -313,11 +308,10 @@ struct TimeAxis {
 
 impl TimeAxis {
     fn new(origin: Duration, now: Duration, width: u16) -> Self {
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "boot timestamps mix systemd samples with this process's clock reads and can arrive out of order; showing zero keeps the boot screen up where a panic would blank the console"
-        )]
-        let elapsed = now.saturating_sub(origin).max(AXIS_STEPS[0]);
+        let elapsed = now
+            .checked_sub(origin)
+            .expect("the screen clock never runs behind a reported timestamp")
+            .max(AXIS_STEPS[0]);
         let max_labels = u128::from((width / ANNOTATION_COLUMN_WIDTH).max(1));
         let step = AXIS_STEPS
             .into_iter()
@@ -346,11 +340,7 @@ impl TimeAxis {
     }
 
     fn eighths_into_column(&self, at: Duration) -> usize {
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "a zero-width axis still maps every instant onto its first column"
-        )]
-        let last_column = u128::from(self.width.saturating_sub(1).max(1));
+        let last_column = u128::from(self.width.max(2) - 1);
         let span = self.span.as_nanos().max(1);
         #[expect(
             clippy::disallowed_methods,
@@ -361,11 +351,7 @@ impl TimeAxis {
     }
 
     fn columns_to_seconds(&self, columns: usize) -> f64 {
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "a zero-width axis still maps every instant onto its first column"
-        )]
-        let last_column = self.width.saturating_sub(1).max(1);
+        let last_column = self.width.max(2) - 1;
         let columns =
             u16::try_from(columns).expect("a tick label is shorter than u16::MAX columns");
         self.span.as_secs_f64() * f64::from(columns) / f64::from(last_column)

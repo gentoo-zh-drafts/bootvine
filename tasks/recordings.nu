@@ -1,10 +1,10 @@
 #!/usr/bin/env nu
 
 const SCREENCAST_TAPES = [
-  scripted-demos/tapes/console-boot.tape
-  scripted-demos/tapes/console-shutdown.tape
-  scripted-demos/tapes/nerd-font-boot.tape
-  scripted-demos/tapes/nerd-font-shutdown.tape
+  scripted-demos/tapes/boot-on-vt.tape
+  scripted-demos/tapes/shutdown-on-vt.tape
+  scripted-demos/tapes/boot-on-kmscon.tape
+  scripted-demos/tapes/shutdown-on-kmscon.tape
 ]
 const RECORDINGS_DIRECTORY = "recordings"
 const RECORDINGS_BRANCH = "refs/heads/recordings"

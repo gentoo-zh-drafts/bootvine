@@ -41,10 +41,6 @@ impl ShellHandoverSummary<'_> {
 }
 
 impl Widget for ShellHandoverSummary<'_> {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "boot timestamps mix systemd samples with this process's clock reads and can arrive out of order; showing zero keeps the boot screen up where a panic would blank the console"
-    )]
     fn render(self, area: Rect, buf: &mut Buffer) {
         let stages = self.stages();
         let failure_panel = failures_with_own_cause(self.boot_jobs, &self.screen_look);
@@ -58,7 +54,11 @@ impl Widget for ShellHandoverSummary<'_> {
             ]));
         Header {
             origin: self.boot_origin,
-            total: TotalTime::Shown(self.drawn_at.saturating_sub(self.boot_jobs.origin)),
+            total: TotalTime::Shown(
+                self.drawn_at
+                    .checked_sub(self.boot_jobs.origin)
+                    .expect("the screen clock never runs behind a reported timestamp"),
+            ),
             colors: &self.screen_look.screen_colors.header,
             glyphs: &self.screen_look.glyph_table,
         }

@@ -47,6 +47,11 @@ pub enum BootChange {
 }
 
 impl BootJobs {
+    #[must_use]
+    pub fn screen_clock(&self, now: Duration) -> Duration {
+        now.max(self.latest_report)
+    }
+
     pub fn update(&mut self, change: BootChange) {
         match change {
             BootChange::TrackUnit { facts, activity } => self.track_unit(facts, activity),
@@ -61,10 +66,17 @@ impl BootJobs {
                     *handoff_unit = unit;
                 }
             }
-            BootChange::SetOrigin(origin) => self.origin = origin,
+            BootChange::SetOrigin(origin) => {
+                self.origin = origin;
+                self.latest_report = self.latest_report.max(origin);
+            }
             BootChange::SwitchRoot { at } => self.switch_root(at),
             BootChange::ForgetJobs => self.forget_jobs(),
-            BootChange::ManagerExited { at } => self.run_ending = RunEnding::ManagerExited { at },
+            BootChange::ManagerExited { at } => {
+                let at = at.max(self.origin);
+                self.latest_report = self.latest_report.max(at);
+                self.run_ending = RunEnding::ManagerExited { at };
+            }
             BootChange::BootFinished => self.run_ending = RunEnding::BootFinished,
         }
     }

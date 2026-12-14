@@ -8,9 +8,9 @@ replaces the vertically scrolling kernel and service lines with the units still 
 
 _I made bootvine out of frustration with the boot screen of most Linux distributions._
 
-<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/boot.gif" width="691" alt="A boot through the initrd into stage 2, with one failed unit, in the kernel console's look">
+<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/boot-on-vt.gif" width="691" alt="A boot through the initrd into stage 2, with one failed unit, in the kernel console's look">
 
-_What bootvine looks like out of the box on the kernel console, replayed by its scripted demo._
+_What bootvine looks like out of the box on the kernel console, replayed by the `boot-on-vt` example._
 
 ## What it does
 
@@ -27,7 +27,9 @@ what each service manager covers.
 
 ## Richer look with kmscon
 
-<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/nerd-font-boot.gif" width="691" alt="The same boot with a Nerd Font: icons, a round spinner and powerline segments">
+<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/boot-on-kmscon.gif" width="691" alt="The same boot with a Nerd Font: icons, a round spinner and powerline segments">
+
+_The same boot in kmscon with a Nerd Font, replayed by the `boot-on-kmscon` example._
 
 Optionally, bootvine runs inside [kmscon](https://codeberg.org/wvhulle/bootvine/src/branch/main/docs/kmscon.md), which draws with
 an anti-aliased TrueType font. With a Nerd Font such as
@@ -60,9 +62,21 @@ nix run git+https://codeberg.org/wvhulle/bootvine#sample-vm-greetd-login
 ```
 
 It draws on the kernel console with a bitmap font, and logs in as root;
-`poweroff` shows the shutdown. The
-[guide](https://codeberg.org/wvhulle/bootvine/src/branch/main/docs/guide.md#trying-it)
-lists the other sample machines and the scripted demos that play in a terminal.
+`poweroff` shows the shutdown.
+
+Or play a scripted boot right in your terminal, with
+[Rust](https://www.rust-lang.org/tools/install) installed:
+
+```sh
+git clone https://codeberg.org/wvhulle/bootvine.git
+cd bootvine
+cargo run --example boot-on-vt
+```
+
+Each scenario (`boot`, `shutdown`, `luks-unlock`) comes in two looks:
+`-on-vt` for the kernel console and `-on-kmscon` for kmscon with a Nerd Font.
+The [guide](https://codeberg.org/wvhulle/bootvine/src/branch/main/docs/guide.md#trying-it)
+lists the other sample machines.
 
 ## Documentation
 

@@ -134,6 +134,7 @@ impl Viewed for BootWatch {
     type View<'view> = ScreenView<'view>;
 
     fn view(&self, now: Duration) -> ScreenView<'_> {
+        let now = self.boot_screen.boot_jobs.screen_clock(now);
         let look = ScreenLook {
             screen_colors: self.screen_colors,
             glyph_table: Rc::clone(&self.console_claim.console_look.glyph_table),

@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use bootvine_screen::boot_model::Phase;
-use bootvine_service_manager::console_session_error::ConsoleSessionError;
-use scripted_demos::scripted_boot::{Scenario, Step, play, step, stopping};
+
+use crate::scripted_boot::{Scenario, Step, step, stopping};
 
 const SHUTDOWN: &[Step] = &[
     step(
@@ -83,16 +83,9 @@ fn description(unit: &str) -> Option<&'static str> {
     Some(description)
 }
 
-fn main() -> Result<(), ConsoleSessionError> {
-    ratatui::run(|terminal| {
-        play(
-            terminal,
-            &Scenario {
-                phase: Phase::Shutdown,
-                steps: SHUTDOWN,
-                after_switch_root: &[],
-                describe: description,
-            },
-        )
-    })
-}
+pub const SCENARIO: Scenario = Scenario {
+    phase: Phase::Shutdown,
+    steps: SHUTDOWN,
+    after_switch_root: &[],
+    describe: description,
+};

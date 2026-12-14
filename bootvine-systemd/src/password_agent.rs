@@ -280,13 +280,14 @@ pub(crate) fn until_abandoned(
     deadline: PromptDeadline,
     asker: PromptAsker,
 ) -> impl Future<Output = Result<(), PasswordAgentError>> + 'static {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "a password request past its deadline has no time left"
-    )]
     let remaining = match deadline {
         PromptDeadline::At(deadline) => {
-            PromptDeadline::At(deadline.saturating_sub(monotonic_now()))
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "a password request past its deadline has no time left"
+            )]
+            let time_left = deadline.saturating_sub(monotonic_now());
+            PromptDeadline::At(time_left)
         }
         PromptDeadline::Never => PromptDeadline::Never,
     };
