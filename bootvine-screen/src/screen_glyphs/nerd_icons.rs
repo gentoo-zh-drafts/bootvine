@@ -24,7 +24,10 @@ const SWAP_ICON: &str = nf!("nf-md-swap_horizontal");
 const PATH_ICON: &str = nf!("nf-fa-file");
 const TIMER_ICON: &str = nf!("nf-fa-clock");
 const SLICE_ICON: &str = nf!("nf-fa-sitemap");
-const ALL_ICONS: [&str; 16] = [
+const SERVICE_ICON: &str = nf!("nf-fa-gear");
+const TARGET_ICON: &str = nf!("nf-fa-bullseye");
+const SCOPE_ICON: &str = nf!("nf-fa-cube");
+const ALL_ICONS: [&str; 19] = [
     HOST_ICON,
     NIXOS_ICON,
     LINUX_ICON,
@@ -41,6 +44,9 @@ const ALL_ICONS: [&str; 16] = [
     PATH_ICON,
     TIMER_ICON,
     SLICE_ICON,
+    SERVICE_ICON,
+    TARGET_ICON,
+    SCOPE_ICON,
 ];
 
 impl NerdIcons {
@@ -80,7 +86,9 @@ impl NerdIcons {
     #[must_use]
     pub fn kind_icon(self, kind: UnitKind) -> String {
         match kind {
-            UnitKind::Service | UnitKind::Target | UnitKind::Other => String::new(),
+            UnitKind::Other => String::new(),
+            UnitKind::Service => self.shown(SERVICE_ICON),
+            UnitKind::Target => self.shown(TARGET_ICON),
             UnitKind::Socket => self.shown(SOCKET_ICON),
             UnitKind::Mount => self.shown(MOUNT_ICON),
             UnitKind::Automount => self.shown(AUTOMOUNT_ICON),
@@ -88,7 +96,8 @@ impl NerdIcons {
             UnitKind::Swap => self.shown(SWAP_ICON),
             UnitKind::Path => self.shown(PATH_ICON),
             UnitKind::Timer => self.shown(TIMER_ICON),
-            UnitKind::Slice | UnitKind::Scope => self.shown(SLICE_ICON),
+            UnitKind::Slice => self.shown(SLICE_ICON),
+            UnitKind::Scope => self.shown(SCOPE_ICON),
         }
     }
 

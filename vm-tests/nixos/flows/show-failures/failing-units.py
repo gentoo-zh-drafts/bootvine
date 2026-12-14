@@ -4,7 +4,7 @@ def start_failing_unit(unit):
 
 def failure_panel():
     lines = bootvine_screen_text().splitlines()
-    start = next(index for index, line in enumerate(lines) if " Failures " in line)
+    start = next(index for index, line in enumerate(lines) if " Failed units " in line)
     return "\n".join(lines[start:])
 
 
@@ -14,7 +14,7 @@ recording.start()
 
 wait_for_screen("Initrd", "Initrd held for the check")
 start_failing_unit("initrd-nic-firmware-load")
-wait_for_screen("Failures", "initrd-nic-firmware-load", "rtl8168h-2.fw not found")
+wait_for_screen("Failed units", "initrd-nic-firmware-load", "rtl8168h-2.fw not found")
 assert_bootvine_in_front()
 assert_text_visible(font_has_512_glyphs=True)
 release_unit("initrd-failures-hold")

@@ -24,6 +24,7 @@ const MANAGER_SUMMARY_MESSAGE_IDS: [&str; 10] = [
     "98e322203f7a4ed290d09fe03c09fe15",
 ];
 const ENTRIES_SCANNED: usize = 200;
+const MANAGER_IDENTIFIER: &str = "systemd";
 const JOURNAL_WAKE_INTERVAL: Duration = Duration::from_millis(100);
 
 #[derive(Debug, thiserror::Error)]
@@ -155,7 +156,7 @@ fn scan_newest_messages(
                 EntryRole::UnitMessage(message) if unit_messages.oldest_first.len() < wanted => {
                     unit_messages.oldest_first.insert(0, message);
                 }
-                EntryRole::UnitMessage(_) | EntryRole::Blank => {}
+                EntryRole::UnitMessage(_) | EntryRole::ManagerMessage | EntryRole::Blank => {}
             }
             Ok(unit_messages)
         },
@@ -165,6 +166,7 @@ fn scan_newest_messages(
 enum EntryRole {
     ManagerSummary,
     UnitMessage(JournalLine),
+    ManagerMessage,
     Blank,
 }
 
@@ -177,6 +179,9 @@ impl From<&EntryRef> for EntryRole {
         });
         if summarises {
             return Self::ManagerSummary;
+        }
+        if entry.get("SYSLOG_IDENTIFIER") == Some(MANAGER_IDENTIFIER.as_bytes()) {
+            return Self::ManagerMessage;
         }
         let Some(message) = entry.get("MESSAGE") else {
             return Self::Blank;

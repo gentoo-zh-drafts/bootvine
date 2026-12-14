@@ -145,7 +145,9 @@ impl UnitKind {
     #[must_use]
     pub fn tag(self) -> Option<&'static str> {
         match self {
-            Self::Service | Self::Target | Self::Other => None,
+            Self::Other => None,
+            Self::Service => Some("Service"),
+            Self::Target => Some("Target"),
             Self::Socket => Some("Socket"),
             Self::Mount => Some("Mount"),
             Self::Automount => Some("Automount"),

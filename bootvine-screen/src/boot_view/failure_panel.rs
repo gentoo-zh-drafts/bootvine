@@ -214,7 +214,7 @@ impl Widget for FailurePanel<'_> {
             self.colors.rule,
             self.glyphs.frame,
             self.glyphs.rule_corner,
-            Line::from(" Failures ".fg(self.colors.title).bold()),
+            Line::from(" Failed units ".fg(self.colors.title).bold()),
         );
         let inner = block.inner(area);
         block.render(area, buf);

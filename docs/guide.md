@@ -53,7 +53,7 @@ From top to bottom:
 
    When the tree is taller than the screen, finished and waiting rows give way
    first, and a last line counts the units left out.
-4. **The failure panel**, only once a unit broke or timed out; see
+4. **The Failed units panel**, only once a unit broke or timed out; see
    [failures](#failures).
 5. **The timeline**, in the room left below the tree: the milestones reached,
    with how many units they took, the slowest finished units (up to five, and
@@ -195,11 +195,11 @@ bootvine started, bootvine waits behind it.
 
 ## Failures
 
-<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/failing-units.webp" width="640" alt="Units failing one after another, each landing in the failure panel with its reason and last journal lines">
+<img src="https://codeberg.org/wvhulle/bootvine/raw/branch/recordings/failing-units.webp" width="640" alt="Units failing one after another, each landing in the Failed units panel with its telling journal line and reason">
 
 _`failing-units` machine · virtual terminal, Terminus bitmap font._
 
-A unit that broke or timed out gets one row in the failure panel, newest
+A unit that broke or timed out gets one row in the Failed units panel, newest
 first:
 
 - **The telling line**: the unit's newest error from this boot's journal, else
