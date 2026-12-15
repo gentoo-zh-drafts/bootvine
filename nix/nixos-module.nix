@@ -290,17 +290,17 @@ in
         "conf"
         "toml"
       ];
-      default = if lib.versionOlder "10.1.2" systemKmscon.package.version then "toml" else "conf";
+      default = if lib.versionOlder "10.1.3" systemKmscon.package.version then "toml" else "conf";
       defaultText = lib.literalExpression ''
-        if lib.versionOlder "10.1.2" config.services.kmscon.package.version then "toml" else "conf"
+        if lib.versionOlder "10.1.3" config.services.kmscon.package.version then "toml" else "conf"
       '';
       description = ''
         How bootvine configures kmscon. `conf` writes a {file}`kmscon.conf`
         and passes `--configdir`, `--no-reset-env` and `--no-mouse`, for kmscon
-        10.1.2 and older. `toml` writes a {file}`kmscon.toml` and passes
+        10.1.3 and older. `toml` writes a {file}`kmscon.toml` and passes
         `--config`, for kmscon with the rewritten configuration, which ignores
         the old options and would reset bootvine's environment. Builds of
-        kmscon from git after 10.1.2 still report version 10.1.2 and need
+        kmscon from git `main` still report version 10.1.2 and need
         `toml` set explicitly. The `services.kmscon.config` keys `font-name`,
         `font-size`, `font-engine`, `palette`, `hwaccel`, `drm` and `xkb-*`
         are translated to the TOML tables.
