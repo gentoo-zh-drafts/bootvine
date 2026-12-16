@@ -30,6 +30,10 @@ fn read_palette_slot<'de, ConfigReader: Deserializer<'de>>(
         .ok_or_else(|| ConfigReader::Error::custom("palette slots go from 0 to 15"))
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde serialize_with passes the field by reference"
+)]
 fn write_palette_slot<ConfigWriter: Serializer>(
     color: &Color,
     config_writer: ConfigWriter,
