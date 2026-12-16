@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0](https://codeberg.org/wvhulle/bootvine/compare/v0.4.0...v0.5.0) - 2026-12-16
+
+### Added
+
+- detect nixos specialisation generations
+
+### Changed
+
+- [**breaking**] keep init-system code in the init crates behind one trait
+- keep the specialisation inside the booted generation
+- name where the system name comes from
+- draw with whole glyph tiers instead of per-symbol fallbacks
+- no raw escape sequences in strings
+- use ratatui layout where possible instead of raw in arithmetic
+
+### Fixed
+
+- skip bootvine.service once the boot finished so kmscon leaves the monitors alone
+- shutdown screen not showing
+- [**breaking**] completely handover choice of colors or theme to the terminal running the screen
+
 ## [0.4.0](https://codeberg.org/wvhulle/bootvine/compare/v0.3.0...v0.4.0) - 2026-12-11
 
 ### Added
